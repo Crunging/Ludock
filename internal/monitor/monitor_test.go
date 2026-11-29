@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -483,9 +484,12 @@ func TestAStopRecordedDuringACheckIsKept(t *testing.T) {
 	}
 }
 
-// problem reads one server's outage from Problems.
+// problem reads one server's outage from Problems, which ProblemFor matches.
 func problem(s *Service, serverID string, now int64) (*Problem, error) {
 	problems, err := s.Problems(ctx, now)
+	if one, oneErr := s.ProblemFor(ctx, serverID, now); (oneErr == nil) != (err == nil) || !reflect.DeepEqual(one, problems[serverID]) {
+		panic(fmt.Sprintf("ProblemFor gave %+v, %v; Problems %+v, %v", one, oneErr, problems[serverID], err))
+	}
 	return problems[serverID], err
 }
 

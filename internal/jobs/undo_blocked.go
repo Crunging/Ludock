@@ -26,6 +26,13 @@ func (j *Jobs) PendingRestoreServers(ctx context.Context) (map[string]bool, erro
 	return servers, rows.Err()
 }
 
+// HasPendingRestore is PendingRestoreServers for one server.
+func (j *Jobs) HasPendingRestore(ctx context.Context, serverID string) (bool, error) {
+	var pending bool
+	err := j.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM operations WHERE server_id=? AND "+PendingRestore+")", serverID).Scan(&pending)
+	return pending, err
+}
+
 // UndoBlocked reports a restore of the server that stopped partway and that
 // finishPending would refuse to undo, read without stopping anything: its
 // journal no longer matches the server's data folders, or its game changed.

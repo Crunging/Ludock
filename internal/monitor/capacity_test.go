@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -180,8 +181,14 @@ func TestPolicyChangeEndsItsAlert(t *testing.T) {
 			addSamples(t, s, server.ID, minute, 950)
 			s.CheckDisk(ctx, state("running", ""), minute, true)
 			s.CheckMemory(ctx, map[string]int64{server.ID: 1000}, state("running", ""), minute)
-			if problems, _ := s.ResourceProblems(ctx); len(problems[server.ID]) != 2 {
+			problems, _ := s.ResourceProblems(ctx)
+			if len(problems[server.ID]) != 2 {
 				t.Fatal(problems, events.events)
+			}
+			// A server's page reads the same alerts from its own row.
+			if overview, err := s.Overview(ctx, server.ID); err != nil || !reflect.DeepEqual(overview.Resources, problems[server.ID]) ||
+				len(overview.Disk.Folders) == 0 {
+				t.Fatalf("%+v %v", overview, err)
 			}
 			policy := DefaultPolicy()
 			policy.Enabled, policy.GraceSeconds, policy.MemoryMinutes = true, 60, 1

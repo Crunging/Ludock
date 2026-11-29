@@ -44,7 +44,13 @@ func (s *Server) detail(r *http.Request, request *Request, id, tab string, withS
 	if d.DiscoveryUnavailable {
 		d.DockerProblem = s.dockerProblem()
 	}
-	d.Row.ShowPlayers, d.Row.Down = true, s.downServers(ctx, []servers.View{*view})[view.ID]
+	d.Row.ShowPlayers = true
+	// As downServers decides it, from this server's row alone.
+	if problem, err := s.App.Monitor.ProblemFor(ctx, view.ID, d.Now); err != nil {
+		log.Warn("Could not read server outages")
+	} else {
+		d.Row.Down = problem != nil && problem.State == view.State && views.LifecycleAction(view.State) == "start"
+	}
 	if can(view, authz.ConsoleExecute) && view.BindingStatus == "active" {
 		d.Row.Players.ServerID, d.Row.Players.Moderation = view.ID, moderation(view.Container)
 	}
@@ -81,6 +87,10 @@ func (s *Server) detail(r *http.Request, request *Request, id, tab string, withS
 // sees it, whose data folders a viewer's own view may leave out, and reports
 // nothing while discovery is unavailable.
 func (s *Server) undoBlocked(ctx context.Context, id string) bool {
+	// Most servers have none, and need no look at Docker.
+	if pending, err := s.App.Jobs.HasPendingRestore(ctx, id); err == nil && !pending {
+		return false
+	}
 	logical, err := s.App.Identity.Get(ctx, id)
 	if err != nil || logical == nil || logical.Status != identity.StatusActive {
 		return false
@@ -98,23 +108,12 @@ func (s *Server) undoBlocked(ctx context.Context, id string) bool {
 func (s *Server) overview(r *http.Request, request *Request, d *views.ServerDetail) error {
 	ctx := r.Context()
 	id := d.Row.Server.ID
-	availability, err := s.App.Monitor.Get(ctx, id)
+	monitoring, err := s.App.Monitor.Overview(ctx, id)
 	if err != nil {
 		return err
 	}
-	d.Availability = availability
-	if d.Recovery, err = s.App.Monitor.Recovery(ctx, id); err != nil {
-		return err
-	}
+	d.Availability, d.Recovery, d.Disk, d.ResourceAlerts = monitoring.Availability, monitoring.Recovery, monitoring.Disk, monitoring.Resources
 	d.FolderPaths = can(&d.Row.Server, authz.FilesRead)
-	if d.Disk, err = s.App.Monitor.Disk(ctx, id); err != nil {
-		return err
-	}
-	if problems, err := s.App.Monitor.ResourceProblems(ctx); err != nil {
-		return err
-	} else {
-		d.ResourceAlerts = problems[id]
-	}
 	if slices.ContainsFunc(d.Tabs, func(tab views.DetailTab) bool { return tab.ID == "schedules" }) {
 		d.ShowSchedule = true
 		if list, err := s.App.Schedules.List(ctx, request.User(), id); err == nil {

@@ -175,6 +175,9 @@ func TestServerWithoutAMonitoringRow(t *testing.T) {
 		len(problems) != 0 {
 		t.Fatalf("%+v %+v %+v %v", availability, disk, recovery, problems)
 	}
+	if overview, err := s.Overview(ctx, server.ID); err != nil || *overview.Availability != *availability || len(overview.Resources) != 0 {
+		t.Fatalf("%+v %v", overview, err)
+	}
 	if err := s.SetRecovery(ctx, "admin", "test-session-admin", server.ID, true); err != nil {
 		t.Fatal(err)
 	}
