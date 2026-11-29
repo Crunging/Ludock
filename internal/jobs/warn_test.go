@@ -270,6 +270,7 @@ func (f *fixture) withPlayers(online int) *onlineSource {
 // rather than taken again; one of nobody isn't, since someone may have
 // joined since.
 func TestWarningReadsPlayersWhenItRuns(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"restart", "backup", "update"} {
 		for _, c := range []struct {
 			name   string
@@ -277,6 +278,7 @@ func TestWarningReadsPlayersWhenItRuns(t *testing.T) {
 			warns  bool
 		}{{"someone", 1, true}, {"nobody", 0, false}, {"unknown", -1, true}} {
 			t.Run(kind+"/"+c.name, func(t *testing.T) {
+				t.Parallel()
 				f := setup(t)
 				// Long enough that work that skips the wait can't be mistaken
 				// for one that waited, however slow the machine.
@@ -330,8 +332,10 @@ func TestWarningReadsPlayersWhenItRuns(t *testing.T) {
 // stopped waits out the time players were given after the next start, even
 // if nobody is online by then: a warning sent is never taken back.
 func TestResumedWarningIgnoresAnEmptyServer(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"restart", "backup", "restore"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			var input map[string]any
 			if kind == "restore" {

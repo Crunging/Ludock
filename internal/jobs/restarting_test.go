@@ -128,6 +128,7 @@ func (s *serverTrace) lines() []string {
 // restarting and before the game has answered, is the same. A running server is warned and saved first, as the first row
 // shows.
 func TestWorkOnARestartingServer(t *testing.T) {
+	t.Parallel()
 	warned := map[string]any{WarnInput: true}
 	withWarning := func(input map[string]any) map[string]any {
 		input[WarnInput] = true
@@ -165,6 +166,7 @@ func TestWorkOnARestartingServer(t *testing.T) {
 		}, trace: []string{"stop", "work", "start replacement", "rename replacement"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			f.jobs.WarningLead = time.Second
 			trace := f.consoleTrace(t)

@@ -38,6 +38,13 @@ import (
 
 var ctx = context.Background()
 
+// Helpers see the host's root at "/" in every test, so tests can run in
+// parallel without changing it.
+func TestMain(m *testing.M) {
+	helper.HostRoot = "/"
+	os.Exit(m.Run())
+}
+
 const image = "ghcr.io/crunging/ludock@sha256:abababababababababababababababababababababababababababababababab"
 
 type fixture struct {
@@ -70,8 +77,6 @@ func setup(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { engine.Close() })
 	f := &fixture{engine: engine, admin: &db.SessionUser{ID: "admin", Username: "admin", Role: db.RoleAdmin}}
-	helper.HostRoot = "/"
-	t.Cleanup(func() { helper.HostRoot = "/host" })
 	engine.AddImage(image)
 	engine.RunHelpers(func(_ *fakedocker.Container, cmd, args []string, _ *bufio.Reader, _, _ func([]byte)) (int, bool) {
 		f.mu.Lock()
@@ -551,6 +556,7 @@ func TestRestoreSpacePerDisk(t *testing.T) {
 // disabled: Docker may still be stopping the server, so recovery keeps its
 // lock until the stop's deadline before reporting the lost authority.
 func TestRecoveryHoldsADispatchedStop(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	logical, _ := f.jobs.Identity.Get(ctx, f.serverID)
 	// Recovery keeps the deadline in milliseconds, so the test does too.
@@ -683,6 +689,7 @@ func TestBackupOfServerKilledElsewhere(t *testing.T) {
 // the backup, which blames Docker, not the server's files; a lost or
 // unstarted exec is copied again.
 func TestBackupWhenDockerGoesAway(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{500, 404, 0} {
 		f := setup(t)
 		if status == 0 {
@@ -884,6 +891,7 @@ func TestImpossibleBackupNeverStopsServer(t *testing.T) {
 // offers each backup. Traces show
 // which of the server's backups (oldest first) are left as the stop arrives.
 func TestBackupMakesRoomBeforeTheStop(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, kind string
 		input      func(ids []string) map[string]any
@@ -911,6 +919,7 @@ func TestBackupMakesRoomBeforeTheStop(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			var ids []string
 			for index := range 6 {

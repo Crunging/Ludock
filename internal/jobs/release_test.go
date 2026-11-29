@@ -603,8 +603,6 @@ func interrupted10(t *testing.T, name string) *installed10 {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { i.engine.Close() })
-	helper.HostRoot = "/"
-	t.Cleanup(func() { helper.HostRoot = "/host" })
 	i.engine.AddImage(image)
 	// Helpers see the host's paths, which are below host here.
 	onHost := func(argument string) string { return strings.ReplaceAll(argument, `"`+i.install, `"`+i.host+i.install) }

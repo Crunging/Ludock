@@ -384,9 +384,11 @@ func TestUndoRecoveryEndsAsWhatItDid(t *testing.T) {
 // save, never deleting it: nothing tells it apart from what the restore put
 // there.
 func TestUndoKeepsWhatAnotherWriterWrote(t *testing.T) {
+	t.Parallel()
 	for _, step := range []string{helper.RestoreMoveOld, helper.RestoreMoveNew} {
 		for _, finish := range []string{"undo", "backup", "startup"} {
 			t.Run(step+" "+finish, func(t *testing.T) {
+				t.Parallel()
 				f := setup(t)
 				input := map[string]any{"backupId": twoRootBackup(t, f), "confirmation": "mc"}
 				for _, root := range []string{"world", "config"} {
@@ -435,9 +437,11 @@ func TestUndoKeepsWhatAnotherWriterWrote(t *testing.T) {
 // next backup, or startup with the server stopped, puts the previous data
 // back and keeps what the game wrote.
 func TestUndoStopsWhenStarted(t *testing.T) {
+	t.Parallel()
 	for _, step := range []string{helper.RestoreSetAside, helper.RestoreRollbackOld} {
 		for _, finish := range []string{"undo", "backup", "startup"} {
 			t.Run(step+" "+finish, func(t *testing.T) {
+				t.Parallel()
 				f := setup(t)
 				restore, _ := f.stoppedRestore(t)
 				startedDuring(step, "world")(t, f)

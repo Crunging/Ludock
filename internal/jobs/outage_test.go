@@ -22,6 +22,7 @@ import (
 // backup, and an update. Each waits for Docker, finds out from Docker what
 // happened, finishes, and says in its result that it waited.
 func TestWorkRidesOutDockerRestart(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		kind    string
 		input   map[string]any
@@ -33,20 +34,23 @@ func TestWorkRidesOutDockerRestart(t *testing.T) {
 		{"backup", nil, true},
 		{"update", skipBackup, true},
 	} {
-		f := setup(t)
-		var once sync.Once
-		f.engine.OnStop = func(c *fakedocker.Container) {
-			if c.ID == f.game {
-				once.Do(func() { go f.engine.Outage(2 * time.Second) })
+		t.Run(fmt.Sprint(c.kind, " ", c.input), func(t *testing.T) {
+			t.Parallel()
+			f := setup(t)
+			var once sync.Once
+			f.engine.OnStop = func(c *fakedocker.Container) {
+				if c.ID == f.game {
+					once.Do(func() { go f.engine.Outage(2 * time.Second) })
+				}
 			}
-		}
-		job := f.run(t, c.kind, c.input)
-		if job.Status != ops.Succeeded || !job.Result.WaitedForDocker {
-			t.Fatalf("%s %v: %+v", c.kind, c.input, job)
-		}
-		if server := f.containerNamed("mc"); server == nil || server.State.Running != c.running {
-			t.Fatalf("%s %v: server %+v", c.kind, c.input, server)
-		}
+			job := f.run(t, c.kind, c.input)
+			if job.Status != ops.Succeeded || !job.Result.WaitedForDocker {
+				t.Fatalf("%+v", job)
+			}
+			if server := f.containerNamed("mc"); server == nil || server.State.Running != c.running {
+				t.Fatalf("server %+v", server)
+			}
+		})
 	}
 }
 
@@ -83,6 +87,7 @@ func (f *fixture) refuseAfter(duration time.Duration, suffix, phases, like strin
 // within the time Ludock waits: the stop is sent once Docker answers, after
 // checking the server again, and the update finishes.
 func TestUpdateStopWaitsForDocker(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.refuseBeforeStop(2 * time.Second)
 	job := f.run(t, "update", skipBackup)
@@ -99,6 +104,7 @@ func TestUpdateStopWaitsForDocker(t *testing.T) {
 // Gone once a restart's stop was written, before the answer, Docker may have
 // it, so the stop stays saved; an update would wait it out.
 func TestStopThatNeverArrived(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		kind  string
 		input map[string]any
@@ -111,6 +117,7 @@ func TestStopThatNeverArrived(t *testing.T) {
 		{"restart", nil, "", true},
 	} {
 		t.Run(fmt.Sprint(c.kind, " written ", c.written), func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			f.jobs.Docker.OutageLimit = 500 * time.Millisecond
 			if c.written {
@@ -147,6 +154,7 @@ func TestStopThatNeverArrived(t *testing.T) {
 // the copy's helper and cuts its stream. The backup removes what it had
 // written, copies again once Docker is back, and finishes.
 func TestBackupCopyRidesOutDockerRestart(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	var once sync.Once
 	exec := f.engine.Exec
@@ -176,6 +184,7 @@ func TestBackupCopyRidesOutDockerRestart(t *testing.T) {
 // with an error once its stream is cut. The backup copies again once Docker
 // answers and finishes, instead of blaming the server's files.
 func TestBackupCopyRidesOutDroppedConnection(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	var once sync.Once
 	exec := f.engine.Exec
@@ -210,6 +219,7 @@ func TestBackupCopyRidesOutDroppedConnection(t *testing.T) {
 // or fails saying the connection dropped and nothing was replaced. A helper
 // that refuses what it is sent fails the restore without unpacking again.
 func TestRestoreUnpackCutByDroppedConnection(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name       string
 		cuts       int
@@ -229,6 +239,7 @@ func TestRestoreUnpackCutByDroppedConnection(t *testing.T) {
 		{"refused", 1, false, 1, "A folder in the server’s data changed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			if err := os.WriteFile(filepath.Join(f.data, "large.dat"), make([]byte, 16<<20), 0o644); err != nil {
 				t.Fatal(err)
@@ -292,6 +303,7 @@ func TestRestoreUnpackCutByDroppedConnection(t *testing.T) {
 // checking that the original is still stopped. The start is checked and sent
 // again once Docker answers, and the update finishes.
 func TestUpdateReplacementStartWaitsForDocker(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	// The last read before the start looks for other writers.
 	f.refuseAfter(2*time.Second, "/containers/json", "'creating'", `%"replacement":%`)

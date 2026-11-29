@@ -176,6 +176,7 @@ func TestUpdateRecoveryUndoesUncheckedReplacement(t *testing.T) {
 // started it. One restarting, or Docker doesn't answer about, is not called
 // stopped.
 func TestUpdateRecoveryFinishesReplacement(t *testing.T) {
+	t.Parallel()
 	finished := "Ludock restarted while the updated container replaced the previous one, so it finished the update."
 	stopped := finished + " Its new container is stopped, so the server is stopped. Check its logs, then start it."
 	removed := finished + " Its new container was then removed outside Ludock, so the server no longer exists. Recreate it through the tool that created it."
@@ -393,6 +394,7 @@ func TestUpdateRecoveryLeavesOtherContainers(t *testing.T) {
 // still be writing, so the update keeps retrying, holding the server, until
 // Docker confirms it is gone.
 func TestUpdateUndoRetriesThroughDockerFailures(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	started := f.engine.OnStart
 	f.engine.OnStart = func(c *fakedocker.Container) {
