@@ -7,7 +7,6 @@ import (
 
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
-	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/servers"
 )
 
@@ -18,17 +17,12 @@ type serverAction struct {
 	*servers.Context
 	Ctx    context.Context
 	cancel context.CancelCauseFunc
-	assert func(*identity.Observation) error
+	assert func() error
 	done   func()
 }
 
 // Assert rechecks the session, the capability, and the binding.
-func (a *serverAction) Assert() error { return a.assert(nil) }
-
-// AssertObserved also confirms a fresh inspection.
-func (a *serverAction) AssertObserved(observation identity.Observation) error {
-	return a.assert(&observation)
-}
+func (a *serverAction) Assert() error { return a.assert() }
 
 func (a *serverAction) Done() { a.done() }
 
@@ -48,7 +42,7 @@ func (s *Server) startAction(r *http.Request, request *Request, serverID string,
 		return nil, err
 	}
 	ctx, cancel := context.WithCancelCause(r.Context())
-	assert := func(observation *identity.Observation) error {
+	assert := func() error {
 		if ctx.Err() != nil {
 			if cause := context.Cause(ctx); cause != nil && cause != context.Canceled {
 				return cause
@@ -62,14 +56,10 @@ func (s *Server) startAction(r *http.Request, request *Request, serverID string,
 		if _, err := app.Authz.Assert(context.WithoutCancel(ctx), &current.User, resolved.Logical.ID, capability); err != nil {
 			return err
 		}
-		if observation != nil {
-			_, err = app.Identity.AssertObservedBinding(context.WithoutCancel(ctx), resolved.Logical.ID, *observation, resolved.Logical.BindingRevision)
-		} else {
-			_, err = app.Identity.ResolveBinding(context.WithoutCancel(ctx), resolved.Logical.ID, resolved.Logical.BindingRevision)
-		}
+		_, err = app.Identity.ResolveBinding(context.WithoutCancel(ctx), resolved.Logical.ID, resolved.Logical.BindingRevision)
 		return err
 	}
-	if err := assert(nil); err != nil {
+	if err := assert(); err != nil {
 		cancel(nil)
 		return nil, err
 	}
@@ -89,7 +79,7 @@ func (s *Server) startAction(r *http.Request, request *Request, serverID string,
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if err := assert(nil); err != nil {
+				if err := assert(); err != nil {
 					cancel(err)
 					return
 				}

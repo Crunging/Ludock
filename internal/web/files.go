@@ -3,7 +3,6 @@ package web
 import (
 	"bytes"
 	"cmp"
-	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -544,33 +543,5 @@ func (s *Server) streamDownload(w http.ResponseWriter, action *serverAction, dow
 			w.Header().Set("Content-Length", strconv.FormatInt(download.Size, 10))
 		}
 	}
-	controller := http.NewResponseController(w)
-	buffer := make([]byte, 256*1024)
-	checked := time.Now()
-	for {
-		controller.SetWriteDeadline(time.Now().Add(time.Minute))
-		n, err := download.Read(buffer)
-		// Check after the read, which can block and still return buffered
-		// bytes once revocation closes the stream, so no chunk is sent more
-		// than a second after access was last confirmed.
-		if n > 0 && (action.Ctx.Err() != nil || time.Since(checked) >= time.Second) {
-			if action.Assert() != nil {
-				panic(http.ErrAbortHandler)
-			}
-			checked = time.Now()
-		}
-		if n > 0 {
-			if _, writeErr := w.Write(buffer[:n]); writeErr != nil {
-				return
-			}
-		}
-		if errors.Is(err, io.EOF) {
-			return
-		}
-		if err != nil {
-			// The body has started; only an aborted connection can tell the
-			// browser that the download is incomplete.
-			panic(http.ErrAbortHandler)
-		}
-	}
+	copyChecked(w, download, action.Assert, action.Ctx.Done())
 }

@@ -124,8 +124,10 @@ func (c *Client) Socket() string { return c.socket }
 // taken before the count last changed may be out of date.
 func (c *Client) Writes() uint64 { return c.writes.Load() }
 
+var apiVersion = regexp.MustCompile(`^1\.\d+$`)
+
 func apiMinor(value string) (int, error) {
-	if !regexp.MustCompile(`^1\.\d+$`).MatchString(value) {
+	if !apiVersion.MatchString(value) {
 		return 0, errors.New("docker returned an invalid API version")
 	}
 	return strconv.Atoi(value[2:])
@@ -379,8 +381,7 @@ func containerPath(id, suffix string) (string, error) {
 	if !ContainerIDPattern.MatchString(id) {
 		return "", errors.New("invalid Docker container identifier")
 	}
-	escaped, err := resource(id)
-	return "/containers/" + escaped + suffix, err
+	return "/containers/" + url.PathEscape(id) + suffix, nil
 }
 
 func (c *Client) Inspect(ctx context.Context, id string) (*ContainerInspect, error) {
@@ -565,13 +566,8 @@ func (c *Client) Logs(ctx context.Context, id string, options LogsOptions) (io.R
 	if err != nil {
 		return nil, err
 	}
-	query := url.Values{}
-	for name, value := range map[string]bool{"follow": options.Follow, "stdout": options.Stdout,
-		"stderr": options.Stderr, "timestamps": options.Timestamps} {
-		if value {
-			query.Set(name, "true")
-		}
-	}
+	query := flags(map[string]bool{"follow": options.Follow, "stdout": options.Stdout, "stderr": options.Stderr,
+		"timestamps": options.Timestamps})
 	if options.Tail >= 0 {
 		query.Set("tail", strconv.Itoa(options.Tail))
 	}
@@ -639,6 +635,25 @@ func (c *Client) StartExec(ctx context.Context, execID string) (*Conn, error) {
 	return c.hijack(ctx, path, map[string]bool{"Detach": false, "Tty": false})
 }
 
+// flags is a query that sets each true flag.
+func flags(values map[string]bool) url.Values {
+	query := url.Values{}
+	for name, value := range values {
+		if value {
+			query.Set(name, "true")
+		}
+	}
+	return query
+}
+
+// registryHeader carries an X-Registry-Auth value, if any.
+func registryHeader(registryAuth string) http.Header {
+	if registryAuth == "" {
+		return nil
+	}
+	return http.Header{"X-Registry-Auth": {registryAuth}}
+}
+
 type AttachOptions struct{ Stream, Stdin, Stdout, Stderr bool }
 
 func (c *Client) Attach(ctx context.Context, id string, options AttachOptions) (*Conn, error) {
@@ -646,13 +661,7 @@ func (c *Client) Attach(ctx context.Context, id string, options AttachOptions) (
 	if err != nil {
 		return nil, err
 	}
-	query := url.Values{}
-	for name, value := range map[string]bool{"stream": options.Stream, "stdin": options.Stdin,
-		"stdout": options.Stdout, "stderr": options.Stderr} {
-		if value {
-			query.Set(name, "true")
-		}
-	}
+	query := flags(map[string]bool{"stream": options.Stream, "stdin": options.Stdin, "stdout": options.Stdout, "stderr": options.Stderr})
 	full, err := c.path(ctx, path, query)
 	if err != nil {
 		return nil, err
@@ -692,9 +701,6 @@ func (c *Client) RemoveVolume(ctx context.Context, name string) error {
 // path segment so registry ports, slashes, and digests cannot become query
 // parameters or another endpoint.
 func (c *Client) InspectImage(ctx context.Context, reference string) (string, error) {
-	if reference == "" || reference == "." || reference == ".." {
-		return "", errors.New("invalid Docker image reference")
-	}
 	info, err := c.InspectImageConfig(ctx, reference)
 	if err != nil {
 		return "", err
@@ -735,10 +741,7 @@ func (c *Client) DistributionInspect(ctx context.Context, reference, registryAut
 	if err != nil {
 		return nil, err
 	}
-	var header http.Header
-	if registryAuth != "" {
-		header = http.Header{"X-Registry-Auth": {registryAuth}}
-	}
+	header := registryHeader(registryAuth)
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	response, err := c.request(ctx, http.MethodGet, full, nil, header)
@@ -794,10 +797,7 @@ func (c *Client) pull(ctx context.Context, image, registryAuth, platform string)
 	if err != nil {
 		return "", err
 	}
-	var header http.Header
-	if registryAuth != "" {
-		header = http.Header{"X-Registry-Auth": {registryAuth}}
-	}
+	header := registryHeader(registryAuth)
 	response, err := c.request(ctx, http.MethodPost, full, nil, header)
 	if err != nil {
 		return "", err

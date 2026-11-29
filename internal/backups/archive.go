@@ -97,36 +97,51 @@ func MappedHeader(header *tarstream.Header, name string) (*tarstream.Header, err
 // ValidateEntry accepts only regular files and directories inside the
 // recorded roots.
 func ValidateEntry(header *tarstream.Header, roots []Root) error {
+	_, err := validEntry(header, roots)
+	return err
+}
+
+// entryMeta is an entry's owner, modification time, and ACLs.
+type entryMeta struct {
+	uid, gid    int64
+	mtime       float64
+	access, def string
+}
+
+// validEntry is ValidateEntry, returning the metadata it parsed.
+func validEntry(header *tarstream.Header, roots []Root) (entryMeta, error) {
 	name := strings.TrimSuffix(header.Name, "/")
 	parts := strings.Split(name, "/")
-	if _, _, _, err := EntryMetadata(header); err != nil {
-		return err
+	var meta entryMeta
+	var err error
+	if meta.uid, meta.gid, meta.mtime, err = EntryMetadata(header); err != nil {
+		return meta, err
 	}
-	if _, _, err := EntryACLs(header); err != nil {
-		return err
+	if meta.access, meta.def, err = EntryACLs(header); err != nil {
+		return meta, err
 	}
 	if strings.Contains(header.Name, "\x00") || strings.Contains(header.Name, "\\") || strings.HasPrefix(header.Name, "/") ||
 		slices.ContainsFunc(parts, func(part string) bool { return part == ".." || part == "." || part == "" }) ||
 		len(parts) > 64 || textutil.Length(name) > 4096 {
-		return fail("UNSAFE_ARCHIVE", "The archive contains an unsafe path.")
+		return meta, fail("UNSAFE_ARCHIVE", "The archive contains an unsafe path.")
 	}
 	if name != "snapshot" && (!strings.HasPrefix(name, "snapshot/") || !slices.ContainsFunc(roots, func(root Root) bool { return parts[1] == root.ID })) {
-		return fail("UNSAFE_ARCHIVE", "The archive has a file outside the server’s data folders.")
+		return meta, fail("UNSAFE_ARCHIVE", "The archive has a file outside the server’s data folders.")
 	}
 	if header.Type != "file" && header.Type != "directory" {
-		return fail("UNSAFE_ARCHIVE", "Ludock backs up and restores only ordinary files and folders, and found something else, such as a symbolic link, a hard link, or a device file.")
+		return meta, fail("UNSAFE_ARCHIVE", "Ludock backs up and restores only ordinary files and folders, and found something else, such as a symbolic link, a hard link, or a device file.")
 	}
 	// Backups leave Ludock's own folders out, and restores never write them.
 	if slices.ContainsFunc(parts, helper.Reserved) {
-		return fail("UNSAFE_ARCHIVE", "The archive has a file or folder named like one of Ludock’s own work folders (.ludock-…), which backups never hold.")
+		return meta, fail("UNSAFE_ARCHIVE", "The archive has a file or folder named like one of Ludock’s own work folders (.ludock-…), which backups never hold.")
 	}
 	if header.Size < 0 || header.Size > 1<<53-1 {
-		return fail("UNSAFE_ARCHIVE", "The archive has an invalid entry size.")
+		return meta, fail("UNSAFE_ARCHIVE", "The archive has an invalid entry size.")
 	}
 	if (name == "snapshot" || len(parts) == 2) && header.Type != "directory" {
-		return fail("BACKUP_ROOT_NOT_DIRECTORY", "One of the server’s data folders is a single mounted file, which Ludock can’t back up. Mount the folder that holds it instead.")
+		return meta, fail("BACKUP_ROOT_NOT_DIRECTORY", "One of the server’s data folders is a single mounted file, which Ludock can’t back up. Mount the folder that holds it instead.")
 	}
-	return nil
+	return meta, nil
 }
 
 // maxEntries bounds an archive's entries, its snapshot header included.
@@ -135,11 +150,6 @@ var maxEntries = 100000
 
 // errGrown is an archive larger than its recorded size.
 var errGrown = fail("INVALID_BACKUP", "The backup archive is larger than when it was made.")
-
-// ValidateStream checks a whole archive and every recorded root.
-func ValidateStream(input io.Reader, roots []Root, maxBytes int64, onChunk func([]byte)) (map[string]int64, error) {
-	return validateStream(input, roots, maxBytes, onChunk, nil)
-}
 
 // validateStream is ValidateStream that also shows onEntry each valid entry.
 func validateStream(input io.Reader, roots []Root, maxBytes int64, onChunk func([]byte), onEntry func(*tarstream.Header)) (map[string]int64, error) {
@@ -171,7 +181,7 @@ func validateStream(input io.Reader, roots []Root, maxBytes int64, onChunk func(
 			found[parts[1]] = true
 		}
 		if len(parts) >= 2 {
-			staged[parts[1]] += max(4096, (header.Size+4095)/4096*4096)
+			staged[parts[1]] += stagedBytes(header.Size)
 		}
 		return nil
 	}, func(chunk []byte) error {
@@ -201,18 +211,24 @@ func validateStream(input io.Reader, roots []Root, maxBytes int64, onChunk func(
 // Validate checks a published archive and its checksum, and returns the
 // bytes each root's restore stages. progress, if set, runs as it reads.
 func (s *Storage) Validate(directory, id string, roots []Root, maxBytes int64, checksum string, progress func()) (map[string]int64, error) {
+	return s.validate(directory, id, roots, maxBytes, checksum, progress, nil)
+}
+
+// validate is Validate that also shows onEntry each valid entry.
+func (s *Storage) validate(directory, id string, roots []Root, maxBytes int64, checksum string, progress func(),
+	onEntry func(*tarstream.Header)) (map[string]int64, error) {
 	file, err := s.Open(directory, id)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 	hash := sha256.New()
-	staged, err := ValidateStream(file, roots, maxBytes, func(chunk []byte) {
+	staged, err := validateStream(file, roots, maxBytes, func(chunk []byte) {
 		hash.Write(chunk)
 		if progress != nil {
 			progress()
 		}
-	})
+	}, onEntry)
 	if err != nil {
 		return nil, err
 	}
@@ -221,3 +237,7 @@ func (s *Storage) Validate(directory, id string, roots []Root, maxBytes int64, c
 	}
 	return staged, nil
 }
+
+// stagedBytes estimates an entry's extracted size in 4 KiB filesystem
+// blocks, at least one.
+func stagedBytes(size int64) int64 { return max(4096, (size+4095)/4096*4096) }

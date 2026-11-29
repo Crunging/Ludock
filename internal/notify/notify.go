@@ -21,6 +21,7 @@ import (
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/logging"
+	"github.com/Crunging/Ludock/internal/textutil"
 )
 
 var log = logging.New("notifications")
@@ -329,20 +330,12 @@ func (s *Service) Deliveries(ctx context.Context) ([]Delivery, error) {
 	return result, rows.Err()
 }
 
-func truncate(message string, limit int) string {
-	runes := []rune(message)
-	if len(runes) > limit {
-		runes = runes[:limit]
-	}
-	return string(runes)
-}
-
 func enqueue(ctx context.Context, tx *sql.Tx, key string, d Destination, message, kind string) (string, error) {
 	id := identity.NewUUID()
 	now := db.Now()
 	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO notification_deliveries
     (id,event_key,destination,message,next_attempt_at,created_at,kind) VALUES(?,?,?,?,?,?,?)`,
-		id, key, string(d), truncate(message, 1800), now, now, kind)
+		id, key, string(d), textutil.Truncate(message, 1800), now, now, kind)
 	return id, err
 }
 
@@ -501,10 +494,11 @@ func (s *Service) Retry(ctx context.Context, adminID, tokenHash, id string) (*De
 		return nil, err
 	}
 	d := Destination(r.destination)
-	if !s.Configuration(ctx, d).Ready() {
+	all := s.settings(ctx)
+	if !d.ready(all[d]) {
 		return nil, errDisabled(d)
 	}
-	if !s.public(r, s.settings(ctx)).Retryable {
+	if !s.public(r, all).Retryable {
 		return nil, errNotRetryable
 	}
 	// Only the row as read is retried: a send claimed or finished since then
@@ -568,24 +562,11 @@ func (s *Service) Deliver(ctx context.Context) error {
 	}
 	// Alerts wait while Ludock updates itself: one a new version sent, a
 	// put-back would queue again.
-	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM notification_deliveries
+	ids, err := db.Collect(ctx, s.DB, db.One[string], `SELECT id FROM notification_deliveries
     WHERE state='queued' AND next_attempt_at<=? AND destination IN (?`+strings.Repeat(",?", len(ready)-1)+`)
       AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'ludock.update' AND json_extract(value_json, '$.state') = 'updating')
     ORDER BY created_at, rowid LIMIT 10`, args...)
 	if err != nil {
-		return err
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	client := s.Client

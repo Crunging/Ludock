@@ -39,29 +39,14 @@ func (s *Server) accountSessions(w http.ResponseWriter, r *http.Request, request
 // changePassword replaces the session: the browser gets the new cookie and
 // a fresh page whose forms carry the new CSRF token.
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, request *Request) {
-	fail := func(err error) {
-		public, ok := apperr.As(err)
-		if !ok || public.Status == http.StatusUnauthorized {
-			s.fail(w, r, request, err)
-			return
-		}
-		if public.RetryAfterMs > 0 {
-			w.Header().Set("Retry-After", itoa(max(1, (public.RetryAfterMs+999)/1000)))
-		}
-		view := s.accountView(r, request)
-		view.Error = public.Message
-		page := s.page(r, request, "Account")
-		page.Path = "/account"
-		render(w, r, public.Status, views.AccountPage(page, view))
-	}
 	newPassword := r.PostFormValue("newPassword")
 	if newPassword != r.PostFormValue("confirmPassword") {
-		fail(apperr.New("PASSWORD_MISMATCH", 400, "New passwords do not match."))
+		s.accountResult(w, r, request, apperr.New("PASSWORD_MISMATCH", 400, "New passwords do not match."), nil)
 		return
 	}
 	principal, err := s.Auth.ChangePassword(r.Context(), request.Principal, r.PostFormValue("currentPassword"), newPassword, request.Client)
 	if err != nil {
-		fail(err)
+		s.accountResult(w, r, request, err, nil)
 		return
 	}
 	setSessionCookie(w, r, principal.Token)
@@ -102,9 +87,7 @@ func (s *Server) accountResult(w http.ResponseWriter, r *http.Request, request *
 			s.fail(w, r, request, err)
 			return
 		}
-		if public.RetryAfterMs > 0 {
-			w.Header().Set("Retry-After", itoa(max(1, (public.RetryAfterMs+999)/1000)))
-		}
+		retryAfter(w, public)
 		status = public.Status
 	}
 	view := s.accountView(r, request)

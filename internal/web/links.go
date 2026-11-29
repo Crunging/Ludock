@@ -13,13 +13,11 @@ import (
 // SameSite=Lax: links are opened from chat and mail, and the cookie set by
 // that cross-site navigation must reach the redirect that follows it.
 func setLinkCookie(w http.ResponseWriter, r *http.Request, token string) {
-	http.SetCookie(w, &http.Cookie{Name: auth.LinkCookie, Value: token, Path: "/link", MaxAge: auth.LinkTTLMs / 1000,
-		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: auth.IsExternalHTTPS(r)})
+	setCookie(w, r, auth.LinkCookie, "/link", token, auth.LinkTTLMs/1000, http.SameSiteLaxMode)
 }
 
 func clearLinkCookie(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: auth.LinkCookie, Value: "", Path: "/link", MaxAge: -1, HttpOnly: true,
-		SameSite: http.SameSiteLaxMode, Secure: auth.IsExternalHTTPS(r)})
+	setCookie(w, r, auth.LinkCookie, "/link", "", -1, http.SameSiteLaxMode)
 }
 
 // openLink moves the token from the address into a cookie and redirects, so
@@ -57,9 +55,7 @@ func (s *Server) renderLink(w http.ResponseWriter, r *http.Request, form views.L
 		s.fail(w, r, nil, err)
 		return
 	}
-	if public.RetryAfterMs > 0 {
-		w.Header().Set("Retry-After", itoa(max(1, (public.RetryAfterMs+999)/1000)))
-	}
+	retryAfter(w, public)
 	if public.Code == "LINK_INVALID" || form.Username == "" {
 		// The cookie of a link opened in another tab stays for that tab.
 		if public.Code == "LINK_INVALID" {

@@ -10,6 +10,7 @@ import (
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/backups"
+	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/files"
 	"github.com/Crunging/Ludock/internal/helper"
 	"github.com/Crunging/Ludock/internal/launch"
@@ -26,21 +27,9 @@ const PendingRestore = `kind='restore' AND status IN ('failed','interrupted') AN
 	json_extract(recovery_json,'$.restore.status') IN ('staging','replacing','rolling_back','committed')`
 
 func (j *Jobs) pendingRestores(ctx context.Context, serverID string) ([]*ops.Context, error) {
-	rows, err := j.DB.QueryContext(ctx, "SELECT id FROM operations WHERE server_id=? AND "+PendingRestore+" ORDER BY created_at DESC, id DESC", serverID)
+	ids, err := db.Collect(ctx, j.DB, db.One[string], "SELECT id FROM operations WHERE server_id=? AND "+PendingRestore+
+		" ORDER BY created_at DESC, id DESC", serverID)
 	if err != nil {
-		return nil, err
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	var pending []*ops.Context

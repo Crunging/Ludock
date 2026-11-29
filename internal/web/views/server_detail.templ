@@ -954,6 +954,23 @@ templ ActivityList(a ActivityView) {
 	</div>
 }
 
+// operationNotes are what became of an operation: its cancellation, its
+// error, and what its result tells the owner.
+templ operationNotes(status, errorText string, cancelledBy *history.Actor, result ops.Result, class string) {
+	if status == "cancelled" {
+		<p class={ class }>{ CancelledNote(cancelledBy) }</p>
+	}
+	if errorText != "" {
+		<p class="operation-error">{ errorText }</p>
+	}
+	for _, note := range []string{SaveDetail(result), WarnDetail(result), MovedDetail(result), LeftOutDetail(result),
+		ACLsLostDetail(result), DockerWaitDetail(result), guidance(result)} {
+		if note != "" {
+			<p class={ class }>{ note }</p>
+		}
+	}
+}
+
 // guidance is what an operation's result tells the owner, starting with
 // any restore it finished undoing first.
 func guidance(result ops.Result) string {
@@ -1013,33 +1030,7 @@ templ SelectedOperation(a ActivityView) {
 					@CancelButton(a.ServerID, operation.ID, operation.Kind, "#detail-status")
 				</p>
 			}
-			if operation.Status == "cancelled" {
-				<p class="section-note">{ CancelledNote(a.SelectedCancelledBy) }</p>
-			}
-			if operation.Error != "" {
-				<p class="operation-error">{ operation.Error }</p>
-			}
-			if detail := SaveDetail(operation.Result); detail != "" {
-				<p class="section-note">{ detail }</p>
-			}
-			if detail := WarnDetail(operation.Result); detail != "" {
-				<p class="section-note">{ detail }</p>
-			}
-			if detail := MovedDetail(operation.Result); detail != "" {
-				<p class="section-note">{ detail }</p>
-			}
-			if detail := LeftOutDetail(operation.Result); detail != "" {
-				<p class="section-note">{ detail }</p>
-			}
-			if detail := ACLsLostDetail(operation.Result); detail != "" {
-				<p class="section-note">{ detail }</p>
-			}
-			if detail := DockerWaitDetail(operation.Result); detail != "" {
-				<p class="section-note">{ detail }</p>
-			}
-			if text := guidance(operation.Result); text != "" {
-				<p class="section-note">{ text }</p>
-			}
+			@operationNotes(operation.Status, operation.Error, a.SelectedCancelledBy, operation.Result, "section-note")
 			if a.Archives {
 				@backupDownload(operation)
 			}
@@ -1121,33 +1112,7 @@ templ OperationList(operations []history.Operation, empty string, showContext bo
 							if cancellable[operation.ID] {
 								@CancelButton(operation.ServerID, operation.ID, operation.Kind, map[bool]string{true: "#activity-status", false: "#detail-status"}[showContext])
 							}
-							if operation.Status == "cancelled" {
-								<p class="muted">{ CancelledNote(operation.CancelledBy) }</p>
-							}
-							if operation.Error != "" {
-								<p class="operation-error">{ operation.Error }</p>
-							}
-							if detail := SaveDetail(operation.Result); detail != "" {
-								<p class="muted">{ detail }</p>
-							}
-							if detail := WarnDetail(operation.Result); detail != "" {
-								<p class="muted">{ detail }</p>
-							}
-							if detail := MovedDetail(operation.Result); detail != "" {
-								<p class="muted">{ detail }</p>
-							}
-							if detail := LeftOutDetail(operation.Result); detail != "" {
-								<p class="muted">{ detail }</p>
-							}
-							if detail := ACLsLostDetail(operation.Result); detail != "" {
-								<p class="muted">{ detail }</p>
-							}
-							if detail := DockerWaitDetail(operation.Result); detail != "" {
-								<p class="muted">{ detail }</p>
-							}
-							if text := guidance(operation.Result); text != "" {
-								<p class="muted">{ text }</p>
-							}
+							@operationNotes(operation.Status, operation.Error, operation.CancelledBy, operation.Result, "muted")
 						</td>
 					</tr>
 				}
@@ -1187,33 +1152,26 @@ templ RemoveServer(server servers.View) {
 			<p class="muted">{ servers.RemoveKeepsBackups }</p>
 		} else if server.BindingStatus == identity.StatusMissing {
 			<p class="muted">Ludock can’t find this server in Docker. Removing it takes it off the server list. If its container is created again with the same name, or the same Compose project and service, you can add it back from the server list, with its sharing and schedules.</p>
-			<div>
-				<button
-					type="button"
-					class="secondary-btn secondary-btn--danger"
-					hx-post={ "/servers/" + server.ID + "/remove" }
-					hx-target="#remove-server-result"
-					hx-confirm={ "Remove " + server.DisplayName + " from Ludock?" }
-					data-confirm-detail="It’s missing in Docker, so nothing changes there. It comes back only if you add its container again from the server list."
-					data-confirm-action="Remove server"
-					data-busy-label="Removing…"
-				>Remove from Ludock</button>
-			</div>
+			@removeButton(server, "It’s missing in Docker, so nothing changes there. It comes back only if you add its container again from the server list.")
 		} else {
 			<p class="muted">Ludock stops managing this server. Nothing changes in Docker, and its sharing, schedules, and backups come back if you add it again from the server list.</p>
-			<div>
-				<button
-					type="button"
-					class="secondary-btn secondary-btn--danger"
-					hx-post={ "/servers/" + server.ID + "/remove" }
-					hx-target="#remove-server-result"
-					hx-confirm={ "Remove " + server.DisplayName + " from Ludock?" }
-					data-confirm-detail="The container keeps running as it is. You can add it again from the server list."
-					data-confirm-action="Remove server"
-					data-busy-label="Removing…"
-				>Remove from Ludock</button>
-			</div>
+			@removeButton(server, "The container keeps running as it is. You can add it again from the server list.")
 		}
 		<div id="remove-server-result" aria-live="polite"></div>
 	</section>
+}
+
+templ removeButton(server servers.View, detail string) {
+	<div>
+		<button
+			type="button"
+			class="secondary-btn secondary-btn--danger"
+			hx-post={ "/servers/" + server.ID + "/remove" }
+			hx-target="#remove-server-result"
+			hx-confirm={ "Remove " + server.DisplayName + " from Ludock?" }
+			data-confirm-detail={ detail }
+			data-confirm-action="Remove server"
+			data-busy-label="Removing…"
+		>Remove from Ludock</button>
+	</div>
 }

@@ -286,11 +286,6 @@ func scanServer(row scanner, extra ...any) (*Server, error) {
 	return &server, nil
 }
 
-type queryer interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
 // RemovedServer matches a logical_servers row an administrator removed in
 // the panel whose container has since left discovery.
 const RemovedServer = `status = 'missing' AND EXISTS (SELECT 1 FROM settings
@@ -298,7 +293,7 @@ const RemovedServer = `status = 'missing' AND EXISTS (SELECT 1 FROM settings
 
 // listServers lists a host's servers, or every host's when hostID is "".
 // Servers removed in the panel are left out unless withRemoved.
-func listServers(ctx context.Context, q queryer, hostID string, withRemoved bool) ([]Server, error) {
+func listServers(ctx context.Context, q db.Queryer, hostID string, withRemoved bool) ([]Server, error) {
 	var conditions []string
 	var args []any
 	if hostID != "" {
@@ -311,20 +306,13 @@ func listServers(ctx context.Context, q queryer, hostID string, withRemoved bool
 	if len(conditions) > 0 {
 		query += " WHERE " + strings.Join(conditions, " AND ")
 	}
-	rows, err := q.QueryContext(ctx, query+" ORDER BY display_name COLLATE NOCASE, id", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var servers []Server
-	for rows.Next() {
-		server, err := scanServer(rows)
+	return db.Collect(ctx, q, func(row db.Scanner) (Server, error) {
+		server, err := scanServer(row)
 		if err != nil {
-			return nil, err
+			return Server{}, err
 		}
-		servers = append(servers, *server)
-	}
-	return servers, rows.Err()
+		return *server, nil
+	}, query+" ORDER BY display_name COLLATE NOCASE, id", args...)
 }
 
 // List lists logical servers, optionally for one host. Servers an
@@ -351,7 +339,7 @@ func (s *Store) GetIn(ctx context.Context, tx *sql.Tx, id string) (*Server, erro
 	return getServer(ctx, tx, id)
 }
 
-func getServer(ctx context.Context, q queryer, id string) (*Server, error) {
+func getServer(ctx context.Context, q db.Queryer, id string) (*Server, error) {
 	server, err := scanServer(q.QueryRowContext(ctx, "SELECT "+serverColumns+" FROM logical_servers WHERE id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -366,7 +354,7 @@ func (s *Store) ResolveBinding(ctx context.Context, id string, expectedRevision 
 	return resolveBinding(ctx, s.DB, id, expectedRevision)
 }
 
-func resolveBinding(ctx context.Context, q queryer, id string, expectedRevision int64) (*Server, error) {
+func resolveBinding(ctx context.Context, q db.Queryer, id string, expectedRevision int64) (*Server, error) {
 	server, err := getServer(ctx, q, id)
 	if err != nil {
 		return nil, err
@@ -395,7 +383,7 @@ func (s *Store) AssertObservedBindingIn(ctx context.Context, tx *sql.Tx, id stri
 	return s.assertObservedBinding(ctx, tx, id, o, expectedRevision)
 }
 
-func (s *Store) assertObservedBinding(ctx context.Context, q queryer, id string, o Observation, expectedRevision int64) (*Server, error) {
+func (s *Store) assertObservedBinding(ctx context.Context, q db.Queryer, id string, o Observation, expectedRevision int64) (*Server, error) {
 	server, err := resolveBinding(ctx, q, id, expectedRevision)
 	if err != nil {
 		return nil, err

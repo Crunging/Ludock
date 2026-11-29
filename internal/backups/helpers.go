@@ -323,18 +323,10 @@ func (h *Helpers) IsRunning(ctx context.Context, id string) (bool, error) {
 // archive streams one root as tar from the helper.
 func (h *Helpers) archive(ctx context.Context, id, base, root string, assertAccess func() error) (io.ReadCloser, func() error, error) {
 	request := helper.FileRequest{Operation: "backup", Root: root, Base: base, Blocked: []string{}}
-	var execID string
-	err := launch.Step(ctx, "creating a helper command", func(ctx context.Context) (err error) {
-		execID, err = h.Docker.CreateExec(ctx, id, docker.ExecCreate{Cmd: helper.Command("file", request), AttachStdout: true, AttachStderr: true})
-		return err
-	})
+	execID, err := launch.CreateExec(ctx, h.Docker, id, "creating a helper command",
+		docker.ExecCreate{Cmd: helper.Command("file", request), AttachStdout: true, AttachStderr: true}, assertAccess)
 	if err != nil {
 		return nil, nil, err
-	}
-	if assertAccess != nil {
-		if err := assertAccess(); err != nil {
-			return nil, nil, err
-		}
 	}
 	// The server is stopped and its locks are held, so a start Docker never
 	// answers must not wait for the operation's lifetime.
@@ -799,19 +791,11 @@ func (r *stageRun) expired() bool { return r.deadline.Err() != nil }
 // background.
 func (r *stageRun) start(target StageTarget, request helper.ExtractRequest, assertAccess func() error) error {
 	request.Root = target.Path
-	var execID string
-	err := launch.Step(r.ctx, "creating a helper command", func(ctx context.Context) (err error) {
-		execID, err = r.h.Docker.CreateExec(ctx, r.helperID, docker.ExecCreate{Cmd: helper.Command("restore-extract", request),
-			AttachStdin: true, AttachStdout: true, AttachStderr: true})
-		return err
-	})
+	execID, err := launch.CreateExec(r.ctx, r.h.Docker, r.helperID, "creating a helper command",
+		docker.ExecCreate{Cmd: helper.Command("restore-extract", request), AttachStdin: true, AttachStdout: true, AttachStderr: true},
+		assertAccess)
 	if err != nil {
 		return err
-	}
-	if assertAccess != nil {
-		if err := assertAccess(); err != nil {
-			return err
-		}
 	}
 	conn, err := launch.Start(r.deadline, r.h.Docker, r.helperID, execID, r.h.pollInterval)
 	if err != nil {
@@ -903,7 +887,8 @@ func (r *stageRun) send(archive io.Reader, roots []Root, maxBytes int64, checksu
 	var total int64
 	chunk := make([]byte, 64*1024)
 	err := tarstream.Walk(archive, func(header *tarstream.Header, body io.Reader) error {
-		if err := ValidateEntry(header, roots); err != nil {
+		meta, err := validEntry(header, roots)
+		if err != nil {
 			return err
 		}
 		name := strings.TrimSuffix(header.Name, "/")
@@ -917,16 +902,8 @@ func (r *stageRun) send(archive io.Reader, roots []Root, maxBytes int64, checksu
 		}
 		// A whole root's own entry, which comes first and which validation
 		// requires, gives the root its owner and permissions as it commits.
-		uid, gid, mtime, err := EntryMetadata(header)
-		if err != nil {
-			return err
-		}
-		access, def, err := EntryACLs(header)
-		if err != nil {
-			return err
-		}
-		record, _ := json.Marshal(helper.ExtractRecord{ACL: access, DefaultACL: def, GID: &gid, Mode: &header.Mode, Mtime: &mtime,
-			Name: entry, Size: &header.Size, Type: header.Type, UID: &uid})
+		record, _ := json.Marshal(helper.ExtractRecord{ACL: meta.access, DefaultACL: meta.def, GID: &meta.gid, Mode: &header.Mode,
+			Mtime: &meta.mtime, Name: entry, Size: &header.Size, Type: header.Type, UID: &meta.uid})
 		if err := write(extraction.conn, append(record, '\n')); err != nil {
 			return err
 		}

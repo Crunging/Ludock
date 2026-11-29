@@ -83,7 +83,7 @@ func (s *Service) CompleteLogin(ctx context.Context, token, code string, client 
 	if challenge == nil {
 		return nil, errSignInExpired
 	}
-	keys := newLoginKeys(client, truncateRunes(strings.ToLower(challenge.Username), 32))
+	keys := newLoginKeys(client, textutil.Truncate(strings.ToLower(challenge.Username), 32))
 	accountCodes := codeKey(challenge.Username)
 	if blocked, err := s.tooManyAttempts(ctx, now, append(keys.blocking(), keys.account, accountCodes)...); err != nil || blocked {
 		if err != nil {

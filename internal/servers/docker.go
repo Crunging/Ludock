@@ -319,7 +319,7 @@ func (o *Observer) listContainers(ctx context.Context) ([]docker.ContainerSummar
 	images := map[string]string{}
 	listed := containers[:0]
 	for _, container := range containers {
-		if isImageID(container.Image) {
+		if IsImageID(container.Image) {
 			reference, ok := known[container.ID]
 			if !ok {
 				info, err := o.Docker.Inspect(ctx, container.ID)
@@ -342,7 +342,8 @@ func (o *Observer) listContainers(ctx context.Context) ([]docker.ContainerSummar
 	return listed, nil
 }
 
-func isImageID(image string) bool {
+// IsImageID reports whether image is an image ID rather than a reference.
+func IsImageID(image string) bool {
 	id := strings.TrimPrefix(image, "sha256:")
 	return len(id) >= 12 && len(id) <= 64 && strings.Trim(id, "0123456789abcdef") == ""
 }
@@ -377,7 +378,6 @@ func (o *Observer) List(ctx context.Context) ([]Observed, error) {
 	current := map[string]inspection{}
 	var currentMu sync.Mutex
 	var failure error
-	var failureOnce sync.Once
 	next := 0
 	var nextMu sync.Mutex
 	var wg sync.WaitGroup
@@ -402,11 +402,11 @@ func (o *Observer) List(ctx context.Context) ([]Observed, error) {
 						apperr.Is(err, "FORBIDDEN") {
 						continue
 					}
-					failureOnce.Do(func() {
-						nextMu.Lock()
+					nextMu.Lock()
+					if failure == nil {
 						failure = err
-						nextMu.Unlock()
-					})
+					}
+					nextMu.Unlock()
 					continue
 				}
 				if cached != nil {

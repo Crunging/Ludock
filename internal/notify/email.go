@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Crunging/Ludock/internal/textutil"
 )
 
 // sendEmail delivers m over SMTP. Server replies and connection errors are
@@ -112,7 +114,7 @@ func hasWord(list, word string) bool {
 func emailMessage(c Config, m message, now time.Time) []byte {
 	// Event text is one line, but a stray line break must not start a header.
 	subject := strings.Join(strings.FieldsFunc(m.text, func(r rune) bool { return r < 0x20 || r == 0x7f }), " ")
-	subject = mime.QEncoding.Encode("utf-8", truncate(title+": "+subject, 120))
+	subject = mime.QEncoding.Encode("utf-8", textutil.Truncate(title+": "+subject, 120))
 	var b bytes.Buffer
 	for _, header := range [][2]string{{"From", c.From}, {"To", c.To}, {"Subject", subject},
 		{"Date", now.Format(time.RFC1123Z)}, {"Message-ID", "<" + m.id + "@ludock.invalid>"}, {"MIME-Version", "1.0"},

@@ -239,22 +239,7 @@
   }
   // askReplace asks once whether to replace what detail names.
   function askReplace(detail) {
-    var dialog = document.getElementById("confirm-dialog");
-    if (!dialog || !dialog.showModal) return Promise.resolve(window.confirm(detail));
-    dialog.querySelector("h2").textContent = "Replace what’s already here?";
-    dialog.querySelector("#confirm-dialog-detail").textContent = detail;
-    dialog.querySelector("#confirm-dialog-detail").hidden = false;
-    var options = dialog.querySelector("[data-confirm-options]");
-    options.replaceChildren();
-    options.hidden = true;
-    var button = dialog.querySelector("[data-confirm-button]");
-    button.textContent = "Upload and replace";
-    button.className = "secondary-btn secondary-btn--danger";
-    dialog.returnValue = "";
-    return new Promise(function (resolve) {
-      dialog.addEventListener("close", function () { resolve(dialog.returnValue === "confirm"); }, { once: true });
-      dialog.showModal();
-    });
+    return window.ludockConfirm({ title: "Replace what’s already here?", detail: detail, action: "Upload and replace", danger: true });
   }
 
   // A batch holds files in at most batchFolders folders below the shown one,

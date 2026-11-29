@@ -59,20 +59,16 @@ func scheduleRefusal(view *servers.View, input schedules.Input) error {
 // game allows.
 func (s *Server) scheduleForm(r *http.Request, d *views.ServerDetail) views.ScheduleForm {
 	view := &d.Row.Server
-	actions := scheduleActions(view)
+	form := s.scheduleFormBase(d)
 	input := schedules.Input{Kind: "recurring", Enabled: true, Time: "08:00", Days: []int{0, 1, 2, 3, 4, 5, 6}}
-	if slices.Contains(actions, "restart") {
+	if slices.Contains(form.Actions, "restart") {
 		input.Action = "restart"
-	} else if len(actions) > 0 {
-		input.Action = actions[0]
+	} else if len(form.Actions) > 0 {
+		input.Action = form.Actions[0]
 	}
-	canBackup := canBeBackedUp(view) && can(view, authz.BackupsCreate)
-	if input.Action == "restart" && canBackup && !d.UndoBlocked {
+	if input.Action == "restart" && form.CanCreateBackup && !d.UndoBlocked {
 		input.CreateBackup = s.backupReady(r, view)
 	}
-	form := views.ScheduleForm{ServerID: view.ID, Actions: actions, CanCreateBackup: canBackup, UndoBlocked: d.UndoBlocked,
-		CanAnnounce: canWarn(view), CanWait: s.App.Players.Source.Lists(view.Container),
-		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable}
 	// The form keeps these for whichever disconnecting action is chosen.
 	considerate := input
 	considerate.Action = "restart"
@@ -80,6 +76,15 @@ func (s *Server) scheduleForm(r *http.Request, d *views.ServerDetail) views.Sche
 	input.WaitForEmpty, input.Announcements = considerate.WaitForEmpty, considerate.Announcements
 	form.Input, form.LeadText = input, views.LeadText(schedules.DefaultLeadMinutes)
 	return form
+}
+
+// scheduleFormBase is the schedule form without its input.
+func (s *Server) scheduleFormBase(d *views.ServerDetail) views.ScheduleForm {
+	view := &d.Row.Server
+	return views.ScheduleForm{ServerID: view.ID, Actions: scheduleActions(view),
+		CanCreateBackup: canBeBackedUp(view) && can(view, authz.BackupsCreate), UndoBlocked: d.UndoBlocked,
+		CanAnnounce: canWarn(view), CanWait: s.App.Players.Source.Lists(view.Container),
+		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable}
 }
 
 // canWarn: schedules can warn players on this server, which takes the
@@ -248,7 +253,7 @@ func (s *Server) saveSchedule(w http.ResponseWriter, r *http.Request, request *R
 		return
 	}
 	serverID := d.Row.Server.ID
-	form := s.scheduleForm(r, d)
+	form := s.scheduleFormBase(d)
 	form.EditID = scheduleID
 	input, leads, parseErr := parseSchedule(r)
 	form.Input, form.LeadText = input, leads
@@ -306,24 +311,24 @@ func (s *Server) saveSchedule(w http.ResponseWriter, r *http.Request, request *R
 			return
 		}
 		form.Error = public.Message
-		// The form's notes follow the schedule as it is now, not as it was
-		// when the form was opened.
 		if scheduleID != "" {
-			if current, _ := latest(); current != nil {
+			// The form's notes follow the schedule as it is now, not as it
+			// was when the form was opened.
+			current, err := latest()
+			if current != nil {
 				form.TakesOver, form.Suspended = takesOver(request, current), current.NextRunUnavailableReason != ""
 			}
-		}
-		if scheduleID != "" && (public.Code == "SCHEDULE_CHANGED" || public.Status == http.StatusNotFound) {
-			form.Error = ""
-			current, err := latest()
-			if err != nil {
-				s.fail(w, r, request, err)
-				return
-			}
-			if current == nil {
-				form.Missing = true
-			} else {
-				form.Conflict, form.TakesOver, form.Suspended = current, takesOver(request, current), current.NextRunUnavailableReason != ""
+			if public.Code == "SCHEDULE_CHANGED" || public.Status == http.StatusNotFound {
+				if err != nil {
+					s.fail(w, r, request, err)
+					return
+				}
+				form.Error = ""
+				if current == nil {
+					form.Missing = true
+				} else {
+					form.Conflict = current
+				}
 			}
 		}
 		w.Header().Set("HX-Trigger", "schedules-changed")

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
@@ -412,8 +414,8 @@ func (s *Sessions) execute(ctx context.Context, access *Access, mode Mode, raw s
 	if mode == ShellMode {
 		limit = 4096
 	}
-	if len([]rune(command)) > limit {
-		send("error", "Command exceeds the "+itoa(limit)+" character limit")
+	if utf8.RuneCountInString(command) > limit {
+		send("error", "Command exceeds the "+strconv.Itoa(limit)+" character limit")
 		return false
 	}
 	failed := func(err error) {
@@ -423,7 +425,7 @@ func (s *Sessions) execute(ctx context.Context, access *Access, mode Mode, raw s
 			if exit.Code == 127 {
 				send("error", "Command not found. Shell commands also need timeout in the image.")
 			} else {
-				send("system", "Exited with code "+itoa(exit.Code)+".")
+				send("system", "Exited with code "+strconv.Itoa(exit.Code)+".")
 			}
 			return
 		}
@@ -514,11 +516,6 @@ func (s *Sessions) execute(ctx context.Context, access *Access, mode Mode, raw s
 	}
 	s.finish(user, started, prefix+".succeeded", access.ServerID)
 	return true
-}
-
-func itoa(value int) string {
-	encoded, _ := json.Marshal(value)
-	return string(encoded)
 }
 
 // Broadcaster sends schedule countdown warnings through the console.

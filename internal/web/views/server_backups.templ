@@ -489,12 +489,7 @@ templ RestoreForm(b BackupsView) {
 		</details>
 		<input type="hidden" name="backupId" value={ b.Restore.ID }/>
 		if b.Warn {
-			{{ option := WarnOption }}
-			<label class="check-label">
-				<input type="checkbox" name={ option.Name } value="true" checked?={ option.Checked }/>
-				{ option.Label }
-			</label>
-			<p class="muted check-help">{ option.Help }</p>
+			@checkOption(WarnOption)
 		}
 		@RestoreConfirmation(b.ServerName)
 		<div id="restore-status" aria-live="polite"></div>
@@ -689,12 +684,13 @@ templ BackupBrowserView(b BackupBrowser) {
 						}
 						{ inPage()... }
 					>{ b.Root.Path }</a>
-					for index, crumb := range b.crumbs() {
+					{{ crumbs := b.crumbs() }}
+					for index, crumb := range crumbs {
 						<span>
 							<b aria-hidden="true">/</b>
 							<a
 								href={ b.folderURL(crumb[1]) }
-								if index == len(b.crumbs())-1 {
+								if index == len(crumbs)-1 {
 									aria-current="page"
 								}
 								{ inPage()... }
@@ -803,6 +799,15 @@ func (b BackupBrowser) restoreItemOptions() []ConfirmOption {
 		options = append([]ConfirmOption{WarnOption}, options...)
 	}
 	return options
+}
+
+// checkOption is a confirmation option as a checkbox in a form.
+templ checkOption(option ConfirmOption) {
+	<label class="check-label">
+		<input type="checkbox" name={ option.Name } value="true" checked?={ option.Checked }/>
+		{ option.Label }
+	</label>
+	<p class="muted check-help">{ option.Help }</p>
 }
 
 // restoreItem restores one file or folder after the confirmation dialog,
@@ -1021,12 +1026,7 @@ templ UpdateForm(u UpdateView) {
 			<p class="muted check-help">The server stays stopped during the backup. If it was stopped before, it stays stopped after.</p>
 		}
 		if u.Warn {
-			{{ option := WarnOption }}
-			<label class="check-label">
-				<input type="checkbox" name={ option.Name } value="true" checked?={ option.Checked }/>
-				{ option.Label }
-			</label>
-			<p class="muted check-help">{ option.Help }</p>
+			@checkOption(WarnOption)
 		}
 		@SkipBackupConfirmation(u.ServerName, u.NoData, u.CanBackup)
 		<details class="disclosure" open?={ u.Recreate }>

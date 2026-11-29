@@ -219,9 +219,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, request *Request, 
 		return
 	}
 	public := publicError(err, logging.F("method", r.Method), logging.F("path", loggedPath(r)))
-	if public.RetryAfterMs > 0 {
-		w.Header().Set("Retry-After", itoa(max(1, (public.RetryAfterMs+999)/1000)))
-	}
+	retryAfter(w, public)
 	if public.Status == http.StatusUnauthorized {
 		s.loginRedirect(w, r)
 		return
@@ -286,4 +284,9 @@ var (
 // causeFields describe an unexpected error without its message.
 func causeFields(err error) []logging.Field { return logging.Cause(err, docker.StatusCode(err)) }
 
-func itoa(value int64) string { return strconv.FormatInt(value, 10) }
+// retryAfter tells the browser when a refusal that names a wait ends.
+func retryAfter(w http.ResponseWriter, public *apperr.Error) {
+	if public.RetryAfterMs > 0 {
+		w.Header().Set("Retry-After", strconv.FormatInt(max(1, (public.RetryAfterMs+999)/1000), 10))
+	}
+}

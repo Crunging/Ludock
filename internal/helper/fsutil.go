@@ -158,7 +158,19 @@ func isNotExist(err error) bool { return errors.Is(err, unix.ENOENT) }
 // FreeBytes is the space an unprivileged writer may still use. Bavail counts
 // fundamental blocks (Frsize), which can be smaller than Bsize, as on SSHFS
 // mounts of FreeBSD storage. The result is capped at 2^62.
-func FreeBytes(stat *unix.Statfs_t) int64 {
+func FreeBytes(stat *unix.Statfs_t) int64 { return blockBytes(stat, stat.Bavail) }
+
+// Space reads a filesystem's size, capped like FreeBytes.
+func Space(stat *unix.Statfs_t) FileSpace {
+	used := uint64(0)
+	if stat.Blocks > stat.Bfree {
+		used = stat.Blocks - stat.Bfree
+	}
+	return FileSpace{Total: blockBytes(stat, stat.Blocks), Used: blockBytes(stat, used), Available: FreeBytes(stat)}
+}
+
+// blockBytes is count fundamental blocks in bytes, capped at 2^62.
+func blockBytes(stat *unix.Statfs_t, count uint64) int64 {
 	unit := stat.Frsize
 	if unit <= 0 {
 		unit = stat.Bsize
@@ -166,30 +178,20 @@ func FreeBytes(stat *unix.Statfs_t) int64 {
 	if unit <= 0 {
 		return 0
 	}
-	if stat.Bavail > uint64(1<<62/unit) {
+	if count > uint64(1<<62/unit) {
 		return 1 << 62
 	}
-	return int64(stat.Bavail) * unit
+	return int64(count) * unit
 }
 
-// Space reads a filesystem's size, capped like FreeBytes.
-func Space(stat *unix.Statfs_t) FileSpace {
-	unit := stat.Frsize
-	if unit <= 0 {
-		unit = stat.Bsize
+// leavesReserve reports whether folder's filesystem keeps reserve bytes
+// free after an entry of size bytes, counted in whole filesystem blocks plus
+// one for its inode and directory entry.
+func leavesReserve(folder fd, size, reserve int64) (bool, error) {
+	var stat unix.Statfs_t
+	if err := statfs(int(folder), &stat); err != nil {
+		return false, err
 	}
-	blocks := func(count uint64) int64 {
-		if unit <= 0 {
-			return 0
-		}
-		if count > uint64(1<<62/unit) {
-			return 1 << 62
-		}
-		return int64(count) * unit
-	}
-	used := uint64(0)
-	if stat.Blocks > stat.Bfree {
-		used = stat.Blocks - stat.Bfree
-	}
-	return FileSpace{Total: blocks(stat.Blocks), Used: blocks(used), Available: FreeBytes(stat)}
+	block := max(stat.Bsize, stat.Frsize, 1)
+	return FreeBytes(&stat) >= (size+block-1)/block*block+block+reserve, nil
 }

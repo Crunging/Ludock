@@ -315,10 +315,6 @@ func noCommands(err error) bool {
 	return errors.Is(err, errNoDataMount) || errors.Is(err, errBusy) || errors.Is(err, errEarlier)
 }
 
-type queryer interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
 // current reads Ludock's own container afresh: the one its mounts name,
 // whatever its name is meanwhile, or, for development, the one it is called.
 func (s *Service) current(ctx context.Context) (*docker.ContainerInspect, error) {
@@ -462,16 +458,7 @@ func (s *Service) proveSelf(ctx context.Context, own *docker.ContainerInspect) e
 	return nil
 }
 
-// repository is a reference without its tag or digest.
-func repository(reference string) string {
-	repository, _, _ := strings.Cut(reference, "@")
-	if colon := strings.LastIndex(repository, ":"); colon > strings.LastIndex(repository, "/") {
-		return repository[:colon]
-	}
-	return repository
-}
-
-func (s *Service) busy(ctx context.Context, q queryer) (bool, error) {
+func (s *Service) busy(ctx context.Context, q db.RowQueryer) (bool, error) {
 	var busy bool
 	err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM operations WHERE status IN ('queued','running'))").Scan(&busy)
 	return busy, err
@@ -577,7 +564,7 @@ func (s *Service) run(ctx context.Context, record Record, own *docker.ContainerI
 	// points to by now.
 	// By the image's own ID, not a platform manifest's, which Docker can't
 	// create a container from when the image is an index.
-	target, err := s.Docker.InspectImage(ctx, repository(plan.Image)+"@"+digest)
+	target, err := s.Docker.InspectImage(ctx, repositoryOf(plan.Image)+"@"+digest)
 	if err != nil {
 		failed(errPull)
 		return
@@ -1173,4 +1160,10 @@ func cmpErr(err, fallback error) error {
 		return err
 	}
 	return fallback
+}
+
+// repositoryOf is a reference without its tag or digest.
+func repositoryOf(reference string) string {
+	repository, _ := update.SplitTag(reference)
+	return repository
 }

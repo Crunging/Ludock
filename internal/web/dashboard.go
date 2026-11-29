@@ -296,7 +296,7 @@ func (s *Server) queueLifecycle(kind string) func(http.ResponseWriter, *http.Req
 		if createBackup {
 			input["createBackup"] = true
 		}
-		if r.PostFormValue(jobs.WarnInput) == "true" && warnOffer(resolved.Container) {
+		if warnRequested(r, resolved.Container) {
 			input[jobs.WarnInput] = true
 		}
 		job, err := s.queue(r, request, resolved, user, kind, input)
@@ -316,6 +316,11 @@ func (s *Server) queueLifecycle(kind string) func(http.ResponseWriter, *http.Req
 // the page.
 func warnOffer(container servers.Container) bool {
 	return container.State == "running" && jobs.CanWarn(container)
+}
+
+// warnRequested: the form asked to warn players, and the server offers it.
+func warnRequested(r *http.Request, container servers.Container) bool {
+	return r.PostFormValue(jobs.WarnInput) == "true" && warnOffer(container)
 }
 
 // onlineNow is how many players a running server has, or 0 when none are

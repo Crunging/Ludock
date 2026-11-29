@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"errors"
 	"io"
@@ -124,13 +125,8 @@ func (u *unpacker) stopped() error {
 
 // room keeps the reserve free after the next chunk, as restores do.
 func (u *unpacker) room(size int64) error {
-	var stat unix.Statfs_t
-	if err := statfs(int(u.stage), &stat); err != nil {
-		return err
-	}
-	block := max(stat.Bsize, stat.Frsize, 1)
-	if FreeBytes(&stat) < (size+block-1)/block*block+block+u.reserve {
-		return errArchiveFull
+	if ok, err := leavesReserve(u.stage, size, u.reserve); err != nil || !ok {
+		return cmp.Or(err, errArchiveFull)
 	}
 	return nil
 }
@@ -236,12 +232,8 @@ func (u *unpacker) file(parts []string, body io.Reader) error {
 				}
 				u.checked = u.written
 			}
-			for offset := 0; offset < n; {
-				written, err := unix.Write(int(file), u.buffer[offset:n])
-				if err != nil {
-					return err
-				}
-				offset += written
+			if _, err := fdWriter(file).Write(u.buffer[:n]); err != nil {
+				return err
 			}
 		}
 		if readErr == io.EOF {

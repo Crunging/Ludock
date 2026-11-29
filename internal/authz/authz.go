@@ -181,23 +181,12 @@ func encodeCapabilities(capabilities []Capability) string {
 }
 
 func (s *Service) UserGrants(ctx context.Context, userID string) ([]Grant, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT server_id, capabilities_json, updated_at
-    FROM server_grants WHERE user_id = ? ORDER BY server_id`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var grants []Grant
-	for rows.Next() {
-		var grant Grant
+	return db.Collect(ctx, s.DB, func(row db.Scanner) (grant Grant, err error) {
 		var capabilities string
-		if err := rows.Scan(&grant.ServerID, &capabilities, &grant.UpdatedAt); err != nil {
-			return nil, err
-		}
+		err = row.Scan(&grant.ServerID, &capabilities, &grant.UpdatedAt)
 		grant.Capabilities = parseCapabilities(capabilities)
-		grants = append(grants, grant)
-	}
-	return grants, rows.Err()
+		return grant, err
+	}, `SELECT server_id, capabilities_json, updated_at FROM server_grants WHERE user_id = ? ORDER BY server_id`, userID)
 }
 
 // UserGrant reads one assignment without treating binding availability as

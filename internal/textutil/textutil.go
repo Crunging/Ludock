@@ -19,6 +19,16 @@ func Length(value string) int {
 	return n
 }
 
+// Truncate keeps at most limit runes of value; invalid UTF-8 becomes
+// replacement characters.
+func Truncate(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) > limit {
+		runes = runes[:limit]
+	}
+	return string(runes)
+}
+
 // A Collator keeps iteration buffers, so each comparison takes its own.
 var (
 	collator = collators()

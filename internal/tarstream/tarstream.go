@@ -28,6 +28,15 @@ const (
 var types = map[byte]string{'0': "file", '1': "link", '2': "symlink", '3': "character-device", '4': "block-device",
 	'5': "directory", '6': "fifo", '7': "contiguous-file", 'x': "pax-header", 'g': "pax-global-header"}
 
+// flags is types reversed.
+var flags = func() map[string]byte {
+	reversed := make(map[string]byte, len(types))
+	for flag, kind := range types {
+		reversed[kind] = flag
+	}
+	return reversed
+}()
+
 // Header is one archive entry. MtimeSeconds may be fractional (PAX).
 type Header struct {
 	Name         string
@@ -543,12 +552,7 @@ func FormatSeconds(value float64) string { return strconv.FormatFloat(value, 'f'
 // EncodeHeader writes an entry header, preceded by a PAX header when the
 // name is long or extra records are given. Mode defaults to 0644 for files.
 func EncodeHeader(header Header) ([]byte, error) {
-	var flag byte
-	for candidate, kind := range types {
-		if kind == header.Type {
-			flag = candidate
-		}
-	}
+	flag := flags[header.Type]
 	if header.Type == "" {
 		flag = '0'
 	}

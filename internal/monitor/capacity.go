@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Crunging/Ludock/internal/datasize"
+	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/resources"
 	"github.com/Crunging/Ludock/internal/servers"
@@ -433,21 +434,10 @@ func (s *Service) CheckMemory(ctx context.Context, limits map[string]int64, curr
 
 // memorySamples reads the samples after a and up to b, oldest first.
 func (s *Service) memorySamples(ctx context.Context, serverID string, after, minute int64) ([]memorySample, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT at,memory FROM resource_samples WHERE server_id=? AND at>? AND at<=? ORDER BY at",
-		serverID, after, minute)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var samples []memorySample
-	for rows.Next() {
-		var sample memorySample
-		if err := rows.Scan(&sample.at, &sample.kib); err != nil {
-			return nil, err
-		}
-		samples = append(samples, sample)
-	}
-	return samples, rows.Err()
+	return db.Collect(ctx, s.DB, func(row db.Scanner) (sample memorySample, err error) {
+		err = row.Scan(&sample.at, &sample.kib)
+		return sample, err
+	}, "SELECT at,memory FROM resource_samples WHERE server_id=? AND at>? AND at<=? ORDER BY at", serverID, after, minute)
 }
 
 // Resource is an active disk or memory alert.

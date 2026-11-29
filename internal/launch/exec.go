@@ -403,6 +403,21 @@ func awaitExit(ctx, deadline context.Context, client *docker.Client, execID stri
 	}
 }
 
+// CreateExec creates a helper command as step, then confirms access, if
+// assertAccess is set, before anything starts it.
+func CreateExec(ctx context.Context, client *docker.Client, container, step string, create docker.ExecCreate,
+	assertAccess func() error) (string, error) {
+	var execID string
+	err := Step(ctx, step, func(ctx context.Context) (err error) {
+		execID, err = client.CreateExec(ctx, container, create)
+		return err
+	})
+	if err == nil && assertAccess != nil {
+		err = assertAccess()
+	}
+	return execID, err
+}
+
 // Start starts an exec in a helper. A start that may have reached Docker
 // can leave the command running, so a failed one first waits for it to end,
 // stopping the helper once ctx is done, whose cause it then returns.

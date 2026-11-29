@@ -166,7 +166,7 @@ func (j *Jobs) createStoppedBackup(ctx context.Context, server *servers.Context,
 		if cleanupErr := j.removeOperationHelpers(ctx, job); cleanupErr != nil {
 			break
 		}
-		if j.Backups.Storage.Remove(settings.Destination, id, nil) != nil || j.Backups.Storage.RemovePartial(settings.Destination, id) != nil {
+		if j.Backups.Storage.RemoveAttempt(settings.Destination, id) != nil {
 			break
 		}
 		if stoppedErr := j.assertStopped(ctx, server, job); stoppedErr != nil {
@@ -176,10 +176,7 @@ func (j *Jobs) createStoppedBackup(ctx context.Context, server *servers.Context,
 	}
 	j.Backups.NoteHostMount(server, err)
 	if err != nil && !recorded {
-		removeErr := j.Backups.Storage.Remove(settings.Destination, id, nil)
-		if removeErr == nil {
-			removeErr = j.Backups.Storage.RemovePartial(settings.Destination, id)
-		}
+		removeErr := j.Backups.Storage.RemoveAttempt(settings.Destination, id)
 		// Record an archive that could not be removed as deleting, so Prune and
 		// Delete retry it.
 		if removeErr != nil {
@@ -280,10 +277,7 @@ func (j *Jobs) removeUnpublished(ctx context.Context, job *ops.Context) error {
 	if recorded, err := j.Backups.Exists(ctx, id, false); err != nil || recorded {
 		return err
 	}
-	if err := j.Backups.Storage.Remove(destination, id, nil); err != nil {
-		return err
-	}
-	return j.Backups.Storage.RemovePartial(destination, id)
+	return j.Backups.Storage.RemoveAttempt(destination, id)
 }
 
 func (j *Jobs) recoverBackup(ctx context.Context, job *ops.Context) error {

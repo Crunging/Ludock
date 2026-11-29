@@ -8,7 +8,6 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"sync/atomic"
 
@@ -198,19 +197,10 @@ func HoldsMount(rootPath string, mounts []identity.Mount) bool {
 
 // RootMount is the deepest mount that holds rootPath.
 func RootMount(rootPath string, mounts []identity.Mount) (identity.Mount, bool) {
-	var owners []identity.Mount
-	for _, mount := range mounts {
-		if Within(rootPath, normalizedMountPath(mount.Destination)) {
-			owners = append(owners, mount)
-		}
+	if owner := OwnerMount(rootPath, mounts); owner != nil {
+		return *owner, true
 	}
-	sort.SliceStable(owners, func(i, j int) bool {
-		return textutil.Length(owners[i].Destination) > textutil.Length(owners[j].Destination)
-	})
-	if len(owners) == 0 {
-		return identity.Mount{}, false
-	}
-	return owners[0], true
+	return identity.Mount{}, false
 }
 
 // RootID derives a root's ID from its container path, so an ID kept by a

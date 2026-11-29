@@ -55,11 +55,10 @@ func (s *Server) addServer(w http.ResponseWriter, r *http.Request, request *Requ
 	}
 	if err != nil {
 		v.Error = publicMessage(err)
-		render(w, r, http.StatusOK, views.AddServers(v))
-		return
+	} else {
+		v.Added = &views.AddedServer{ID: server.ID, Name: server.DisplayName}
+		w.Header().Set("HX-Trigger", "servers-changed")
 	}
-	v.Added = &views.AddedServer{ID: server.ID, Name: server.DisplayName}
-	w.Header().Set("HX-Trigger", "servers-changed")
 	render(w, r, http.StatusOK, views.AddServers(v))
 }
 

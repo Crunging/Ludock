@@ -292,7 +292,7 @@ func initializeKeyCheck(tx *sql.Tx, key []byte) error {
 	return err
 }
 
-func assertKey(q queryer, key []byte) error {
+func assertKey(q Queryer, key []byte) error {
 	actual, _, err := RawSetting(bg, q, keyCheckSetting)
 	if err != nil {
 		return err
