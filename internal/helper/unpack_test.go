@@ -169,24 +169,35 @@ func TestUnpackFormatsAndNames(t *testing.T) {
 	}
 	// Deep enough that the archive's own folder name would put a file past
 	// MaxPath, the folder is named after the archive instead.
+	deepRoot := root
+	if len(deepRoot) > 60 {
+		dir, err := os.MkdirTemp("/tmp", "ldk-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		deepRoot = dir
+	}
 	deep := strings.Repeat(strings.Repeat("d", 255)+"/", 15) + strings.Repeat("d", 160)
-	os.MkdirAll(filepath.Join(root, deep), 0o755)
+	if err := os.MkdirAll(filepath.Join(deepRoot, deep), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	long := strings.Repeat("m", 250)
-	if result, code := unpackFile(t, root, deep+"/w.tar", tarArchive(t, []archived{{name: long + "/", flag: tar.TypeDir}, {name: long + "/a", body: "a"}})); code != 0 || result.Name != "w" {
+	if result, code := unpackFile(t, deepRoot, deep+"/w.tar", tarArchive(t, []archived{{name: long + "/", flag: tar.TypeDir}, {name: long + "/a", body: "a"}})); code != 0 || result.Name != "w" {
 		t.Fatal(result, code)
 	}
 	// A skipped link's long name doesn't count.
 	link := strings.Repeat("l", 200)
-	if result, code := unpackFile(t, root, deep+"/v.tar", tarArchive(t, []archived{{name: "pack/", flag: tar.TypeDir}, {name: "pack/a", body: "a"},
+	if result, code := unpackFile(t, deepRoot, deep+"/v.tar", tarArchive(t, []archived{{name: "pack/", flag: tar.TypeDir}, {name: "pack/a", body: "a"},
 		{name: "pack/" + link, flag: tar.TypeSymlink, link: "a"}})); code != 0 || result.Name != "pack" {
 		t.Fatal(result, code)
 	}
 	// One whose files would pass it even so is refused, and leaves nothing.
 	deeper := long + "/" + strings.Repeat("f", 100)
-	if _, code := unpackFile(t, root, deep+"/x.tar", tarArchive(t, []archived{{name: long + "/", flag: tar.TypeDir}, {name: deeper, body: "f"}})); code != FileArchiveDeep {
+	if _, code := unpackFile(t, deepRoot, deep+"/x.tar", tarArchive(t, []archived{{name: long + "/", flag: tar.TypeDir}, {name: deeper, body: "f"}})); code != FileArchiveDeep {
 		t.Fatal("unpacked files Files can't open", code)
 	}
-	if got := listTree(t, filepath.Join(root, deep)); !reflect.DeepEqual(got, []string{"pack", "pack/a", "v.tar", "w", "w/a", "w.tar", "x.tar"}) {
+	if got := listTree(t, filepath.Join(deepRoot, deep)); !reflect.DeepEqual(got, []string{"pack", "pack/a", "v.tar", "w", "w/a", "w.tar", "x.tar"}) {
 		t.Fatal(got)
 	}
 	// In a folder with a default ACL, the folder unpacked into it and what

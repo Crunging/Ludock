@@ -254,6 +254,14 @@ func TestStartupRetrySaysDockerIsUnreachable(t *testing.T) {
 	logging.SetOutput(&logged, &logged)
 	defer logging.SetOutput(os.Stdout, os.Stderr)
 	socket := filepath.Join(t.TempDir(), "docker.sock")
+	if len(socket) > 100 {
+		dir, err := os.MkdirTemp("/tmp", "ldk-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		socket = filepath.Join(dir, "docker.sock")
+	}
 	a, err := New(config.Config{DockerSocket: socket}, dbtest.Open(t), nil)
 	if err != nil {
 		t.Fatal(err)
