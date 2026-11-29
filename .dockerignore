@@ -6,3 +6,9 @@
 !internal/
 **/*_test.go
 **/testdata
+
+# The runtime builds from generated Go views and talks to the Docker Engine.
+**/*.templ
+cmd/fakedocker
+internal/docker/fakedocker
+internal/db/dbtest

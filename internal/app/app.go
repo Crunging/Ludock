@@ -140,7 +140,7 @@ func New(cfg config.Config, database *db.DB, setup *auth.Setup) (*App, error) {
 		Auth: auth.NewService(database, authorization, setup), ClientIP: clientIP, Advanced: settings, Observer: observer, Servers: serverService,
 		Images: images, Files: &files.Service{DB: database, Docker: client, Images: images, Own: own, Managed: observer.Managed}, Backups: backupService, Runner: runner, Jobs: jobService,
 		Schedules: scheduleService, Monitor: monitoring, Notify: notifications, Console: runtime, Updates: updates, Checks: checks,
-		History:   &history.Service{DB: database, Authz: authorization, Identity: store},
+		History:   &history.Service{DB: database},
 		Sessions:  &console.Sessions{DB: database, Authz: authorization, Identity: store, Servers: serverService, Locks: table, Runtime: runtime},
 		Resources: &resources.Service{DB: database, Identity: store, Authz: authorization, Sample: serverService.Sample},
 		stop:      make(chan struct{})}

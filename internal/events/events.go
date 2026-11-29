@@ -184,8 +184,8 @@ func (h *Hub) run(ctx context.Context) {
 		stream, err := h.Docker.Events(ctx, docker.Filters{"type": {"container"}})
 		delay := 5 * time.Second
 		if err == nil {
-			pending := map[string]change{}
-			var order []string
+			positions := map[string]int{}
+			var pending []change
 			var mu sync.Mutex
 			wake := make(chan struct{}, 1)
 			drained := make(chan struct{})
@@ -202,11 +202,9 @@ func (h *Hub) run(ctx context.Context) {
 					}
 					for {
 						mu.Lock()
-						batch := make([]change, 0, len(order))
-						for _, id := range order {
-							batch = append(batch, pending[id])
-						}
-						pending, order = map[string]change{}, nil
+						batch := pending
+						pending = nil
+						clear(positions)
 						mu.Unlock()
 						if len(batch) == 0 {
 							break
@@ -223,14 +221,12 @@ func (h *Hub) run(ctx context.Context) {
 					return
 				}
 				mu.Lock()
-				if _, exists := pending[c.containerID]; !exists {
-					if len(order) >= 1024 {
-						mu.Unlock()
-						return
-					}
-					order = append(order, c.containerID)
+				if index, exists := positions[c.containerID]; exists {
+					pending[index] = c
+				} else if len(pending) < 1024 {
+					positions[c.containerID] = len(pending)
+					pending = append(pending, c)
 				}
-				pending[c.containerID] = c
 				mu.Unlock()
 				select {
 				case wake <- struct{}{}:
@@ -268,18 +264,16 @@ func (h *Hub) dispatch(ctx context.Context, changes []change) error {
 	}
 	h.mu.Unlock()
 	previous := byContainer(before)
-	previouslyVisible := make([]map[*Subscriber]bool, len(changes))
-	for index := range changes {
-		previouslyVisible[index] = map[*Subscriber]bool{}
-	}
-	for _, subscriber := range subscribers {
+	previouslyVisible := make([][]bool, len(subscribers))
+	for i, subscriber := range subscribers {
+		previouslyVisible[i] = make([]bool, len(changes))
 		_, visible, err := h.Authz.EffectiveAll(ctx, subscriber.Validate(ctx), before)
 		if err != nil {
 			continue
 		}
 		for index, c := range changes {
 			if server := previous[c.containerID]; server != nil && slices.Contains(visible[server.ID], authz.ServerView) {
-				previouslyVisible[index][subscriber] = true
+				previouslyVisible[i][index] = true
 			}
 		}
 	}
@@ -291,7 +285,7 @@ func (h *Hub) dispatch(ctx context.Context, changes []change) error {
 		return err
 	}
 	current := byContainer(after)
-	for _, subscriber := range subscribers {
+	for i, subscriber := range subscribers {
 		user, visible, err := h.Authz.EffectiveAll(ctx, subscriber.Validate(ctx), after)
 		if err != nil {
 			continue
@@ -305,7 +299,7 @@ func (h *Hub) dispatch(ctx context.Context, changes []change) error {
 			shown := server != nil && slices.Contains(visible[server.ID], authz.ServerView)
 			if shown {
 				subscriber.Send(Event{Action: c.action, ServerID: server.ID, Time: c.time})
-			} else if previouslyVisible[index][subscriber] {
+			} else if previouslyVisible[i][index] {
 				subscriber.Send(Event{Action: "refresh", Time: c.time})
 			}
 		}
@@ -316,33 +310,24 @@ func (h *Hub) dispatch(ctx context.Context, changes []change) error {
 // Changed tells a server's current viewers that something Ludock reads from
 // it, rather than from Docker, changed, such as who is online.
 func (h *Hub) Changed(ctx context.Context, serverID string) {
-	h.mu.Lock()
-	if h.stopped {
-		h.mu.Unlock()
-		return
-	}
-	h.deliveries.Add(1)
-	defer h.deliveries.Done()
-	subscribers := make([]*Subscriber, 0, len(h.subscribers))
-	for subscriber := range h.subscribers {
-		subscribers = append(subscribers, subscriber)
-	}
-	h.mu.Unlock()
-	for _, subscriber := range subscribers {
-		user := subscriber.Validate(ctx)
-		if user == nil {
-			subscriber.Close("Authentication expired")
-			continue
-		}
+	h.forEachViewer(ctx, func(subscriber *Subscriber, user *db.SessionUser) {
 		if visible, err := h.Authz.Has(ctx, user, serverID, authz.ServerView); err == nil && visible {
 			subscriber.Send(Event{Action: "changed", ServerID: serverID, Time: time.Now().Unix()})
 		}
-	}
+	})
 }
 
 // NotifyAdmins tells administrators' open pages that something outside any one
 // server changed, such as whether alerts are being delivered.
 func (h *Hub) NotifyAdmins(ctx context.Context) {
+	h.forEachViewer(ctx, func(subscriber *Subscriber, user *db.SessionUser) {
+		if user.Role == db.RoleAdmin {
+			subscriber.Send(Event{Action: "refresh", Time: time.Now().Unix()})
+		}
+	})
+}
+
+func (h *Hub) forEachViewer(ctx context.Context, send func(*Subscriber, *db.SessionUser)) {
 	h.mu.Lock()
 	if h.stopped {
 		h.mu.Unlock()
@@ -361,9 +346,7 @@ func (h *Hub) NotifyAdmins(ctx context.Context) {
 			subscriber.Close("Authentication expired")
 			continue
 		}
-		if user.Role == db.RoleAdmin {
-			subscriber.Send(Event{Action: "refresh", Time: time.Now().Unix()})
-		}
+		send(subscriber, user)
 	}
 }
 

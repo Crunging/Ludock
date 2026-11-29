@@ -16,10 +16,11 @@ var (
 
 const maxFrame = 64 * 1024 * 1024
 
-// Demux splits a multiplexed Docker stream. Only the 8-byte header is
-// buffered, never a whole frame. Completion includes the consumers' writes.
+// Demux streams each frame to its channel writer using bounded memory.
 // A nil writer discards that channel.
 func Demux(source io.Reader, stdout, stderr io.Writer) error {
+	frame := &io.LimitedReader{R: source}
+	var buf []byte
 	var header [8]byte
 	for {
 		n, err := io.ReadFull(source, header[:])
@@ -27,7 +28,7 @@ func Demux(source io.Reader, stdout, stderr io.Writer) error {
 			return nil
 		}
 		if err != nil {
-			if n > 0 && (err == io.ErrUnexpectedEOF) {
+			if n > 0 && err == io.ErrUnexpectedEOF {
 				return ErrIncompleteStream
 			}
 			return err
@@ -43,13 +44,21 @@ func Demux(source io.Reader, stdout, stderr io.Writer) error {
 		} else if channel == 2 && stderr != nil {
 			target = stderr
 		}
-		copied, err := io.CopyN(target, source, int64(size))
-		if err == io.EOF && copied < int64(size) {
+		if size == 0 {
+			continue
+		}
+		frame.N = int64(size)
+		if _, fast := target.(io.ReaderFrom); !fast && cap(buf) < int(min(size, 32*1024)) {
+			buf = make([]byte, min(size, 32*1024))
+		}
+		copied, err := io.CopyBuffer(target, frame, buf)
+		if copied == int64(size) {
+			continue
+		}
+		if err == nil || err == io.EOF {
 			return ErrIncompleteStream
 		}
-		if err != nil {
-			return err
-		}
+		return err
 	}
 }
 
@@ -75,14 +84,18 @@ func DecodeJSONLines(source io.Reader, maxBytes int, skipInvalid bool, receive f
 		if len(pending)+len(chunk) > maxBytes+1 {
 			return ErrJSONLineTooLong
 		}
-		pending = append(pending, chunk...)
 		if err == bufio.ErrBufferFull {
+			pending = append(pending, chunk...)
 			continue
 		}
 		if err != nil && err != io.EOF {
 			return err
 		}
-		line := bytes.TrimSuffix(pending, []byte("\n"))
+		if len(pending) > 0 {
+			pending = append(pending, chunk...)
+			chunk = pending
+		}
+		line := bytes.TrimSuffix(chunk, []byte("\n"))
 		if len(line) > maxBytes {
 			return ErrJSONLineTooLong
 		}

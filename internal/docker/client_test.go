@@ -246,6 +246,17 @@ func TestJSONLines(t *testing.T) {
 	if err := docker.DecodeJSONLines(strings.NewReader(long), 100, true, func(json.RawMessage) error { return nil }); !errors.Is(err, docker.ErrJSONLineTooLong) {
 		t.Fatal(err)
 	}
+	// A record crossing the reader buffer boundary and a final record without
+	// a newline both remain available to the callback after the next read.
+	large := `"` + strings.Repeat("x", 1<<17) + `"`
+	var saved []json.RawMessage
+	err = docker.DecodeJSONLines(strings.NewReader(large+"\n1\n2"), len(large), false, func(raw json.RawMessage) error {
+		saved = append(saved, raw)
+		return nil
+	})
+	if err != nil || len(saved) != 3 || string(saved[0]) != large || string(saved[1]) != "1" || string(saved[2]) != "2" {
+		t.Fatal("lost a JSON record across reads", err)
+	}
 }
 
 // A helper that may still be writing is removed even when Docker never

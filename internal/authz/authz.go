@@ -213,7 +213,7 @@ func (s *Service) Effective(ctx context.Context, actor *db.SessionUser, serverID
 
 var accessQuery = `SELECT u.role, u.disabled, g.capabilities_json, ` + identity.ServerColumns("s") +
 	` FROM logical_servers s LEFT JOIN users u ON u.id = ?
-    LEFT JOIN server_grants g ON g.user_id = u.id AND g.server_id = s.id WHERE s.id = ?`
+    LEFT JOIN server_grants g ON g.user_id = u.id AND g.server_id = s.id`
 
 // Access returns the actor's current capabilities on a server and the
 // server they apply to, read together in one query. The server is nil when
@@ -222,10 +222,10 @@ func (s *Service) Access(ctx context.Context, actor *db.SessionUser, serverID st
 	if actor == nil {
 		return nil, nil, nil
 	}
-	return access(s.DB.QueryRowContext(ctx, accessQuery, actor.ID, serverID), actor.ID)
+	return access(s.DB.QueryRowContext(ctx, accessQuery+" WHERE s.id = ?", actor.ID, serverID), actor.ID)
 }
 
-func access(row *sql.Row, actorID string) ([]Capability, *identity.Server, error) {
+func access(row interface{ Scan(...any) error }, actorID string) ([]Capability, *identity.Server, error) {
 	var role, grant sql.NullString
 	var disabled sql.NullInt64
 	server, err := identity.ScanServer(row, &role, &disabled, &grant)
@@ -310,13 +310,36 @@ func (s *Service) Has(ctx context.Context, actor *db.SessionUser, serverID strin
 	return slices.Contains(capabilities, capability), err
 }
 
-// HasIn is Has through tx, for a read that must agree with what it shows.
-func (s *Service) HasIn(ctx context.Context, tx *sql.Tx, actor *db.SessionUser, serverID string, capability Capability) (bool, error) {
+// VisibleIDsIn checks visibility in the snapshot used to read history.
+// Fleet lists omit removed servers. A specific server keeps its history.
+func VisibleIDsIn(ctx context.Context, tx *sql.Tx, actor *db.SessionUser, serverID string) ([]string, error) {
 	if actor == nil {
-		return false, nil
+		return nil, nil
 	}
-	held, _, err := access(tx.QueryRowContext(ctx, accessQuery, actor.ID, serverID), actor.ID)
-	return slices.Contains(held, capability), err
+	query := accessQuery
+	args := []any{actor.ID}
+	if serverID == "" {
+		query += " WHERE NOT (" + identity.RemovedServer + ")"
+	} else {
+		query += " WHERE s.id = ?"
+		args = append(args, serverID)
+	}
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var visible []string
+	for rows.Next() {
+		held, server, err := access(rows, actor.ID)
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(held, ServerView) {
+			visible = append(visible, server.ID)
+		}
+	}
+	return visible, rows.Err()
 }
 
 // ErrServerNotFound covers a nonexistent server, a suspended identity, and
@@ -457,7 +480,7 @@ func (s *Service) AssertAccountIn(ctx context.Context, tx *sql.Tx, actorID, serv
 }
 
 func assertAccountIn(ctx context.Context, tx *sql.Tx, actorID, serverID string, capabilities []Capability) error {
-	held, _, err := access(tx.QueryRowContext(ctx, accessQuery, actorID, serverID), actorID)
+	held, _, err := access(tx.QueryRowContext(ctx, accessQuery+" WHERE s.id = ?", actorID, serverID), actorID)
 	if err != nil {
 		return err
 	}
