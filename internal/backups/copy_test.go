@@ -1236,6 +1236,14 @@ func TestSettingsGiveUpOnStuckFoldersAndDocker(t *testing.T) {
 func silentSocket(t *testing.T) string {
 	t.Helper()
 	socket := filepath.Join(t.TempDir(), "silent.sock")
+	if len(socket) > 100 {
+		dir, err := os.MkdirTemp("/tmp", "ldk-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		socket = filepath.Join(dir, "silent.sock")
+	}
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

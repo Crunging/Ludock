@@ -122,12 +122,32 @@ type Engine struct {
 	listener net.Listener
 	server   *http.Server
 	Socket   string
+	ownedDir string
 }
 
 func Start(dir string) (*Engine, error) {
 	socket := filepath.Join(dir, "docker.sock")
+	ownedDir := ""
+	// Linux unix socket paths max out at 108 bytes; fall back to /tmp when
+	// TMPDIR produces a longer path so tests work in deep directories.
+	if len(socket) > 100 {
+		shortDir, err := os.MkdirTemp("/tmp", "ldk-")
+		if err != nil {
+			return nil, err
+		}
+		ownedDir = shortDir
+		socket = filepath.Join(shortDir, "d.sock")
+	}
 	os.Remove(socket)
-	return StartSocket(socket)
+	engine, err := StartSocket(socket)
+	if err != nil {
+		if ownedDir != "" {
+			os.RemoveAll(ownedDir)
+		}
+		return nil, err
+	}
+	engine.ownedDir = ownedDir
+	return engine, nil
 }
 
 // StartSocket serves on the unix socket at path, which must not exist.
@@ -173,8 +193,14 @@ func (e *Engine) Close() error {
 	}
 	e.events = nil
 	server := e.server
+	ownedDir := e.ownedDir
+	e.ownedDir = ""
 	e.mu.Unlock()
-	return server.Close()
+	err := server.Close()
+	if ownedDir != "" {
+		os.RemoveAll(ownedDir)
+	}
+	return err
 }
 
 var idCounter atomic.Int64

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -87,6 +88,14 @@ func TestErrorsKeepOnlyStatus(t *testing.T) {
 func fakeSocket(t *testing.T, handler func(net.Conn)) string {
 	t.Helper()
 	socket := filepath.Join(t.TempDir(), "raw.sock")
+	if len(socket) > 100 {
+		dir, err := os.MkdirTemp("/tmp", "ldk-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		socket = filepath.Join(dir, "raw.sock")
+	}
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
