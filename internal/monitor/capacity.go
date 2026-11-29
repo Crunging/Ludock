@@ -468,23 +468,36 @@ func (s *Service) ResourceProblems(ctx context.Context) (map[string][]Resource, 
 	problems := map[string][]Resource{}
 	for serverID, r := range rows {
 		policy, err := ParsePolicy([]byte(r.policy))
-		if err != nil || !policy.Enabled || policy.Maintenance {
+		if err != nil {
 			continue
 		}
-		var disk DiskState
-		if policy.DiskAlert && decode(r.disk, &disk) == nil {
-			for _, folder := range disk.Folders {
-				if folder.AlertSince != 0 {
-					problems[serverID] = append(problems[serverID], Resource{Kind: "disk", Path: folder.Path, Percent: folder.Percent(), Since: folder.AlertSince})
-				}
-			}
-		}
-		var memory MemoryState
-		if policy.MemoryAlert && decode(r.memory, &memory) == nil && memory.AlertSince != 0 {
-			problems[serverID] = append(problems[serverID], Resource{Kind: "memory", Percent: float64(policy.MemoryPercent), Since: memory.AlertSince})
+		if resources := resourcesOf(r, policy); len(resources) > 0 {
+			problems[serverID] = resources
 		}
 	}
 	return problems, nil
+}
+
+// resourcesOf is the active disk and memory alerts in a server's row, none
+// while its monitoring is off or paused.
+func resourcesOf(r *row, policy Policy) []Resource {
+	if !policy.Enabled || policy.Maintenance {
+		return nil
+	}
+	var resources []Resource
+	var disk DiskState
+	if policy.DiskAlert && decode(r.disk, &disk) == nil {
+		for _, folder := range disk.Folders {
+			if folder.AlertSince != 0 {
+				resources = append(resources, Resource{Kind: "disk", Path: folder.Path, Percent: folder.Percent(), Since: folder.AlertSince})
+			}
+		}
+	}
+	var memory MemoryState
+	if policy.MemoryAlert && decode(r.memory, &memory) == nil && memory.AlertSince != 0 {
+		resources = append(resources, Resource{Kind: "memory", Percent: float64(policy.MemoryPercent), Since: memory.AlertSince})
+	}
+	return resources
 }
 
 func minutes(count int) string {

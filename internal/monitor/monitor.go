@@ -312,6 +312,35 @@ func (s *Service) Get(ctx context.Context, serverID string) (*Availability, erro
 	return s.availabilityOf(serverID)(s.row(ctx, serverID))
 }
 
+// Overview is what a server's page shows of its monitoring.
+type Overview struct {
+	Availability *Availability
+	Recovery     Recovery
+	Disk         DiskState
+	Resources    []Resource
+}
+
+// Overview reads a server's monitoring for its page from its one row.
+func (s *Service) Overview(ctx context.Context, serverID string) (*Overview, error) {
+	r, err := s.row(ctx, serverID)
+	availability, err := s.availabilityOf(serverID)(r, err)
+	if err != nil {
+		return nil, err
+	}
+	overview := &Overview{Availability: availability}
+	if r == nil {
+		return overview, nil
+	}
+	overview.Resources = resourcesOf(r, availability.Policy)
+	if err := decode(r.recovery, &overview.Recovery); err != nil {
+		return nil, err
+	}
+	if err := decode(r.disk, &overview.Disk); err != nil {
+		return nil, err
+	}
+	return overview, nil
+}
+
 // GetIn is Get through tx.
 func (s *Service) GetIn(ctx context.Context, tx *sql.Tx, serverID string) (*Availability, error) {
 	return s.availabilityOf(serverID)(rowIn(ctx, tx, serverID))
@@ -489,27 +518,54 @@ func (s *Service) Problems(ctx context.Context, now int64) (map[string]*Problem,
 		if err != nil {
 			return nil, err
 		}
-		// An outage kept across a pause may have ended in it unseen: it shows
-		// again once a check has looked at the server since the pause ended.
-		waiting := r.suppressed > looked[serverID] && now-r.suppressed < unchecked.Milliseconds()
-		if waiting && r.notified == 1 {
-			s.announceAt(serverID, r.suppressed+unchecked.Milliseconds())
+		if problem := s.problemOf(serverID, r, policy, looked[serverID], active[serverID], now); problem != nil {
+			problems[serverID] = problem
 		}
-		// An alerted outage shows even if its grace was raised since.
-		if s.suppressed(serverID, policy, r.suppressed, now, active[serverID]) || r.intentional == 1 ||
-			!r.outage.Valid || r.outage.Int64 == 0 || (r.notified == 0 && now-r.outage.Int64 < int64(policy.GraceSeconds)*1000) {
-			continue
-		}
-		if waiting {
-			continue
-		}
-		last := r.lastState.String
-		if last == "" {
-			last = "unavailable"
-		}
-		problems[serverID] = &Problem{State: last, OutageStartedAt: r.outage.Int64, Since: s.shownSince(serverID, r)}
 	}
 	return problems, nil
+}
+
+// ProblemFor is Problems for one server, reading only its own row.
+func (s *Service) ProblemFor(ctx context.Context, serverID string, now int64) (*Problem, error) {
+	s.lookMu.Lock()
+	looked := s.looked[serverID]
+	s.lookMu.Unlock()
+	r, err := s.row(ctx, serverID)
+	if err != nil || r == nil {
+		return nil, err
+	}
+	policy, err := ParsePolicy([]byte(r.policy))
+	if err != nil {
+		return nil, err
+	}
+	var active bool
+	if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM operations WHERE server_id=? AND status IN ('queued','running'))",
+		serverID).Scan(&active); err != nil {
+		return nil, err
+	}
+	return s.problemOf(serverID, r, policy, looked, active, now), nil
+}
+
+// problemOf is the outage a server's row shows now, or nil. looked is when
+// a check last looked at the server, and active whether it has work queued
+// or running.
+func (s *Service) problemOf(serverID string, r *row, policy Policy, looked int64, active bool, now int64) *Problem {
+	// An outage kept across a pause may have ended in it unseen: it shows
+	// again once a check has looked at the server since the pause ended.
+	waiting := r.suppressed > looked && now-r.suppressed < unchecked.Milliseconds()
+	if waiting && r.notified == 1 {
+		s.announceAt(serverID, r.suppressed+unchecked.Milliseconds())
+	}
+	// An alerted outage shows even if its grace was raised since.
+	if s.suppressed(serverID, policy, r.suppressed, now, active) || r.intentional == 1 ||
+		!r.outage.Valid || r.outage.Int64 == 0 || (r.notified == 0 && now-r.outage.Int64 < int64(policy.GraceSeconds)*1000) || waiting {
+		return nil
+	}
+	last := r.lastState.String
+	if last == "" {
+		last = "unavailable"
+	}
+	return &Problem{State: last, OutageStartedAt: r.outage.Int64, Since: s.shownSince(serverID, r)}
 }
 
 // afterFunc runs f after d; tests replace it.
