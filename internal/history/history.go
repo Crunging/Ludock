@@ -9,6 +9,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Crunging/Ludock/internal/apperr"
@@ -58,26 +60,17 @@ func (q *Query) Normalize() error {
 	q.Actor, q.Action = strings.TrimSpace(q.Actor), strings.TrimSpace(q.Action)
 	if q.Limit < 1 || q.Limit > 250 || len(q.Cursor) > 2048 || len(q.Actor) > 200 || len(q.Action) > 200 ||
 		(q.ServerID != "" && !identity.ValidID(q.ServerID)) ||
-		(q.Status != "" && !contains(Statuses, q.Status)) ||
+		(q.Status != "" && !slices.Contains(Statuses, q.Status)) ||
 		(q.From >= 0 && q.To >= 0 && q.From > q.To) {
 		return invalid
 	}
 	return nil
 }
 
-func contains(values []string, value string) bool {
-	for _, candidate := range values {
-		if candidate == value {
-			return true
-		}
-	}
-	return false
-}
-
-type cursor struct {
+type cursor[T string | int64] struct {
 	Scope     string `json:"scope"`
 	CreatedAt int64  `json:"createdAt"`
-	ID        any    `json:"id"`
+	ID        T      `json:"id"`
 }
 
 func scope(kind string, q Query) string {
@@ -88,31 +81,18 @@ func scope(kind string, q Query) string {
 
 var errCursor = apperr.New("INVALID_HISTORY_CURSOR", 400, "This history cursor is invalid for the selected filters")
 
-func page(kind string, q Query, alias string) ([]string, []any, string, error) {
+func page[T string | int64](kind string, q Query, alias string, validID func(T) bool) ([]string, []any, string, error) {
 	var conditions []string
 	var values []any
 	scopeKey := scope(kind, q)
 	if q.Cursor != "" {
 		raw, err := base64.RawURLEncoding.DecodeString(q.Cursor)
-		var c cursor
-		if err != nil || json.Unmarshal(raw, &c) != nil || c.Scope != scopeKey || c.CreatedAt < 0 {
+		var c cursor[T]
+		if err != nil || json.Unmarshal(raw, &c) != nil || c.Scope != scopeKey || c.CreatedAt < 0 || !validID(c.ID) {
 			return nil, nil, "", errCursor
 		}
-		switch id := c.ID.(type) {
-		case string:
-			if kind != "operations" || !identity.ValidID(id) {
-				return nil, nil, "", errCursor
-			}
-		case float64:
-			if kind != "audit" || id < 1 || id != float64(int64(id)) {
-				return nil, nil, "", errCursor
-			}
-			c.ID = int64(id)
-		default:
-			return nil, nil, "", errCursor
-		}
-		conditions = append(conditions, "("+alias+".created_at < ? OR ("+alias+".created_at = ? AND "+alias+".id < ?))")
-		values = append(values, c.CreatedAt, c.CreatedAt, c.ID)
+		conditions = append(conditions, "("+alias+".created_at, "+alias+".id) < (?, ?)")
+		values = append(values, c.CreatedAt, c.ID)
 	}
 	if q.From >= 0 {
 		conditions = append(conditions, alias+".created_at >= ?")
@@ -125,8 +105,8 @@ func page(kind string, q Query, alias string) ([]string, []any, string, error) {
 	return conditions, values, scopeKey, nil
 }
 
-func nextCursor(scopeKey string, createdAt int64, id any) string {
-	encoded, _ := json.Marshal(cursor{Scope: scopeKey, CreatedAt: createdAt, ID: id})
+func nextCursor[T string | int64](scopeKey string, createdAt int64, id T) string {
+	encoded, _ := json.Marshal(cursor[T]{Scope: scopeKey, CreatedAt: createdAt, ID: id})
 	return base64.RawURLEncoding.EncodeToString(encoded)
 }
 
@@ -144,9 +124,7 @@ type Operation struct {
 var testHook func(point string)
 
 type Service struct {
-	DB       *db.DB
-	Authz    *authz.Service
-	Identity *identity.Store
+	DB *db.DB
 }
 
 // Operations lists operations on servers the actor can view now.
@@ -154,21 +132,9 @@ func (s *Service) Operations(ctx context.Context, actor *db.SessionUser, q Query
 	if err := q.Normalize(); err != nil {
 		return nil, "", err
 	}
-	conditions, values, scopeKey, err := page("operations", q, "o")
+	conditions, values, scopeKey, err := page("operations", q, "o", identity.ValidID)
 	if err != nil {
 		return nil, "", err
-	}
-	var candidates []string
-	if q.ServerID != "" {
-		candidates = []string{q.ServerID}
-	} else {
-		servers, err := s.Identity.List(ctx, "")
-		if err != nil {
-			return nil, "", err
-		}
-		for _, server := range servers {
-			candidates = append(candidates, server.ID)
-		}
 	}
 	// Access and the rows are read from one snapshot, so a pause or a moved
 	// server committing between them can't show rows the reader may not see.
@@ -177,13 +143,9 @@ func (s *Service) Operations(ctx context.Context, actor *db.SessionUser, q Query
 		return nil, "", err
 	}
 	defer tx.Rollback()
-	var visible []string
-	for _, id := range candidates {
-		if ok, err := s.Authz.HasIn(ctx, tx, actor, id, authz.ServerView); err != nil {
-			return nil, "", err
-		} else if ok {
-			visible = append(visible, id)
-		}
+	visible, err := authz.VisibleIDsIn(ctx, tx, actor, q.ServerID)
+	if err != nil {
+		return nil, "", err
 	}
 	if testHook != nil {
 		testHook("checked")
@@ -259,22 +221,19 @@ type AuditEntry struct {
 	CreatedAt   int64
 }
 
+var likeEscape = strings.NewReplacer("%", "\\%", "_", "\\_")
+
 var auditOperationIDSQL = db.AuditOperationID("a.")
 
 const auditDetailsActorSQL = "CASE WHEN json_valid(a.details_json) THEN CASE WHEN json_type(a.details_json, '$.actorId') = 'text' THEN json_extract(a.details_json, '$.actorId') END END"
 
-func auditStatusSQL() string {
+var auditStatusSQL = func() string {
 	var cases []string
 	for _, status := range Statuses {
-		cases = append(cases, "WHEN substr(a.action, -"+itoa(len(status)+1)+") = '."+status+"' THEN '"+status+"'")
+		cases = append(cases, "WHEN substr(a.action, -"+strconv.Itoa(len(status)+1)+") = '."+status+"' THEN '"+status+"'")
 	}
 	return "CASE " + strings.Join(cases, " ") + " END"
-}
-
-func itoa(value int) string {
-	encoded, _ := json.Marshal(value)
-	return string(encoded)
-}
+}()
 
 // Audit lists audit entries for administrators.
 func (s *Service) Audit(ctx context.Context, q Query) ([]AuditEntry, string, error) {
@@ -284,12 +243,12 @@ func (s *Service) Audit(ctx context.Context, q Query) ([]AuditEntry, string, err
 	if q.OperationID != "" && !identity.ValidID(q.OperationID) {
 		return nil, "", apperr.New("INVALID_REQUEST", 400, "Invalid request")
 	}
-	conditions, values, scopeKey, err := page("audit", q, "a")
+	conditions, values, scopeKey, err := page("audit", q, "a", func(id int64) bool { return id > 0 })
 	if err != nil {
 		return nil, "", err
 	}
 	actorSQL := "COALESCE(a.user_id, " + auditDetailsActorSQL + ", o.actor_id)"
-	statusSQL := auditStatusSQL()
+
 	if q.ServerID != "" {
 		conditions = append(conditions, "a.target_type = 'server' AND a.target_id = ?")
 		values = append(values, q.ServerID)
@@ -304,7 +263,7 @@ func (s *Service) Audit(ctx context.Context, q Query) ([]AuditEntry, string, err
 		for _, key := range q.ActionKeys {
 			if action, kind, ok := strings.Cut(key, "#"); ok {
 				match += " OR (a.action LIKE ? ESCAPE '\\' AND json_valid(a.details_json) AND json_extract(a.details_json, '$.action') = ?)"
-				values = append(values, strings.NewReplacer("%", "\\%", "_", "\\_").Replace(action)+".%", kind)
+				values = append(values, likeEscape.Replace(action)+".%", kind)
 				continue
 			}
 			match += " OR a.action = ?"
@@ -312,13 +271,13 @@ func (s *Service) Audit(ctx context.Context, q Query) ([]AuditEntry, string, err
 			// Only server work is recorded with its result as a suffix.
 			if strings.HasPrefix(key, "server.") {
 				match += " OR a.action LIKE ? ESCAPE '\\'"
-				values = append(values, strings.NewReplacer("%", "\\%", "_", "\\_").Replace(key)+".%")
+				values = append(values, likeEscape.Replace(key)+".%")
 			}
 		}
 		conditions = append(conditions, "("+match+")")
 	}
 	if q.Status != "" {
-		conditions = append(conditions, statusSQL+" = ?")
+		conditions = append(conditions, auditStatusSQL+" = ?")
 		values = append(values, q.Status)
 	}
 	if q.Actor != "" {
@@ -331,7 +290,7 @@ func (s *Service) Audit(ctx context.Context, q Query) ([]AuditEntry, string, err
 	}
 	values = append(values, q.Limit+1)
 	rows, err := s.DB.QueryContext(ctx, `SELECT a.id, `+actorSQL+`, u.username, COALESCE(u.username, actor_user.username),
-    a.action, `+statusSQL+`, `+auditOperationIDSQL+`, a.target_type, a.target_id, a.details_json, a.ip_address, a.created_at
+    a.action, `+auditStatusSQL+`, `+auditOperationIDSQL+`, a.target_type, a.target_id, a.details_json, a.ip_address, a.created_at
     FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
     LEFT JOIN operations o ON o.id = `+auditOperationIDSQL+` AND a.target_type = 'server' AND o.server_id = a.target_id
     LEFT JOIN users actor_user ON actor_user.id = COALESCE(`+auditDetailsActorSQL+`, o.actor_id)

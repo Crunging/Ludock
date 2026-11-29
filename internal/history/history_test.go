@@ -35,7 +35,7 @@ func TestPagesRecheckAccessAndHideTokens(t *testing.T) {
 		d.Exec(`INSERT INTO operations (id,server_id,actor_id,kind,status,phase,input_json,binding_revision,created_at,updated_at)
       VALUES (?,?,?,'start','succeeded','succeeded','{}',1,?,?)`, fmt.Sprintf("00000000-0000-4000-8000-%012d", index), server, actor, index, index)
 	}
-	s := &Service{DB: d, Authz: authorization, Identity: store}
+	s := &Service{DB: d}
 	page, next, err := s.Operations(ctx, admin, Query{Limit: 2, From: -1, To: -1})
 	if err != nil || len(page) != 2 || next == "" || page[0].Actor.ID != "viewer" || page[0].Actor.Name != "viewer" {
 		t.Fatal(page, next, err)
@@ -60,6 +60,26 @@ func TestPagesRecheckAccessAndHideTokens(t *testing.T) {
 	if err != nil || len(entries) != 1 || entries[0].Status != "failed" || entries[0].OperationID == "" ||
 		entries[0].Details.(map[string]any)["actorId"] != "viewer" {
 		t.Fatal(entries, err)
+	}
+}
+
+// Audit entries written in the same millisecond are paged by their full SQLite IDs.
+func TestAuditCursorKeepsLargeIDs(t *testing.T) {
+	d := dbtest.Open(t)
+	const older int64 = 1 << 53
+	if _, err := d.Exec("INSERT INTO audit_log (id, action, created_at) VALUES (?, 'first', 1), (?, 'second', 1)", older, older+1); err != nil {
+		t.Fatal(err)
+	}
+	s := Service{DB: d}
+	q := Query{Limit: 1, From: -1, To: -1}
+	first, next, err := s.Audit(ctx, q)
+	if err != nil || len(first) != 1 || first[0].ID != older+1 || next == "" {
+		t.Fatal(first, next, err)
+	}
+	q.Cursor = next
+	last, next, err := s.Audit(ctx, q)
+	if err != nil || len(last) != 1 || last[0].ID != older || next != "" {
+		t.Fatal(last, next, err)
 	}
 }
 
@@ -92,7 +112,7 @@ func TestOperationsReadOneSnapshot(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { testHook = nil })
-	s := &Service{DB: d, Authz: authorization, Identity: store}
+	s := &Service{DB: d}
 	if visible, _, err := s.Operations(ctx, member, Query{ServerID: list[0].ID, From: -1, To: -1}); err != nil || len(visible) != 0 {
 		t.Fatal(visible, err)
 	}
