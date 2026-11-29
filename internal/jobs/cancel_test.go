@@ -30,6 +30,7 @@ func waitFor(t *testing.T, runner *ops.Runner, id string, ready func(*ops.Job) b
 // outcome: cancelled with the server untouched, or refused because the
 // restart began, which then finishes.
 func TestCancelRacesTheEndOfAWarning(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.jobs.WarningLead = 100 * time.Millisecond
 	f.jobs.Poll = 5 * time.Millisecond

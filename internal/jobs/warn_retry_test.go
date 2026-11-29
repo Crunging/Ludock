@@ -96,6 +96,7 @@ func (f *fixture) warnedRestart(t *testing.T, serverID string) *ops.Job {
 // goes out, and players get their whole minute from then; until it is sent
 // the operation is still warning players, not counting down.
 func TestWarningIsRetriedUntilSent(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.jobs.Poll = 20 * time.Millisecond
 	f.jobs.WarningLead = 2 * time.Second

@@ -275,6 +275,7 @@ func revokedAfter(operation, root string) func(*testing.T, *fixture) afterHook {
 // started elsewhere stops the rollback and is left as found. Traces show each
 // command with the journal saved as it started.
 func TestRestoreJournalLeadsEachStep(t *testing.T) {
+	t.Parallel()
 	checked := []string{"space world: none", "space config: none",
 		"space world: staging staging,staging", "space config: staging staging,staging",
 		"stage world: staging staging,staging", "stage config: staging staging,staging"}
@@ -425,6 +426,7 @@ func TestRestoreJournalLeadsEachStep(t *testing.T) {
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			var input map[string]any
 			if scenario.item {
