@@ -5,7 +5,6 @@ package games
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/Crunging/Ludock/internal/gamequery"
@@ -252,17 +251,23 @@ func DisplayName(gameType string) string {
 
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
-// Lookup finds an integration by game type, alias, or name, in any case.
-func Lookup(gameType string) *Integration {
-	normalized := slug(gameType)
-	for index := range Integrations {
-		game := &Integrations[index]
-		if game.GameType == normalized || slices.Contains(game.Aliases, normalized) || slug(game.Name) == normalized {
-			return game
+// lookup indexes each integration by its game type, aliases, and slugged
+// name; the first integration listed keeps a key two would share.
+var lookup = func() map[string]*Integration {
+	index := map[string]*Integration{}
+	for i := range Integrations {
+		game := &Integrations[i]
+		for _, key := range append([]string{game.GameType, slug(game.Name)}, game.Aliases...) {
+			if _, taken := index[key]; !taken {
+				index[key] = game
+			}
 		}
 	}
-	return nil
-}
+	return index
+}()
+
+// Lookup finds an integration by game type, alias, or name, in any case.
+func Lookup(gameType string) *Integration { return lookup[slug(gameType)] }
 
 func slug(text string) string {
 	return strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(text), "-"), "-")

@@ -3,6 +3,7 @@ package helper
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -1597,14 +1598,8 @@ var errCut = errors.New("restore input ended early")
 // of size bytes, counted in whole filesystem blocks plus one for its inode
 // and directory entry: the staging estimate cannot bound allocation.
 func (x *extractor) room(size, reserve int64) error {
-	var stat unix.Statfs_t
-	if err := statfs(int(x.destination), &stat); err != nil {
-		return err
-	}
-	block := max(stat.Bsize, stat.Frsize, 1)
-	needed := (size+block-1)/block*block + block
-	if FreeBytes(&stat) < needed+reserve {
-		return errFull
+	if ok, err := leavesReserve(x.destination, size, reserve); err != nil || !ok {
+		return cmp.Or(err, errFull)
 	}
 	return nil
 }
@@ -1854,6 +1849,9 @@ func (w fdWriter) Write(p []byte) (int, error) {
 		n, err := unix.Write(int(w), p[written:])
 		if err != nil {
 			return written, err
+		}
+		if n == 0 {
+			return written, errors.New("write made no progress")
 		}
 		written += n
 	}

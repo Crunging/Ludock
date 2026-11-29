@@ -227,8 +227,9 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 	}
 	if d.Admin && d.Row.Server.BindingStatus == identity.StatusMissing && !d.Removed {
 		if all, err := s.App.Identity.List(r.Context(), ""); err == nil {
-			from, _ := s.App.Identity.Get(r.Context(), d.Row.Server.ID)
-			d.TakeOver = s.takeOverOffer(r.Context(), from, all)
+			if index := slices.IndexFunc(all, func(server identity.Server) bool { return server.ID == d.Row.Server.ID }); index >= 0 {
+				d.TakeOver = s.takeOverOffer(r.Context(), &all[index], all)
+			}
 		}
 	}
 	page := s.page(r, request, d.Row.Server.DisplayName)

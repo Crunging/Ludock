@@ -625,15 +625,15 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 // imageKey normalizes a tagged image reference to registry/repository:tag,
 // as Docker resolves it, so spellings of one tag share a check.
 func imageKey(reference string) string {
-	repository, tag := splitTag(reference)
+	repository, tag := SplitTag(reference)
 	if tag == "" {
 		tag = "latest"
 	}
 	return normalizeRepository(repository) + ":" + tag
 }
 
-// splitTag separates a reference's tag, dropping any digest.
-func splitTag(reference string) (repository, tag string) {
+// SplitTag separates a reference's tag, dropping any digest.
+func SplitTag(reference string) (repository, tag string) {
 	repository, _, _ = strings.Cut(reference, "@")
 	if colon := strings.LastIndex(repository, ":"); colon > strings.LastIndex(repository, "/") {
 		return repository[:colon], repository[colon+1:]
@@ -659,7 +659,7 @@ func normalizeRepository(repository string) string {
 // (its index when multi-platform): the registry returns it, and a pull
 // records it.
 func compareDigests(key string, repoDigests []string, remote string) string {
-	repository, _ := splitTag(key)
+	repository, _ := SplitTag(key)
 	found := false
 	for _, entry := range repoDigests {
 		name, digest, ok := strings.Cut(entry, "@")

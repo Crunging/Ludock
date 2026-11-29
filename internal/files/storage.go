@@ -765,18 +765,10 @@ func (s *Service) OpenDownload(ctx context.Context, target Target, rootID, relat
 func (s *Service) openDownload(ctx context.Context, access *Access, release func(ok bool), request helper.FileRequest, name string,
 	assertAccess func() error) (*Download, error) {
 	request.Blocked = access.blocked
-	var execID string
-	err := launch.Step(ctx, "creating a download command", func(ctx context.Context) (err error) {
-		execID, err = s.Docker.CreateExec(ctx, access.container, docker.ExecCreate{Cmd: helper.Command("file", request), AttachStdout: true, AttachStderr: true})
-		return err
-	})
+	execID, err := launch.CreateExec(ctx, s.Docker, access.container, "creating a download command",
+		docker.ExecCreate{Cmd: helper.Command("file", request), AttachStdout: true, AttachStderr: true}, assertAccess)
 	if err != nil {
 		return nil, err
-	}
-	if assertAccess != nil {
-		if err := assertAccess(); err != nil {
-			return nil, err
-		}
 	}
 	opening, cancel := context.WithTimeout(ctx, time.Minute)
 	conn, err := s.Docker.StartExec(opening, execID)

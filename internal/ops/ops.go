@@ -206,9 +206,7 @@ func (c *Context) ProgressIn(tx *sql.Tx, phase string, change func(*Recovery), r
 	return c.progress(tx, phase, change, result)
 }
 
-func (c *Context) progress(q interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, phase string, change func(*Recovery), result *Result) (func(), error) {
+func (c *Context) progress(q db.Execer, phase string, change func(*Recovery), result *Result) (func(), error) {
 	merged := c.Job.Recovery
 	merged.LockKeys = slices.Clone(merged.LockKeys)
 	if change != nil {
@@ -341,7 +339,7 @@ type row struct {
 
 const columns = "id,server_id,actor_id,kind,status,phase,input_json,recovery_json,binding_revision,created_at,updated_at,error,result_json"
 
-type scanner interface{ Scan(...any) error }
+type scanner = db.Scanner
 
 func scan(s scanner) (*row, error) {
 	var r row
@@ -1004,22 +1002,9 @@ func (r *Runner) Start(ctx context.Context, recovered func()) error {
 }
 
 func (r *Runner) recoverInterrupted(ctx context.Context) error {
-	rows, err := r.DB.QueryContext(ctx, "SELECT "+columns+" FROM operations WHERE status='running'")
-	if err != nil {
-		return err
-	}
-	var running []*row
-	for rows.Next() {
-		rw, err := scan(rows)
-		if err != nil {
-			rows.Close()
-			return err
-		}
-		running = append(running, rw)
-	}
-	rows.Close()
 	// A partial list would leave the rest unreconciled while work starts.
-	if err := rows.Err(); err != nil {
+	running, err := db.Collect(ctx, r.DB, scan, "SELECT "+columns+" FROM operations WHERE status='running'")
+	if err != nil {
 		return err
 	}
 	for _, rw := range running {

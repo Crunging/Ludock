@@ -10,6 +10,7 @@ import (
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/web/views"
+	"github.com/a-h/templ"
 )
 
 func (s *Server) usersView(r *http.Request, request *Request) views.UsersView {
@@ -57,14 +58,8 @@ func (s *Server) usersResult(w http.ResponseWriter, r *http.Request, request *Re
 		return
 	}
 	u := s.usersView(r, request)
-	status := http.StatusOK
 	if err != nil {
 		u.Error = publicMessage(err)
-		if public, ok := apperr.As(err); ok {
-			status = public.Status
-		} else {
-			status = http.StatusInternalServerError
-		}
 	} else {
 		u.Notice = notice
 	}
@@ -73,11 +68,17 @@ func (s *Server) usersResult(w http.ResponseWriter, r *http.Request, request *Re
 	}
 	// Building the list can wait; a refused change shows it only to an
 	// administrator still.
+	s.renderResult(w, r, request, err, views.UsersContent(u))
+}
+
+// renderResult renders an administrator's form result with the status err
+// gives it; after a refused change, only to an administrator still.
+func (s *Server) renderResult(w http.ResponseWriter, r *http.Request, request *Request, err error, component templ.Component) {
 	if err != nil {
-		s.renderAdmin(w, r, request, status, views.UsersContent(u))
+		s.renderAdmin(w, r, request, errorStatus(err), component)
 		return
 	}
-	render(w, r, status, views.UsersContent(u))
+	render(w, r, http.StatusOK, component)
 }
 
 // errNoOrigin refuses a link when the request doesn't say which address the
@@ -138,10 +139,7 @@ func (s *Server) createUserLink(w http.ResponseWriter, r *http.Request, request 
 		s.usersResult(w, r, request, err, "", nil)
 		return
 	}
-	name := "the user"
-	if user, _ := s.App.DB.FindUserByID(r.Context(), id); user != nil {
-		name = user.Username
-	}
+	name := s.username(r, id, "the user")
 	s.usersResult(w, r, request, nil, "", func(u *views.UsersView) { u.Link = linkView(r, name, link) })
 }
 
@@ -181,10 +179,7 @@ func (s *Server) resetUserPassword(w http.ResponseWriter, r *http.Request, reque
 	err := s.App.Auth.ResetPassword(r.Context(), request.Principal, id, r.PostFormValue("password"), request.Client)
 	notice := ""
 	if err == nil {
-		name := "the user"
-		if user, _ := s.App.DB.FindUserByID(r.Context(), id); user != nil {
-			name = user.Username
-		}
+		name := s.username(r, id, "the user")
 		notice = "Password reset for " + name + ". Share the new password securely."
 	}
 	s.usersResult(w, r, request, err, notice, nil)
@@ -195,10 +190,7 @@ func (s *Server) resetUserTwoFactor(w http.ResponseWriter, r *http.Request, requ
 	err := s.App.Auth.ResetTwoFactor(r.Context(), request.Principal, id, request.Client)
 	notice := ""
 	if err == nil {
-		name := "the user"
-		if user, _ := s.App.DB.FindUserByID(r.Context(), id); user != nil {
-			name = user.Username
-		}
+		name := s.username(r, id, "the user")
 		notice = "Two-factor sign-in turned off for " + name + ". They were signed out and can set it up again in Account."
 	}
 	s.usersResult(w, r, request, err, notice, nil)
@@ -206,10 +198,7 @@ func (s *Server) resetUserTwoFactor(w http.ResponseWriter, r *http.Request, requ
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, request *Request) {
 	id := r.PathValue("id")
-	name := ""
-	if user, _ := s.App.DB.FindUserByID(r.Context(), id); user != nil {
-		name = user.Username
-	}
+	name := s.username(r, id, "")
 	err := s.App.Auth.DeleteUser(r.Context(), request.Principal, id, request.Client)
 	s.usersResult(w, r, request, err, "Deleted "+name+".", nil)
 }

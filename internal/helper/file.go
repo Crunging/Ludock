@@ -690,12 +690,8 @@ func (h *fileHelper) upload(parent fd, name string, size int64, id string, expec
 		}
 	}
 	if h.request.Operation == "upload-files" {
-		var stat unix.Statfs_t
-		if err := unix.Fstatfs(int(parent), &stat); err != nil {
+		if err := fits(parent, size); err != nil {
 			return err
-		}
-		if space := Space(&stat); size > space.Available-UploadSpare(space.Total) {
-			return &noSpaceError{space}
 		}
 	}
 	file, err := h.t.openAt(parent, temporary, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0o600)
@@ -718,15 +714,8 @@ func (h *fileHelper) upload(parent fd, name string, size int64, id string, expec
 	}
 	for part.body > 0 {
 		n, readErr := part.read(h.buffer)
-		for offset := 0; offset < n; {
-			written, err := unix.Write(int(file), h.buffer[offset:n])
-			if err != nil {
-				return err
-			}
-			if written == 0 {
-				return errors.New("upload write made no progress")
-			}
-			offset += written
+		if _, err := fdWriter(file).Write(h.buffer[:n]); err != nil {
+			return err
 		}
 		if readErr != nil {
 			return readErr

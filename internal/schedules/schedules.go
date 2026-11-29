@@ -127,10 +127,6 @@ func scan(s interface{ Scan(...any) error }) (*row, error) {
 		&r.lastResult, &r.lastOpID, &r.lastRunAt, &r.createdAt, &r.changedAt)
 }
 
-type queryer interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
 // authority confirms the owner can still run this schedule now.
 func (s *Service) authority(ctx context.Context, r *row, data Input) (*db.SessionUser, *identity.Server, error) {
 	user, err := s.DB.FindUserByID(ctx, r.ownerID)
@@ -325,7 +321,7 @@ func (s *Service) manager(ctx context.Context, actor *db.SessionUser, serverID s
 // on: each user's role, status, and grant on the server, and the server's
 // binding. Writes read it before their checks and again inside their
 // transaction, and stop if anything changed.
-func authorityState(ctx context.Context, q queryer, serverID string, userIDs ...string) (string, error) {
+func authorityState(ctx context.Context, q db.RowQueryer, serverID string, userIDs ...string) (string, error) {
 	var state []any
 	for _, id := range userIDs {
 		var role string
@@ -407,21 +403,8 @@ func (s *Service) List(ctx context.Context, actor *db.SessionUser, serverID stri
 			return nil, err
 		}
 	}
-	rows, err := s.DB.QueryContext(ctx, "SELECT "+columns+" FROM schedules WHERE server_id=? ORDER BY created_at,id LIMIT ?", serverID, MaxPerServer)
+	saved, err := db.Collect(ctx, s.DB, scan, "SELECT "+columns+" FROM schedules WHERE server_id=? ORDER BY created_at,id LIMIT ?", serverID, MaxPerServer)
 	if err != nil {
-		return nil, err
-	}
-	var saved []*row
-	for rows.Next() {
-		r, err := scan(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		saved = append(saved, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	// Reuse authority outcomes within one listing; runs and edits always
@@ -480,7 +463,7 @@ func (s *Service) check(ctx context.Context) func(*row, Input) error {
 	}
 }
 
-func (s *Service) get(ctx context.Context, q queryer, id, serverID string) (*row, error) {
+func (s *Service) get(ctx context.Context, q db.RowQueryer, id, serverID string) (*row, error) {
 	r, err := scan(q.QueryRowContext(ctx, "SELECT "+columns+" FROM schedules WHERE id=? AND server_id=?", id, serverID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

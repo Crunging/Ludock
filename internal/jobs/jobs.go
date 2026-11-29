@@ -267,9 +267,7 @@ func (j *Jobs) Actor(ctx context.Context, job *ops.Context) (*db.SessionUser, er
 
 // actor is Actor, through tx when it is set.
 func (j *Jobs) actor(ctx context.Context, tx *sql.Tx, job *ops.Context) (*db.SessionUser, error) {
-	var q interface {
-		QueryRowContext(context.Context, string, ...any) *sql.Row
-	} = j.DB
+	var q db.RowQueryer = j.DB
 	find := j.DB.FindUserByID
 	if tx != nil {
 		q = tx

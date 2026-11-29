@@ -250,12 +250,7 @@ var Migrations = []Migration{
 
 func LatestVersion() int { return Migrations[len(Migrations)-1].Version }
 
-type queryer interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}
-
-func pragmaInt(ctx context.Context, q queryer, name string) (int64, error) {
+func pragmaInt(ctx context.Context, q Queryer, name string) (int64, error) {
 	var value int64
 	err := q.QueryRowContext(ctx, "PRAGMA "+name).Scan(&value)
 	return value, err
@@ -264,7 +259,7 @@ func pragmaInt(ctx context.Context, q queryer, name string) (int64, error) {
 // AssertCompatible accepts an empty database or a Ludock 1.x database whose
 // schema version is at most latest. The marker, not the version,
 // tells a beta's database apart: betas numbered their schemas from 1 too.
-func AssertCompatible(ctx context.Context, q queryer, latest int) error {
+func AssertCompatible(ctx context.Context, q Queryer, latest int) error {
 	marker, err := pragmaInt(ctx, q, "application_id")
 	if err != nil {
 		return err

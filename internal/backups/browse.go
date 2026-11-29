@@ -3,8 +3,6 @@ package backups
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"slices"
@@ -209,34 +207,20 @@ func (s *Storage) ValidateItem(directory, id string, roots []Root, maxBytes int6
 	if clean, err := CleanPath(path); err != nil || clean == "" {
 		return 0, errUnsafePath
 	}
-	file, err := s.Open(directory, id)
-	if err != nil {
-		return 0, err
-	}
-	defer file.Close()
 	found := false
 	var staged int64
-	hash := sha256.New()
-	_, err = validateStream(file, roots, maxBytes, func(chunk []byte) {
-		hash.Write(chunk)
-		if progress != nil {
-			progress()
-		}
-	}, func(header *tarstream.Header) {
+	_, err := s.validate(directory, id, roots, maxBytes, checksum, progress, func(header *tarstream.Header) {
 		entryRoot, rest := archivePath(header)
 		if entryRoot != rootID {
 			return
 		}
 		if rest == path || strings.HasPrefix(rest, path+"/") {
 			found = found || rest == path
-			staged += max(4096, (header.Size+4095)/4096*4096)
+			staged += stagedBytes(header.Size)
 		}
 	})
 	if err != nil {
 		return 0, err
-	}
-	if hex.EncodeToString(hash.Sum(nil)) != checksum {
-		return 0, fail("BACKUP_CHECKSUM", "The backup archive is damaged (its checksum doesn’t match). Nothing was changed.")
 	}
 	if !found {
 		return 0, errPathNotFound

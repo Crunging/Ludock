@@ -302,14 +302,6 @@ func (s *Service) authenticate(ctx context.Context, username, password string) (
 
 var errInvalidCredentials = apperr.New("INVALID_CREDENTIALS", 401, "Invalid username or password")
 
-func truncateRunes(value string, limit int) string {
-	runes := []rune(value)
-	if len(runes) > limit {
-		runes = runes[:limit]
-	}
-	return string(runes)
-}
-
 // loginKeys are the throttle keys a sign-in attempt counts against.
 type loginKeys struct {
 	source, accountSource, account string
@@ -371,7 +363,7 @@ func (s *Service) clearLoginKeys(ctx context.Context, keys ...string) error {
 // session.
 func (s *Service) Login(ctx context.Context, username, password string, client Client) (*Principal, error) {
 	now := s.Now()
-	requested := truncateRunes(strings.ToLower(strings.TrimSpace(username)), 32)
+	requested := textutil.Truncate(strings.ToLower(strings.TrimSpace(username)), 32)
 	keys := newLoginKeys(client, requested)
 	if blocked, err := s.tooManyAttempts(ctx, now, keys.blocking()...); err != nil || blocked {
 		if err != nil {
@@ -412,7 +404,7 @@ func (s *Service) Login(ctx context.Context, username, password string, client C
 			return nil, err
 		}
 		if err := s.DB.WriteAudit(ctx, nil, db.AuditEntry{Action: "auth.login.failed", TargetType: "user",
-			Details: map[string]string{"username": truncateRunes(parsedUsername, 32)}, IPAddress: client.IP}); err != nil {
+			Details: map[string]string{"username": textutil.Truncate(parsedUsername, 32)}, IPAddress: client.IP}); err != nil {
 			return nil, err
 		}
 		return nil, errInvalidCredentials
@@ -650,16 +642,12 @@ func RequireAdmin(principal *Principal) error {
 
 func adminMutationError(err error) error {
 	switch {
-	case errors.Is(err, db.ErrSessionGone):
-		return errAuthRequired
-	case errors.Is(err, db.ErrNotAdmin):
-		return apperr.New("FORBIDDEN", 403, "Only an administrator can do that")
 	case errors.Is(err, db.ErrUserNotFound):
 		return errUserNotFound
 	case errors.Is(err, db.ErrLastAdmin):
 		return errLastAdmin
 	}
-	return err
+	return authz.AdminMutationError(err)
 }
 
 func (s *Service) adminHash(principal *Principal, client Client, password string) (string, error) {

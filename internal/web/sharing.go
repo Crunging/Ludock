@@ -50,23 +50,15 @@ func (s *Server) sharingResult(w http.ResponseWriter, r *http.Request, request *
 		s.fail(w, r, request, viewErr)
 		return
 	}
-	status := http.StatusOK
 	if err != nil {
-		v.Error, status = publicMessage(err), http.StatusInternalServerError
-		if public, ok := apperr.As(err); ok {
-			status = public.Status
-		}
+		v.Error = publicMessage(err)
 	}
 	if change != nil {
 		change(&v)
 	}
 	// Building the list waits on Docker; a refused change shows it only to
 	// an administrator still.
-	if err != nil {
-		s.renderAdmin(w, r, request, status, views.SharingContent(v))
-		return
-	}
-	render(w, r, status, views.SharingContent(v))
+	s.renderResult(w, r, request, err, views.SharingContent(v))
 }
 
 var errNoLevel = apperr.New("INVALID_GRANT", 400, "Choose what they can do")
@@ -100,7 +92,7 @@ func (s *Server) share(r *http.Request, request *Request, serverID, person, user
 		if err := s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, person, serverID, capabilities); err != nil {
 			return "", nil, err
 		}
-		return "Shared with " + s.username(r, person) + ". They can use it right away.", nil, nil
+		return "Shared with " + s.username(r, person, "them") + ". They can use it right away.", nil, nil
 	}
 	if _, ok := auth.RequestOrigin(r); !ok {
 		return "", nil, errNoOrigin
@@ -115,11 +107,12 @@ func (s *Server) share(r *http.Request, request *Request, serverID, person, user
 	return "Shared with " + user.Username + ". Send them this link to choose a password and sign in.", linkView(r, user.Username, link), nil
 }
 
-func (s *Server) username(r *http.Request, id string) string {
+// username is the account's name, or fallback when it can't be read.
+func (s *Server) username(r *http.Request, id, fallback string) string {
 	if user, _ := s.App.DB.FindUserByID(r.Context(), id); user != nil {
 		return user.Username
 	}
-	return "them"
+	return fallback
 }
 
 // changeShare changes or ends a member's access to a server.
@@ -137,7 +130,7 @@ func (s *Server) changeShare(w http.ResponseWriter, r *http.Request, request *Re
 	} else if _, err = s.App.Servers.RefreshNow(r.Context()); err == nil {
 		err = s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, capabilities)
 	}
-	name := s.username(r, userID)
+	name := s.username(r, userID, "them")
 	s.sharingResult(w, r, request, err, func(v *views.SharingView) {
 		switch {
 		case err != nil:

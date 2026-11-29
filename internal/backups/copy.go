@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/Crunging/Ludock/internal/apperr"
+	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/identity"
 )
 
@@ -756,23 +757,13 @@ func (s *Service) markCopyRemoval(ctx context.Context, id string) (bool, error) 
 func (s *Service) finishCopyRemovals(ctx context.Context) error {
 	// All of them each pass: removals stuck on a folder that is away must not
 	// hold back the rest.
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,copy_destination,copy_previous FROM backups WHERE state='deleting' AND copy_state='removing'
+	type removal struct{ id, folder, previous string }
+	pending, err := db.Collect(ctx, s.DB, func(row db.Scanner) (r removal, err error) {
+		err = row.Scan(&r.id, &r.folder, &r.previous)
+		return r, err
+	}, `SELECT id,copy_destination,copy_previous FROM backups WHERE state='deleting' AND copy_state='removing'
     ORDER BY created_at,id`)
 	if err != nil {
-		return err
-	}
-	type removal struct{ id, folder, previous string }
-	var pending []removal
-	for rows.Next() {
-		var r removal
-		if err := rows.Scan(&r.id, &r.folder, &r.previous); err != nil {
-			rows.Close()
-			return err
-		}
-		pending = append(pending, r)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	for _, r := range pending {

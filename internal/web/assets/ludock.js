@@ -60,29 +60,18 @@
     });
   }
 
-  // hx-confirm asks in the page's own dialog instead of the browser's. htmx
-  // has built the request by then, so a ticked option joins its body.
-  var confirming = null;
-  document.addEventListener("htmx:confirm", function (event) {
-    var dialog = document.getElementById("confirm-dialog");
-    var ctx = event.detail.ctx, elt = ctx.sourceElement;
-    if (!dialog || !dialog.showModal) return;
-    event.preventDefault();
-    var detail = elt.getAttribute("data-confirm-detail") || "";
+  // showConfirm fills the page's confirm dialog from request and opens it;
+  // done hears whether it was confirmed and the names of the options ticked.
+  function showConfirm(dialog, request, done) {
+    var detail = dialog.querySelector("#confirm-dialog-detail");
     var button = dialog.querySelector("[data-confirm-button]");
-    dialog.querySelector("h2").textContent = ctx.confirm;
-    dialog.querySelector("#confirm-dialog-detail").textContent = detail;
-    dialog.querySelector("#confirm-dialog-detail").hidden = !detail;
-    var options = [];
-    try {
-      options = JSON.parse(elt.getAttribute("data-confirm-options") || "[]");
-    } catch (error) {
-      options = [];
-    }
     var list = dialog.querySelector("[data-confirm-options]");
     var template = dialog.querySelector("template[data-confirm-option]");
+    dialog.querySelector("h2").textContent = request.title;
+    detail.textContent = request.detail || "";
+    detail.hidden = !request.detail;
     list.replaceChildren();
-    var boxes = options.map(function (option) {
+    var boxes = (request.options || []).map(function (option) {
       var node = template.content.firstElementChild.cloneNode(true);
       var box = node.querySelector("input");
       box.checked = !!option.checked;
@@ -92,26 +81,53 @@
       return { name: option.name, box: box };
     });
     list.hidden = boxes.length === 0;
-    button.textContent = elt.getAttribute("data-confirm-action") || "Confirm";
-    button.className = elt.hasAttribute("data-confirm-danger") ? "secondary-btn secondary-btn--danger" : "primary-btn";
+    button.textContent = request.action || "Confirm";
+    button.className = request.danger ? "secondary-btn secondary-btn--danger" : "primary-btn";
     dialog.returnValue = "";
-    confirming = elt;
     dialog.addEventListener("close", function () {
+      done(dialog.returnValue === "confirm", boxes.filter(function (option) { return option.box.checked; })
+        .map(function (option) { return option.name; }));
+    }, { once: true });
+    dialog.showModal();
+  }
+
+  // ludockConfirm asks in the page's dialog, or the browser's without it,
+  // and resolves with whether the person confirmed.
+  window.ludockConfirm = function (request) {
+    var dialog = document.getElementById("confirm-dialog");
+    if (!dialog || !dialog.showModal) return Promise.resolve(window.confirm(request.detail));
+    return new Promise(function (resolve) { showConfirm(dialog, request, resolve); });
+  };
+
+  // hx-confirm asks in the page's own dialog instead of the browser's. htmx
+  // has built the request by then, so a ticked option joins its body.
+  var confirming = null;
+  document.addEventListener("htmx:confirm", function (event) {
+    var dialog = document.getElementById("confirm-dialog");
+    var ctx = event.detail.ctx, elt = ctx.sourceElement;
+    if (!dialog || !dialog.showModal) return;
+    event.preventDefault();
+    var options = [];
+    try {
+      options = JSON.parse(elt.getAttribute("data-confirm-options") || "[]");
+    } catch (error) {
+      options = [];
+    }
+    confirming = elt;
+    showConfirm(dialog, { title: ctx.confirm, detail: elt.getAttribute("data-confirm-detail") || "", options: options,
+      action: elt.getAttribute("data-confirm-action"), danger: elt.hasAttribute("data-confirm-danger") }, function (confirmed, ticked) {
       confirming = null;
       // An action in a menu closed the menu; focus returns to its button.
       var menu = elt.closest("[data-action-menu]");
       if (menu && elt.closest("[hidden]")) menu.querySelector(":scope > button").focus();
       // htmx holds the element's request queue until it hears either answer.
-      if (dialog.returnValue !== "confirm") {
+      if (!confirmed) {
         event.detail.dropRequest();
         return;
       }
-      boxes.forEach(function (option) {
-        if (option.box.checked) ctx.request.body.set(option.name, "true");
-      });
+      ticked.forEach(function (name) { ctx.request.body.set(name, "true"); });
       event.detail.issueRequest();
-    }, { once: true });
-    dialog.showModal();
+    });
   });
 
   // data-reveal shows or hides what is typed into the secret field it names.

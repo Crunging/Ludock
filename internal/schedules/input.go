@@ -276,13 +276,10 @@ func (i Input) Key() string {
 	return string(encoded)
 }
 
-// SameTime reports whether two enabled schedules run at the same instant,
+// SameTimes reports whether two enabled schedules run at the same instant,
 // whatever time zones they name: a one-time schedule's run against the
 // other's, or two recurring ones on any of their runs in the coming year.
-func SameTime(a, b Input, now int64) bool { return (&SameTimes{Now: now}).Same(a, b) }
-
-// SameTimes is SameTime for many schedules, working out each recurring
-// schedule's runs in the coming year only once.
+// Each recurring schedule's runs are worked out only once.
 type SameTimes struct {
 	Now  int64
 	runs map[string][]int64

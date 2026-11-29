@@ -34,12 +34,11 @@ func (s *Server) cancelWait(w http.ResponseWriter, r *http.Request, request *Req
 			r.PathValue("schedule"), r.PostFormValue("slot")))
 	}
 	// The schedules table refreshes on its own event.
+	w.Header().Set("HX-Trigger", "servers-changed, schedules-changed")
 	if err != nil {
-		w.Header().Set("HX-Trigger", "servers-changed, schedules-changed")
 		s.fail(w, r, request, err)
 		return
 	}
-	w.Header().Set("HX-Trigger", "servers-changed, schedules-changed")
 	render(w, r, http.StatusOK, views.Alert("success", "Cancelled. The schedule’s next run is unchanged."))
 }
 
@@ -68,9 +67,5 @@ func (s *Server) canceller(r *http.Request, job *ops.Job) *history.Actor {
 	if job.Status != ops.Cancelled || id == "" {
 		return nil
 	}
-	name := ""
-	if user, err := s.App.DB.FindUserByID(r.Context(), id); err == nil && user != nil {
-		name = user.Username
-	}
-	return history.PublicActor(id, name)
+	return history.PublicActor(id, s.username(r, id, ""))
 }

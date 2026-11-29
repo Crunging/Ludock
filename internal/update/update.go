@@ -7,7 +7,6 @@ package update
 import (
 	"context"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -48,12 +47,10 @@ type Plan struct {
 	inherited map[string]bool
 }
 
-var imageID = regexp.MustCompile(`^(sha256:)?[0-9a-f]{12,64}$`)
-
 // pinnedReference reports whether a container's configured image names no
 // tag that could move: empty, pinned by digest, or an image ID.
 func pinnedReference(image string) bool {
-	return image == "" || strings.Contains(image, "@") || imageID.MatchString(image)
+	return image == "" || strings.Contains(image, "@") || servers.IsImageID(image)
 }
 
 // Check reads the server's container from Docker and confirms that Ludock

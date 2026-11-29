@@ -640,33 +640,7 @@ templ OperationSummary(o OperationDetailView) {
 				@CancelButton(operation.ServerID, operation.ID, operation.Kind, "#operation-status")
 			</p>
 		}
-		if operation.Status == "cancelled" {
-			<p class="section-note">{ CancelledNote(o.CancelledBy) }</p>
-		}
-		if operation.Error != "" {
-			<p class="operation-error">{ operation.Error }</p>
-		}
-		if detail := SaveDetail(operation.Result); detail != "" {
-			<p class="section-note">{ detail }</p>
-		}
-		if detail := WarnDetail(operation.Result); detail != "" {
-			<p class="section-note">{ detail }</p>
-		}
-		if detail := MovedDetail(operation.Result); detail != "" {
-			<p class="section-note">{ detail }</p>
-		}
-		if detail := LeftOutDetail(operation.Result); detail != "" {
-			<p class="section-note">{ detail }</p>
-		}
-		if detail := ACLsLostDetail(operation.Result); detail != "" {
-			<p class="section-note">{ detail }</p>
-		}
-		if detail := DockerWaitDetail(operation.Result); detail != "" {
-			<p class="section-note">{ detail }</p>
-		}
-		if text := guidance(operation.Result); text != "" {
-			<p class="section-note">{ text }</p>
-		}
+		@operationNotes(operation.Status, operation.Error, o.CancelledBy, operation.Result, "section-note")
 		if o.Archives {
 			@backupDownload(operation)
 		}

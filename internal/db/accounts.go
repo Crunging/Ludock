@@ -97,7 +97,7 @@ func (d *DB) CreateUser(ctx context.Context, user UserRecord) error {
 	return err
 }
 
-func findUser(ctx context.Context, q queryer, column, value string) (*UserRecord, error) {
+func findUser(ctx context.Context, q Queryer, column, value string) (*UserRecord, error) {
 	var user UserRecord
 	var disabled int
 	var role string
@@ -488,14 +488,10 @@ var (
 // auditMaxRows is the rolling window of audit entries kept.
 const auditMaxRows = 100_000
 
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
 // WriteAudit records an audit entry. Failed logins are audited for
 // unauthenticated callers, so the log keeps a rolling window. Pass a
 // transaction to make the entry part of the owning mutation.
-func (d *DB) WriteAudit(ctx context.Context, q execer, entry AuditEntry) error {
+func (d *DB) WriteAudit(ctx context.Context, q Execer, entry AuditEntry) error {
 	_, err := d.writeAudit(ctx, q, entry)
 	return err
 }
@@ -535,7 +531,7 @@ var finishOperationAuditSQL = `UPDATE audit_log INDEXED BY audit_log_operation_h
 
 // FinishOperationAudit turns an operation's queued entry into its outcome
 // inside the transaction that records the outcome.
-func (d *DB) FinishOperationAudit(ctx context.Context, q execer, operationID, queued string, entry AuditEntry) error {
+func (d *DB) FinishOperationAudit(ctx context.Context, q Execer, operationID, queued string, entry AuditEntry) error {
 	details, err := json.Marshal(entry.Details)
 	if err != nil {
 		return err
@@ -550,7 +546,7 @@ func (d *DB) FinishOperationAudit(ctx context.Context, q execer, operationID, qu
 	return d.WriteAudit(ctx, q, entry)
 }
 
-func (d *DB) writeAudit(ctx context.Context, q execer, entry AuditEntry) (int64, error) {
+func (d *DB) writeAudit(ctx context.Context, q Execer, entry AuditEntry) (int64, error) {
 	if q == nil {
 		q = d.DB
 	}
@@ -608,9 +604,50 @@ func (d *DB) PruneAudit(ctx context.Context) error {
 	return err
 }
 
-// RowQueryer is a transaction or the pool.
+// RowQueryer, Queryer, and Execer are a transaction or the pool.
 type RowQueryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+type Queryer interface {
+	RowQueryer
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+type Execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// One scans a row's only column.
+func One[T any](row Scanner) (T, error) {
+	var value T
+	err := row.Scan(&value)
+	return value, err
+}
+
+// Scanner is a row or rows.
+type Scanner = interface{ Scan(...any) error }
+
+// Collect scans every row query returns. The rows are closed when it
+// returns, so the caller may query again through q.
+func Collect[T any](ctx context.Context, q Queryer, scan func(Scanner) (T, error), query string, args ...any) ([]T, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var result []T
+	for rows.Next() {
+		value, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, value)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // Setting reads a JSON setting into target. It reports false when unset.
@@ -666,7 +703,7 @@ func (d *DB) SettingsWithPrefix(ctx context.Context, prefix string) ([]PrefixedS
 	return settings, rows.Err()
 }
 
-func (d *DB) SetSetting(ctx context.Context, q execer, key string, value any) error {
+func (d *DB) SetSetting(ctx context.Context, q Execer, key string, value any) error {
 	if q == nil {
 		q = d.DB
 	}

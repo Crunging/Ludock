@@ -261,9 +261,7 @@ func (s *Service) row(ctx context.Context, serverID string) (*row, error) {
 	return rowIn(ctx, s.DB, serverID)
 }
 
-func rowIn(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, serverID string) (*row, error) {
+func rowIn(ctx context.Context, q db.RowQueryer, serverID string) (*row, error) {
 	var r row
 	err := q.QueryRowContext(ctx, "SELECT "+rowColumns+" FROM availability WHERE server_id=?", serverID).Scan(r.fields()...)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -403,9 +401,7 @@ func (s *Service) Configure(ctx context.Context, adminID, tokenHash, serverID st
 
 // ensureRow adds the default policy only if none exists, so it never
 // replaces one saved concurrently.
-func ensureRow(ctx context.Context, q interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}, serverID string) error {
+func ensureRow(ctx context.Context, q db.Execer, serverID string) error {
 	encoded, _ := json.Marshal(DefaultPolicy())
 	_, err := q.ExecContext(ctx, "INSERT INTO availability(server_id,policy_json,updated_at) VALUES(?,?,?) ON CONFLICT(server_id) DO NOTHING",
 		serverID, string(encoded), db.Now())

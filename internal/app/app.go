@@ -326,51 +326,44 @@ func (a *App) saveData(ctx context.Context) {
 // a pass runs makes it run once more, so a page opened meanwhile is read
 // without waiting for the next tick.
 func (a *App) pollPlayers(ctx context.Context) {
-	a.pollAgain.Store(true)
-	if !a.polling.TryLock() {
-		return
-	}
-	a.background.Add(1)
-	go func() {
-		defer a.background.Done()
-		for {
-			for a.pollAgain.Swap(false) {
-				var watched func(string) bool
-				if a.Events.Watched() {
-					watched = a.Events.Follows
-				}
-				a.Players.Poll(ctx, watched)
-			}
-			a.polling.Unlock()
-			// A call between the last pass and the unlock found the lock held.
-			if !a.pollAgain.Load() || !a.polling.TryLock() {
-				return
-			}
+	a.runAgain(&a.polling, &a.pollAgain, func() {
+		var watched func(string) bool
+		if a.Events.Watched() {
+			watched = a.Events.Follows
 		}
-	}()
+		a.Players.Poll(ctx, watched)
+	})
 }
 
 // deliver sends due notifications beside other work. A call while a pass
 // runs makes that pass run once more, so nothing queued meanwhile waits for
 // the next tick.
 func (a *App) deliver(ctx context.Context) {
-	a.deliverAgain.Store(true)
-	if !a.delivering.TryLock() {
+	a.runAgain(&a.delivering, &a.deliverAgain, func() {
+		if err := a.Notify.Deliver(ctx); err != nil {
+			log.Warn("Notification delivery is temporarily unavailable")
+		}
+		a.noteAlertHealth(ctx)
+	})
+}
+
+// runAgain runs pass beside other work, once at a time; a call while it
+// runs makes it run once more.
+func (a *App) runAgain(mu *sync.Mutex, again *atomic.Bool, pass func()) {
+	again.Store(true)
+	if !mu.TryLock() {
 		return
 	}
 	a.background.Add(1)
 	go func() {
 		defer a.background.Done()
 		for {
-			for a.deliverAgain.Swap(false) {
-				if err := a.Notify.Deliver(ctx); err != nil {
-					log.Warn("Notification delivery is temporarily unavailable")
-				}
-				a.noteAlertHealth(ctx)
+			for again.Swap(false) {
+				pass()
 			}
-			a.delivering.Unlock()
+			mu.Unlock()
 			// A call between the last pass and the unlock found the lock held.
-			if !a.deliverAgain.Load() || !a.delivering.TryLock() {
+			if !again.Load() || !mu.TryLock() {
 				return
 			}
 		}

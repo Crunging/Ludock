@@ -294,7 +294,7 @@ func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *R
 		return
 	}
 	var input map[string]any
-	if r.PostFormValue(jobs.WarnInput) == "true" && warnOffer(resolved.Container) {
+	if warnRequested(r, resolved.Container) {
 		input = map[string]any{jobs.WarnInput: true}
 	}
 	s.enqueue(w, r, request, resolved, user, ops.KindBackup, input)
@@ -347,7 +347,7 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *
 		input["createBackup"] = true
 	}
 	input["backupId"] = backupID
-	if r.PostFormValue(jobs.WarnInput) == "true" && warnOffer(resolved.Container) {
+	if warnRequested(r, resolved.Container) {
 		input[jobs.WarnInput] = true
 	}
 	if fit.Moved {
@@ -460,7 +460,7 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request, request 
 	s.audit(r, request, "backup.downloaded", id, map[string]any{"backupId": backupID})
 	w.Header().Set("Content-Type", "application/x-tar")
 	w.Header().Set("Content-Disposition", contentDisposition(s.backupFilename(ctx, id, backupID)))
-	copyChecked(w, archive, check)
+	copyChecked(w, archive, check, nil)
 }
 
 // backupFilename names a downloaded archive after its server and when it was
@@ -625,7 +625,7 @@ func (s *Server) queueUpdate(w http.ResponseWriter, r *http.Request, request *Re
 	}
 	// Unlike a restart, an update asked to warn keeps that through an empty
 	// server: it stops later, after the download.
-	if r.PostFormValue(jobs.WarnInput) == "true" && warnOffer(resolved.Container) {
+	if warnRequested(r, resolved.Container) {
 		input[jobs.WarnInput] = true
 	}
 	s.enqueue(w, r, request, resolved, &current.User, ops.KindUpdate, input)

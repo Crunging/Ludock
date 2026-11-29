@@ -109,13 +109,18 @@ func (s *Server) settingStatus(w http.ResponseWriter, r *http.Request, request *
 	if s.adminRefused(w, r, request, err) {
 		return 0, false
 	}
+	return errorStatus(err), true
+}
+
+// errorStatus is the status a form result answers with after err.
+func errorStatus(err error) int {
 	if err == nil {
-		return http.StatusOK, true
+		return http.StatusOK
 	}
 	if public, ok := apperr.As(err); ok {
-		return public.Status, true
+		return public.Status
 	}
-	return http.StatusInternalServerError, true
+	return http.StatusInternalServerError
 }
 
 func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request, request *Request) {

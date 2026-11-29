@@ -138,20 +138,13 @@ func scanBackup(s interface{ Scan(...any) error }) (*Backup, error) {
 
 // List lists a server's backups, newest first.
 func (s *Service) List(ctx context.Context, serverID string) ([]Backup, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT "+backupColumns+" FROM backups WHERE server_id=? ORDER BY created_at DESC,id", serverID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var result []Backup
-	for rows.Next() {
-		backup, err := scanBackup(rows)
+	return db.Collect(ctx, s.DB, func(row db.Scanner) (Backup, error) {
+		backup, err := scanBackup(row)
 		if err != nil {
-			return nil, err
+			return Backup{}, err
 		}
-		result = append(result, *backup)
-	}
-	return result, rows.Err()
+		return *backup, nil
+	}, "SELECT "+backupColumns+" FROM backups WHERE server_id=? ORDER BY created_at DESC,id", serverID)
 }
 
 // Get returns a complete backup of a server.
@@ -527,21 +520,8 @@ func (s *Service) FoundBytes(ctx context.Context) (total, kept int64, err error)
 // early would hold a healthy folder as not responding.
 func (s *Service) foundBytes(ctx context.Context, budget time.Duration) (total, kept int64, unlisted bool, err error) {
 	start := time.Now()
-	rows, err := s.DB.QueryContext(ctx, "SELECT "+backupColumns+" FROM backups WHERE state='complete'")
+	list, err := db.Collect(ctx, s.DB, scanBackup, "SELECT "+backupColumns+" FROM backups WHERE state='complete'")
 	if err != nil {
-		return 0, 0, false, err
-	}
-	var list []*Backup
-	for rows.Next() {
-		backup, err := scanBackup(rows)
-		if err != nil {
-			rows.Close()
-			return 0, 0, false, err
-		}
-		list = append(list, backup)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return 0, 0, false, err
 	}
 	// A nil listing is a folder that couldn't be listed.
@@ -1082,22 +1062,10 @@ func (s *Service) FinishDeletions(ctx context.Context) error {
 	s.deletionMu.Lock()
 	defer s.deletionMu.Unlock()
 	cursor := s.deletionCursor
-	rows, err := s.DB.QueryContext(ctx, "SELECT "+backupColumns+` FROM backups WHERE state='deleting' AND copy_state<>'removing' AND (created_at,id) > (?,?)
+	pending, err := db.Collect(ctx, s.DB, scanBackup, "SELECT "+backupColumns+` FROM backups
+    WHERE state='deleting' AND copy_state<>'removing' AND (created_at,id) > (?,?)
     ORDER BY created_at,id LIMIT ?`, cursor.created, cursor.id, deletionBatch)
 	if err != nil {
-		return err
-	}
-	var pending []*Backup
-	for rows.Next() {
-		backup, err := scanBackup(rows)
-		if err != nil {
-			rows.Close()
-			return err
-		}
-		pending = append(pending, backup)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	// The next call continues after this batch, and a short batch means
@@ -1289,21 +1257,8 @@ func (s *Service) removeIdle(ctx context.Context, backup Backup, allowedIn func(
 // unconfirmedBytes is the size of other servers' complete backups whose
 // archives can't be found.
 func (s *Service) unconfirmedBytes(ctx context.Context, serverID string) (int64, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT "+backupColumns+" FROM backups WHERE state='complete' AND server_id<>?", serverID)
+	others, err := db.Collect(ctx, s.DB, scanBackup, "SELECT "+backupColumns+" FROM backups WHERE state='complete' AND server_id<>?", serverID)
 	if err != nil {
-		return 0, err
-	}
-	var others []*Backup
-	for rows.Next() {
-		backup, err := scanBackup(rows)
-		if err != nil {
-			rows.Close()
-			return 0, err
-		}
-		others = append(others, backup)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return 0, err
 	}
 	var total int64

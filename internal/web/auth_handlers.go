@@ -15,23 +15,26 @@ import (
 const sessionMaxAge = 7 * 24 * 60 * 60
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
-	http.SetCookie(w, &http.Cookie{Name: auth.SessionCookie, Value: token, Path: "/", MaxAge: sessionMaxAge, HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: auth.IsExternalHTTPS(r)})
+	setCookie(w, r, auth.SessionCookie, "/", token, sessionMaxAge, http.SameSiteStrictMode)
 }
 
 func setChallengeCookie(w http.ResponseWriter, r *http.Request, token string) {
-	http.SetCookie(w, &http.Cookie{Name: auth.ChallengeCookie, Value: token, Path: "/login", MaxAge: auth.ChallengeTTLMs / 1000,
-		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: auth.IsExternalHTTPS(r)})
+	setCookie(w, r, auth.ChallengeCookie, "/login", token, auth.ChallengeTTLMs/1000, http.SameSiteStrictMode)
 }
 
 func clearChallengeCookie(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: auth.ChallengeCookie, Value: "", Path: "/login", MaxAge: -1, HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: auth.IsExternalHTTPS(r)})
+	setCookie(w, r, auth.ChallengeCookie, "/login", "", -1, http.SameSiteStrictMode)
 }
 
 func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: auth.SessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: auth.IsExternalHTTPS(r)})
+	setCookie(w, r, auth.SessionCookie, "/", "", -1, http.SameSiteStrictMode)
+}
+
+// setCookie sets an HTTP-only cookie, secure behind external HTTPS. A
+// negative maxAge removes it.
+func setCookie(w http.ResponseWriter, r *http.Request, name, path, value string, maxAge int, site http.SameSite) {
+	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: path, MaxAge: maxAge, HttpOnly: true, SameSite: site,
+		Secure: auth.IsExternalHTTPS(r)})
 }
 
 // safeNext keeps redirects on this site. Browsers drop tabs and newlines from
@@ -74,16 +77,12 @@ func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, form views.
 	if public, ok := apperr.As(err); ok {
 		status = public.Status
 		form.Error = public.Message
-		if public.RetryAfterMs > 0 {
-			w.Header().Set("Retry-After", itoa(max(1, (public.RetryAfterMs+999)/1000)))
-		}
+		retryAfter(w, public)
 	} else if err != nil {
 		s.fail(w, r, nil, err)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	views.LoginPage(form).Render(r.Context(), w)
+	render(w, r, status, views.LoginPage(form))
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {

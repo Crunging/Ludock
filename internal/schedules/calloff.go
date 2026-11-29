@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/locks"
 	"github.com/Crunging/Ludock/internal/logging"
 	"github.com/Crunging/Ludock/internal/schedtime"
@@ -37,7 +38,7 @@ func announcedRun(r *row, data Input, now int64) (string, int64) {
 // queued (queued), a due run not queued yet, or the announced run. q is the
 // caller's transaction: a queued operation it sees is claimed only after
 // the caller commits.
-func countdown(ctx context.Context, q queryer, r *row, data Input, now int64) (slot string, runAt int64, queued bool, err error) {
+func countdown(ctx context.Context, q db.RowQueryer, r *row, data Input, now int64) (slot string, runAt int64, queued bool, err error) {
 	if r.lastOpID.Valid {
 		if err := q.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM operations WHERE id=? AND status='queued')",
 			r.lastOpID.String).Scan(&queued); err != nil {
@@ -59,15 +60,11 @@ func countdown(ctx context.Context, q queryer, r *row, data Input, now int64) (s
 	return slot, runAt, false, nil
 }
 
-type querier interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}
-
 // callOff spends the countdown claims of one run and reports the binding
 // revision its latest delivered warning reached players on, or 0 when none
 // did. Only the write that removes the claims tells players, so they hear
 // it once; a later countdown to the same run starts over.
-func callOff(ctx context.Context, q querier, scheduleID, slot string) (int64, error) {
+func callOff(ctx context.Context, q db.Queryer, scheduleID, slot string) (int64, error) {
 	if slot == "" {
 		return 0, nil
 	}
@@ -76,13 +73,13 @@ func callOff(ctx context.Context, q querier, scheduleID, slot string) (int64, er
 }
 
 // CallOffQueued is callOff for the run that queued operationID.
-func CallOffQueued(ctx context.Context, q querier, scheduleID, operationID string) (int64, error) {
+func CallOffQueued(ctx context.Context, q db.Queryer, scheduleID, operationID string) (int64, error) {
 	return spend(ctx, q, `DELETE FROM schedule_announcements WHERE schedule_id=?
     AND slot=(SELECT last_slot FROM schedules WHERE id=? AND last_operation_id=?) RETURNING lead_minutes,heard_binding`,
 		scheduleID, scheduleID, operationID)
 }
 
-func spend(ctx context.Context, q querier, query string, args ...any) (int64, error) {
+func spend(ctx context.Context, q db.Queryer, query string, args ...any) (int64, error) {
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return 0, err

@@ -447,6 +447,14 @@ func (s *Storage) AssertSpace(directory string, reserve, additional int64) error
 // published. Only one backup writes an ID, so the name is fixed.
 func archivePartial(id string) string { return id + ".tar.partial" }
 
+// RemoveAttempt removes a backup attempt's archive, published or not.
+func (s *Storage) RemoveAttempt(directory, id string) error {
+	if err := s.Remove(directory, id, nil); err != nil {
+		return err
+	}
+	return s.RemovePartial(directory, id)
+}
+
 // RemovePartial removes an unpublished archive.
 func (s *Storage) RemovePartial(directory, id string) error {
 	if err := checkID(id); err != nil {

@@ -119,7 +119,7 @@ func (s *Server) downloadBackupFile(w http.ResponseWriter, r *http.Request, requ
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		s.audit(r, request, "backup.file_downloaded", id, map[string]any{"backupId": backupID, "root": root, "path": item})
-		copyChecked(w, body, check)
+		copyChecked(w, body, check, nil)
 		return nil
 	})
 	if err != nil {
@@ -145,18 +145,19 @@ func (s *Server) archiveAccess(ctx context.Context, request *Request, id string)
 	}
 }
 
-// copyChecked streams a download, checking access again every second; a
-// revoked session or grant cuts it off.
-func copyChecked(w http.ResponseWriter, source io.Reader, check func() error) {
+// copyChecked streams a download, checking access again every second and
+// as soon as done closes; a revoked session or grant cuts it off.
+func copyChecked(w http.ResponseWriter, source io.Reader, check func() error, done <-chan struct{}) {
 	controller := http.NewResponseController(w)
 	buffer := make([]byte, 256*1024)
 	checked := time.Now()
 	for {
 		controller.SetWriteDeadline(time.Now().Add(time.Minute))
 		n, err := source.Read(buffer)
-		// Check after the read, which can block on slow storage, so no chunk
-		// is sent more than a second after access was last confirmed.
-		if n > 0 && time.Since(checked) >= time.Second {
+		// Check after the read, which can block on slow storage and still
+		// return buffered bytes once revocation closes the stream, so no
+		// chunk is sent more than a second after access was last confirmed.
+		if n > 0 && (closed(done) || time.Since(checked) >= time.Second) {
 			if check() != nil {
 				panic(http.ErrAbortHandler)
 			}
@@ -171,8 +172,19 @@ func copyChecked(w http.ResponseWriter, source io.Reader, check func() error) {
 			return
 		}
 		if err != nil {
+			// The body has started; only an aborted connection can tell the
+			// browser that the download is incomplete.
 			panic(http.ErrAbortHandler)
 		}
+	}
+}
+
+func closed(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
 	}
 }
 

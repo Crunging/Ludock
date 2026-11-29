@@ -159,12 +159,13 @@ templ FilesPage(page Page, f FilesView) {
 									aria-current="page"
 								}
 							>{ f.Root.Name }</a>
-							for index, crumb := range f.breadcrumbs() {
+							{{ crumbs := f.breadcrumbs() }}
+							for index, crumb := range crumbs {
 								<span>
 									<b aria-hidden="true">/</b>
 									<a
 										href={ templ.SafeURL("/files/" + f.ServerID + "?" + f.query(crumb[1])) }
-										if index == len(f.breadcrumbs())-1 {
+										if index == len(crumbs)-1 {
 											aria-current="page"
 										}
 									>{ crumb[0] }</a>

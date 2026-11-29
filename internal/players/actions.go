@@ -4,11 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Crunging/Ludock/internal/apperr"
-	"github.com/Crunging/Ludock/internal/console"
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/games"
 )
@@ -127,9 +127,5 @@ func ReadLists(ctx context.Context, client *docker.Client, containerID string, m
 
 // Redacted reports whether text holds one of secrets.
 func Redacted(text string, secrets []string) bool {
-	var safe strings.Builder
-	redactor := console.NewRedactor(secrets, func(part string) { safe.WriteString(part) })
-	redactor.Push(text)
-	redactor.End()
-	return safe.String() != text
+	return slices.ContainsFunc(secrets, func(secret string) bool { return secret != "" && strings.Contains(text, secret) })
 }
