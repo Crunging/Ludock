@@ -246,6 +246,11 @@ var Migrations = []Migration{
     `,
 		Upgrade: initializeKeyCheck,
 	},
+	{
+		Version: 2,
+		SQL: `CREATE INDEX operations_failed_restore_idx ON operations(server_id, created_at DESC, id DESC)
+			WHERE kind='restore' AND status IN ('failed','interrupted');`,
+	},
 }
 
 func LatestVersion() int { return Migrations[len(Migrations)-1].Version }
