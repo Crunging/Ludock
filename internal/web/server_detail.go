@@ -232,6 +232,18 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 			}
 		}
 	}
+	if isHTMX(r) {
+		switch htmxTarget(r) {
+		case "detail-body":
+			render(w, r, http.StatusOK, views.DetailTitle(d.Row.Server.DisplayName), views.DetailBody(*d))
+			return
+		case "backups-tab":
+			if d.Tab == "backups" {
+				render(w, r, http.StatusOK, views.DetailTitle(d.Row.Server.DisplayName), views.BackupsTab(d.Backups))
+				return
+			}
+		}
+	}
 	page := s.page(r, request, d.Row.Server.DisplayName)
 	page.Path = "/"
 	render(w, r, http.StatusOK, views.ServerDetailPage(page, *d))

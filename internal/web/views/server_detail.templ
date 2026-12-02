@@ -147,11 +147,20 @@ templ ServerDetailPage(page Page, d ServerDetail) {
 		<div class="page server-detail" hx-sse:connect={ "/events?" + url.Values{"server": {d.Row.Server.ID}}.Encode() } hx-trigger="load, live-retry" hx-swap="none">
 			<a class="text-link back-link" href="/"><span aria-hidden="true">←</span> All servers</a>
 			// In-page links replace only this part, so the event stream stays open.
-			<div id="detail-body">
-				@detailBody(d)
-			</div>
+			@DetailBody(d)
 		</div>
 	}
+}
+
+templ DetailBody(d ServerDetail) {
+	<div id="detail-body">
+		@detailBody(d)
+	</div>
+}
+
+// A tab swap updates the document title if discovery renamed the server.
+templ DetailTitle(name string) {
+	<head><title>{ name } · Ludock</title></head>
 }
 
 templ detailBody(d ServerDetail) {

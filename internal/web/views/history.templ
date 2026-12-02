@@ -219,25 +219,29 @@ templ ActivityPage(page Page, h HistoryView) {
 				@historyPagination(h)
 			} else {
 				<div id="activity-status" aria-live="polite"></div>
-				// The rows and their pages follow new and running work, and
-				// refresh after a cancel; a morph keeps focus on a row's button.
-				<div
-					id="activity-list"
-					hx-get={ string(h.pageURL(h.Cursor)) }
-					hx-select="#activity-list"
-					hx-swap="outerMorph"
-					hx-trigger={ "servers-changed from:document, " + map[bool]string{true: "every 2s", false: "every 10s"}[h.active()] }
-				>
-					if h.Error != "" {
-						@Alert("error", h.Error)
-					} else {
-						@OperationList(h.Operations, map[bool]string{true: "Nothing matches these filters.", false: "Nothing has happened yet."}[h.filtered()], true, h.Names, h.Cancellable)
-					}
-					@historyPagination(h)
-				</div>
+				@HistoryList(h)
 			}
 		</div>
 	}
+}
+
+templ HistoryList(h HistoryView) {
+	// The rows and their pages follow new and running work, and
+	// refresh after a cancel; a morph keeps focus on a row's button.
+	<div
+		id="activity-list"
+		hx-get={ string(h.pageURL(h.Cursor)) }
+		hx-select="#activity-list"
+		hx-swap="outerMorph"
+		hx-trigger={ "servers-changed from:document, " + map[bool]string{true: "every 2s", false: "every 10s"}[h.active()] }
+	>
+		if h.Error != "" {
+			@Alert("error", h.Error)
+		} else {
+			@OperationList(h.Operations, map[bool]string{true: "Nothing matches these filters.", false: "Nothing has happened yet."}[h.filtered()], true, h.Names, h.Cancellable)
+		}
+		@historyPagination(h)
+	</div>
 }
 
 // auditActor names who did it: a visitor for sign-in attempts nobody was
