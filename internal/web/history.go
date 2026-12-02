@@ -91,6 +91,10 @@ func (s *Server) activityPage(w http.ResponseWriter, r *http.Request, request *R
 	if err != nil {
 		h.Error = publicMessage(err)
 	}
+	if !h.Everything && isHTMX(r) && htmxTarget(r) == "activity-list" {
+		render(w, r, http.StatusOK, views.HistoryList(h))
+		return
+	}
 	render(w, r, http.StatusOK, views.ActivityPage(s.page(r, request, "Activity"), h))
 }
 

@@ -32,7 +32,17 @@ func TestActivityFollowsSharing(t *testing.T) {
 	if hidden.Code != http.StatusNotFound || missing.Code != http.StatusNotFound || strings.Contains(hidden.Body.String(), "valheim") {
 		t.Fatal(hidden.Code, missing.Code)
 	}
+	// An unchanged poll can skip its body, but a new grant changes it.
+	headers := map[string]string{"HX-Request": "true", "HX-Target": "div#activity-list"}
+	first := p.do("GET", "/activity", viewer, nil, headers)
+	headers["If-None-Match"] = first.Header().Get("ETag")
+	if same := p.do("GET", "/activity", viewer, nil, headers); same.Code != http.StatusNotModified || same.Body.Len() != 0 {
+		t.Fatal("unchanged Activity poll", same.Code, same.Body.Len())
+	}
 	p.grant(viewer, authz.ServerView)
+	if changed := p.do("GET", "/activity", viewer, nil, headers); changed.Code != http.StatusOK || !strings.Contains(changed.Body.String(), job.ID) {
+		t.Fatal("Activity poll after sharing", changed.Code)
+	}
 	detail := p.do("GET", "/activity/"+job.ID, viewer, nil, nil).Body.String()
 	if !strings.Contains(detail, "valheim") || !strings.Contains(detail, "admin") || strings.Contains(detail, "Everything recorded about it") ||
 		!strings.Contains(detail, `hx-trigger="every 2s"`) {

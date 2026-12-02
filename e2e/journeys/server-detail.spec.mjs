@@ -147,7 +147,9 @@ test("switching a server's tabs keeps the page loaded", async ({ page }) => {
   // A full page load would drop this marker.
   await page.evaluate(() => { window.stayedOnPage = true; });
   const activity = page.locator(".section-tabs").getByRole("link", { name: "Activity" });
+  const response = page.waitForResponse(/\?tab=activity$/);
   await activity.click();
+  expect(await (await response).text()).not.toContain("csrf-token");
   await expect(page.getByRole("heading", { name: "Recent activity" })).toBeVisible();
   await expect(page).toHaveURL(/\?tab=activity$/);
   await expect(activity).toHaveAttribute("aria-current", "page");
