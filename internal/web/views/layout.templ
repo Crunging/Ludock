@@ -99,7 +99,7 @@ templ navLink(page Page, to, label string) {
 // Shell is the signed-in layout: a harbor bar across the top, then the page.
 templ Shell(page Page) {
 	@Document(page.Title+" · Ludock", page.CSRF, page.Scripts, page.Styles) {
-		<div class={ "app", templ.KV("app--console", page.Console) } hx-headers:inherited={ csrfHeaders(page.CSRF) }>
+		<div class={ "app", templ.KV("app--console", page.Console) }>
 			<a class="skip-link" href="#main-content">Skip to content</a>
 			if !page.Console {
 				<header class="harbor" data-harbor>
