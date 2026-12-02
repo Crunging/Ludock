@@ -405,7 +405,10 @@ func (r *Runtime) waitForExit(execID string, requestCancellation func()) *exitIn
 type utf8Stream struct{ carry []byte }
 
 func (u *utf8Stream) decode(chunk []byte) string {
-	data := append(u.carry, chunk...)
+	data := chunk
+	if len(u.carry) != 0 {
+		data = append(u.carry, chunk...)
+	}
 	cut := len(data)
 	for back := 1; back <= 3 && back <= len(data); back++ {
 		b := data[len(data)-back]
