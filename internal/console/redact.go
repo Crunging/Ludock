@@ -70,6 +70,12 @@ func (r *Redactor) emit(final bool) {
 				}
 			}
 		}
+		if offset == 0 && matched == "" {
+			value := r.pending[:limit]
+			r.pending = r.pending[limit:]
+			r.output(value)
+			return
+		}
 		safe.WriteString(r.pending[offset:next])
 		offset = next
 		if matched == "" {
