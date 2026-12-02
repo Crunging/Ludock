@@ -423,6 +423,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, request *Request
 	messages := make(chan string, 64)
 	closed := make(chan struct{})
 	var once = make(chan struct{}, 1)
+	server := r.URL.Query().Get("server")
 	subscriber := &events.Subscriber{
 		Validate: func(ctx context.Context) *db.SessionUser {
 			principal, err := s.App.Auth.Session(ctx, request.Principal.Token)
@@ -433,8 +434,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, request *Request
 		},
 		Send: func(event events.Event) {
 			id := event.ServerID
-			if id == "" {
-				id = "refresh"
+			if id != "" && server != "" && server != id {
+				return
 			}
 			select {
 			case messages <- id:
@@ -451,11 +452,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, request *Request
 	}
 	// A server's page shows only that server's players; a server the viewer
 	// can't see is followed by nobody.
-	if server := r.URL.Query().Get("server"); server != "" {
-		if visible, err := s.App.Authz.Has(r.Context(), user, server, authz.ServerView); err != nil || !visible {
-			server = ""
-		}
-		subscriber.Follows = func(id string) bool { return server != "" && id == server }
+	if server != "" {
+		visible, err := s.App.Authz.Has(r.Context(), user, server, authz.ServerView)
+		subscriber.Follows = func(id string) bool { return err == nil && visible && id == server }
 	}
 	unsubscribe := s.App.Events.Subscribe(subscriber)
 	defer unsubscribe()
@@ -475,13 +474,15 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, request *Request
 			flusher.Flush()
 			return
 		case id := <-messages:
-			// "server" refreshes lists; "server-<id>" or "refresh" refreshes
-			// one server's page. IDs are UUIDs, safe as event names.
-			name := "server-" + id
-			if id == "refresh" {
-				name = "refresh"
+			// The dashboard checklist also listens for global refreshes.
+			if server == "" {
+				fmt.Fprint(w, "event: server\ndata:\n\n")
 			}
-			fmt.Fprintf(w, "event: server\ndata: %s\n\nevent: %s\ndata: %s\n\n", id, name, id)
+			if id == "" {
+				fmt.Fprint(w, "event: refresh\ndata:\n\n")
+			} else if server != "" {
+				fmt.Fprintf(w, "event: server-%s\ndata:\n\n", id)
+			}
 			flusher.Flush()
 		case <-heartbeat.C:
 			if principal, _ := s.App.Auth.Session(r.Context(), request.Principal.Token); principal == nil {
