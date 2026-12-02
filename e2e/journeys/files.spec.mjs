@@ -442,6 +442,7 @@ test("someone who can read files is not offered editing", async ({ page, session
   const viewer = await session({ storageState: { cookies: [], origins: [] } });
   await signIn(viewer, username, "file viewer password");
   await openFiles(viewer, ownServer.name);
+  expect(await viewer.locator("#file-list").getAttribute("data-names")).toBeNull();
   await viewer.getByRole("button", { name: "server.properties", exact: true }).click();
   const dialog = viewer.getByRole("dialog");
   await expect(dialog.locator("pre")).toContainText("motd=");

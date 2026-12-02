@@ -149,8 +149,11 @@ func (s *Server) filesView(r *http.Request, request *Request) views.FilesView {
 	}
 	f.Path = listing.Path
 	f.Total = len(listing.Entries)
-	for _, entry := range listing.Entries {
-		f.Names = append(f.Names, entry.Name)
+	if f.CanManage {
+		f.Names = make([]string, len(listing.Entries))
+		for index, entry := range listing.Entries {
+			f.Names[index] = entry.Name
+		}
 	}
 	search := strings.ToLower(strings.TrimSpace(f.Filter))
 	for _, entry := range listing.Entries {
