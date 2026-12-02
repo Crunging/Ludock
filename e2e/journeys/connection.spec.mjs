@@ -25,6 +25,7 @@ test("a list refresh that changed nothing sends no list and keeps an open menu",
 
   const second = await refreshList(page);
   expect(second.request().headers()["if-none-match"]).toBe(tag);
+  expect(second.request().headers()["x-csrf-token"]).toBeUndefined();
   expect(second.status()).toBe(304);
   await expect(restart).toBeVisible();
   await expect(page.locator(".server-row")).toHaveCount(4);

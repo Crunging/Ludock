@@ -529,6 +529,10 @@
   }
   document.addEventListener("htmx:config:request", function (event) {
     var ctx = event.detail.ctx;
+    if (ctx.request.method !== "GET" && ctx.request.method !== "HEAD") {
+      var csrf = document.querySelector('meta[name="csrf-token"]');
+      if (csrf) ctx.request.headers["X-CSRF-Token"] = csrf.content;
+    }
     if (timed(ctx)) ctx.request.timeout = 30000;
     if (ctx.request.method !== "GET" || ctx.sourceElement !== ctx.target || !ctx.target.id) return;
     // The swap may replace the element, so the request keeps the region's id.
