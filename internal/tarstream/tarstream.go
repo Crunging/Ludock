@@ -72,8 +72,6 @@ func textField(field []byte) (string, error) {
 	return string(field), nil
 }
 
-var octalPattern = regexp.MustCompile(`^[0-7]+$`)
-
 func integer(field []byte) (int64, error) {
 	var value uint64
 	if field[0]&128 != 0 {
@@ -88,20 +86,12 @@ func integer(field []byte) (int64, error) {
 			value = value<<8 | uint64(b)
 		}
 	} else {
-		text, err := textField(field)
-		if err != nil {
-			return 0, err
-		}
-		encoded := strings.TrimSpace(text)
-		if encoded != "" {
-			if !octalPattern.MatchString(encoded) {
+		digits, _, _ := bytes.Cut(field, []byte{0})
+		for _, digit := range bytes.TrimSpace(digits) {
+			if digit < '0' || digit > '7' || value > (1<<53-1)>>3 {
 				return 0, ErrInvalid
 			}
-			parsed, err := strconv.ParseUint(encoded, 8, 64)
-			if err != nil {
-				return 0, ErrInvalid
-			}
-			value = parsed
+			value = value<<3 | uint64(digit-'0')
 		}
 	}
 	if value > 1<<53-1 {
@@ -445,12 +435,14 @@ func Walk(input io.Reader, visit func(*Header, io.Reader) error, onChunk func([]
 			}
 			continue
 		}
-		merged := map[string]string{}
-		for key, value := range global {
-			merged[key] = value
+		merged := local
+		if merged == nil {
+			merged = map[string]string{}
 		}
-		for key, value := range local {
-			merged[key] = value
+		for key, value := range global {
+			if _, overridden := merged[key]; !overridden {
+				merged[key] = value
+			}
 		}
 		if err := applyPAX(header, merged); err != nil {
 			return err
@@ -485,8 +477,8 @@ func paxRecord(key, value string) []byte {
 	return []byte(strconv.Itoa(size) + record)
 }
 
-func rawHeader(header Header, flag byte) ([]byte, error) {
-	block := make([]byte, blockSize)
+// rawHeader fills one zeroed block.
+func rawHeader(block []byte, header Header, flag byte) error {
 	text := func(value string, offset, length int) error {
 		if len(value) > length || strings.Contains(value, "\x00") {
 			return ErrInvalid
@@ -523,7 +515,7 @@ func rawHeader(header Header, flag byte) ([]byte, error) {
 		func() error { return number(mtime, 136, 12) },
 	} {
 		if err := step(); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for index := 148; index < 156; index++ {
@@ -531,7 +523,7 @@ func rawHeader(header Header, flag byte) ([]byte, error) {
 	}
 	block[156] = flag
 	if err := text(header.Linkname, 157, 100); err != nil {
-		return nil, err
+		return err
 	}
 	copy(block[257:], "ustar")
 	copy(block[263:], "00")
@@ -542,7 +534,7 @@ func rawHeader(header Header, flag byte) ([]byte, error) {
 	encoded := strconv.FormatInt(int64(sum), 8)
 	copy(block[148:], strings.Repeat("0", max(0, 6-len(encoded)))+encoded)
 	block[154] = 0
-	return block, nil
+	return nil
 }
 
 // FormatSeconds writes a PAX number as the shortest decimal that reads back
@@ -585,21 +577,23 @@ func EncodeHeader(header Header) ([]byte, error) {
 		if len(records) > maxMetadataBytes {
 			return nil, ErrInvalid
 		}
-		paxHeader, err := rawHeader(Header{Name: "PaxHeader", Size: int64(len(records)), Mode: 0o644}, 'x')
-		if err != nil {
+		entryOffset := blockSize + len(records) + len(Padding(int64(len(records))))
+		result = make([]byte, entryOffset+blockSize)
+		if err := rawHeader(result[:blockSize], Header{Name: "PaxHeader", Size: int64(len(records)), Mode: 0o644}, 'x'); err != nil {
 			return nil, err
 		}
-		result = append(append(append(result, paxHeader...), records...), Padding(int64(len(records)))...)
+		copy(result[blockSize:], records)
+	} else {
+		result = make([]byte, blockSize)
 	}
 	entry := header
 	if _, ok := pax["path"]; ok {
 		entry.Name = "entry"
 	}
-	raw, err := rawHeader(entry, flag)
-	if err != nil {
+	if err := rawHeader(result[len(result)-blockSize:], entry, flag); err != nil {
 		return nil, err
 	}
-	return append(result, raw...), nil
+	return result, nil
 }
 
 // paxOrder writes records in a fixed order, so encoding is deterministic.
