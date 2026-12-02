@@ -242,9 +242,6 @@ templ FilesPage(page Page, f FilesView) {
 }
 
 func namesJSON(names []string) string {
-	if names == nil {
-		names = []string{}
-	}
 	encoded, _ := json.Marshal(names)
 	return string(encoded)
 }
@@ -261,7 +258,7 @@ func boolText(value bool) string {
 // filter requests, so the newest filters win; every swap into it morphs, since
 // a queued request keeps the element it targets.
 templ FileList(f FilesView) {
-	<div id="file-list" hx-get={ "/fragments/files/" + f.ServerID + "?" + f.listQuery() } hx-include=".file-filters" hx-trigger="files-changed from:document" hx-swap="outerMorph" data-names={ namesJSON(f.Names) }>
+	<div id="file-list" hx-get={ "/fragments/files/" + f.ServerID + "?" + f.listQuery() } hx-include=".file-filters" hx-trigger="files-changed from:document" hx-swap="outerMorph" if len(f.Names) > 0 { data-names={ namesJSON(f.Names) } }>
 		// File changes send this back, so their response shows this folder.
 		<input type="hidden" id="file-list-state" name="list" value={ f.listQuery() }/>
 		<div class="file-filter-summary">
