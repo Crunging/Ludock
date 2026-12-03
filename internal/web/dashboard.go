@@ -153,7 +153,8 @@ func (s *Server) serverRow(r *http.Request, request *Request, view servers.View,
 		CanStart: action == "start" && can(&view, authz.ServerStart), CanStop: action == "stop" && !view.Refuses(ops.KindStop) && can(&view, authz.ServerStop),
 		CanRestart: view.State == "running" && !view.Refuses(ops.KindRestart) && can(&view, authz.ServerRestart),
 		CanBackup:  canBeBackedUp(&view) && can(&view, authz.BackupsCreate),
-		CanFiles:   can(&view, authz.FilesRead) && len(view.FileRoots) > 0, BackupSummary: backupSummary(request.User(), &view)}
+		CanFiles:   can(&view, authz.FilesRead) && len(view.FileRoots) > 0, BackupSummary: backupSummary(request.User(), &view),
+		BackupsTab: request.User().Role == db.RoleAdmin || can(&view, authz.BackupsCreate)}
 	// A saved state is not live, so it has no players.
 	consoleLists := view.Console != nil && view.Console.ListsPlayers
 	row.Players = views.PlayersView{Listed: consoleLists || view.Query != nil, Running: view.State == "running" && active && !stale}

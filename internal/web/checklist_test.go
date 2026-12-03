@@ -179,7 +179,7 @@ func TestChecklistBackupsSkipSuspendedSchedules(t *testing.T) {
 		t.Fatal(page)
 	}
 	body := checklist()
-	if !strings.Contains(body, "Backups are suspended for 1 server") || !strings.Contains(body, "Ludock can’t back up 1 other server") ||
+	if !strings.Contains(body, "Backups are suspended for 1 server") || !strings.Contains(body, "Ludock can’t back up minecraft (") ||
 		strings.Contains(body, `hx-post="/checklist/backups"`) {
 		t.Fatal(body)
 	}

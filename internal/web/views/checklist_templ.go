@@ -32,9 +32,9 @@ type ChecklistItem struct {
 	Key string
 	// Names are the servers or containers the item is about; IDs are the
 	// servers its one-click action is confirmed for. NoData are servers
-	// the backups item can't back up, and Suspended those whose backup
-	// schedules are suspended.
-	Names, IDs, NoData, Suspended []string
+	// the backups item can't back up, named by NoDataNames, and Suspended
+	// those whose backup schedules are suspended.
+	Names, IDs, NoData, NoDataNames, Suspended []string
 	// Host is the address players are shown; Loopback when only this
 	// computer can use it.
 	Host     string
@@ -454,9 +454,9 @@ func checklistDetail(item ChecklistItem) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var15 string
-				templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(otherServers(len(item.NoData), true))
+				templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(NameList(item.NoDataNames))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `checklist.templ`, Line: 193, Col: 65}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `checklist.templ`, Line: 193, Col: 55}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 				if templ_7745c5c3_Err != nil {
@@ -469,7 +469,7 @@ func checklistDetail(item ChecklistItem) templ.Component {
 				var templ_7745c5c3_Var16 string
 				templ_7745c5c3_Var16, templ_7745c5c3_Err = templruntime.NewAttributeExpression(detailURL(item.NoData[0], "tab=backups")).ResolveURL(ctx)
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `checklist.templ`, Line: 193, Col: 137}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `checklist.templ`, Line: 193, Col: 127}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var16)
 				if templ_7745c5c3_Err != nil {

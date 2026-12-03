@@ -31,6 +31,8 @@ type ServerRow struct {
 	CanFiles       bool
 	ConsoleLabel   string // "", "Console", "Logs", or "Shell"
 	BackupSummary  bool
+	// BackupsTab: the viewer can open the server's Backups tab.
+	BackupsTab     bool
 	ShowPlayers    bool
 	Players        PlayersView
 	Game           GameView
@@ -514,7 +516,11 @@ templ ServerCard(row ServerRow) {
 							<small class="muted">{ note }</small>
 						}
 					} else if server.NoDataFolders || server.Refuses(ops.KindBackup) {
-						<span class="muted">—<span class="sr-only">Can’t be backed up</span></span>
+						if row.BackupsTab {
+							<a class="text-link" href={ detailURL(server.ID, "tab=backups") }>Can’t back up</a>
+						} else {
+							<span class="muted">Can’t back up</span>
+						}
 					} else {
 						<span class="server-row__never">Never</span>
 					}

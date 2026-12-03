@@ -40,10 +40,11 @@ type checklistState struct {
 	UnprovenReason string
 	// Unbacked names the servers a nightly backup would cover; of those,
 	// UnbackedWarn can warn players and UnbackedWait can wait for them.
-	// NoData are the IDs of servers it can't back up. Suspended are the IDs
-	// of servers whose only backup schedules are suspended.
-	Unbacked, UnbackedIDs, NoData, Suspended []string
-	UnbackedWarn, UnbackedWait               int
+	// NoData are the IDs of servers it can't back up and NoDataNames their
+	// names. Suspended are the IDs of servers whose only backup schedules
+	// are suspended.
+	Unbacked, UnbackedIDs, NoData, NoDataNames, Suspended []string
+	UnbackedWarn, UnbackedWait                            int
 	// Unrecovered names the servers automatic restart could be turned on for.
 	Unrecovered, UnrecoveredIDs []string
 	// LocalHost is the loopback or private host players are shown, or "".
@@ -86,7 +87,8 @@ func checklistItems(state checklistState) []views.ChecklistItem {
 	}
 	if len(state.Unbacked) > 0 || len(state.Suspended) > 0 {
 		add(views.ChecklistItem{Key: views.ChecklistBackups, Names: state.Unbacked, IDs: state.UnbackedIDs,
-			Warn: state.UnbackedWarn, Wait: state.UnbackedWait, NoData: state.NoData, Suspended: state.Suspended})
+			Warn: state.UnbackedWarn, Wait: state.UnbackedWait, NoData: state.NoData, NoDataNames: state.NoDataNames,
+			Suspended: state.Suspended})
 	}
 	if len(state.Unrecovered) > 0 {
 		add(views.ChecklistItem{Key: views.ChecklistRecovery, Names: state.Unrecovered, IDs: state.UnrecoveredIDs})
@@ -274,6 +276,7 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 			for _, view := range all {
 				if view.BindingStatus == "active" && (view.NoDataFolders || view.Refuses(ops.KindBackup)) && view.Can(authz.BackupsCreate) {
 					state.NoData = append(state.NoData, view.ID)
+					state.NoDataNames = append(state.NoDataNames, view.DisplayName)
 				}
 			}
 		}
