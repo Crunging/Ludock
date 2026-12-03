@@ -138,6 +138,9 @@ func (c *GameSource) Read(ctx context.Context, server identity.Server, ask Ask) 
 		reading.Answer, reading.AnswerAt = Silent, reading.CheckedAt
 		if status.Answered {
 			reading.Answer, reading.AnsweredAt = Answered, reading.CheckedAt
+			if status.Counted {
+				reading.QueryOnline = new(status.Online)
+			}
 		}
 		if reading.Failed && status.Answered && status.Counted {
 			reading.Players = games.Players{Online: status.Online, Max: status.Max}

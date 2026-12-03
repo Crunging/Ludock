@@ -36,7 +36,7 @@ server list.
 ## What it does
 
 - **Start, stop, and restart**, saving the world and warning players first on
-  games that can.
+  games that can. Servers can also stop automatically when they stay empty.
 - **Consoles and logs** in the browser, and a list of who is online, with kick,
   ban, and the Minecraft allowlist.
 - **Files:** upload, edit, unpack, and download a server's data.

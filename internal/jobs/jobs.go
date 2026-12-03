@@ -315,8 +315,8 @@ func (j *Jobs) actor(ctx context.Context, tx *sql.Tx, job *ops.Context) (*db.Ses
 // allowedIn is assertCapability through tx, for work whose authority must
 // hold in the transaction that writes for it.
 func (j *Jobs) allowedIn(ctx context.Context, tx *sql.Tx, job *ops.Context, capabilities ...authz.Capability) error {
-	if job.Job.ActorID == ops.RecoveryActor {
-		return j.recoveryAllowed(ctx, tx, job)
+	if ops.MonitoringActor(job.Job.ActorID) {
+		return j.monitoringAllowed(ctx, tx, job)
 	}
 	actor, err := j.actor(ctx, tx, job)
 	if err != nil {
@@ -327,14 +327,8 @@ func (j *Jobs) allowedIn(ctx context.Context, tx *sql.Tx, job *ops.Context, capa
 
 var errRecoveryOff = apperr.New("RECOVERY_OFF", 403, "Automatic restarts were turned off for this server, or it changed and awaits review")
 
-// recoveryAllowed is the authority of a recovery restart: the server's
-// monitoring policy still asks for it, and no change to the server awaits
-// an administrator's review.
-// It reads through tx when that is set.
-func (j *Jobs) recoveryAllowed(ctx context.Context, tx *sql.Tx, job *ops.Context) error {
-	if job.Job.Kind != ops.KindRestart || job.Job.Input["createBackup"] == true {
-		return errRecoveryOff
-	}
+// Monitoring jobs run on the server's current policy, including inside write transactions.
+func (j *Jobs) monitoringAllowed(ctx context.Context, tx *sql.Tx, job *ops.Context) error {
 	getAvailability, getServer, getRecovery := j.Monitor.Get, j.Identity.Get, j.Monitor.Recovery
 	if tx != nil {
 		getAvailability = func(ctx context.Context, id string) (*monitor.Availability, error) {
@@ -353,7 +347,16 @@ func (j *Jobs) recoveryAllowed(ctx context.Context, tx *sql.Tx, job *ops.Context
 	if err != nil {
 		return err
 	}
-	if !availability.Policy.RecoveryOn() || logical == nil || logical.SharingPaused {
+	if job.Job.ActorID == ops.EmptyStopActor {
+		minutes, ok := number(job.Job.Input["emptyMinutes"])
+		p := availability.Policy
+		if job.Job.Kind != ops.KindStop || !ok || minutes != float64(p.EmptyMinutes) || !p.StopEmpty ||
+			!p.Enabled || p.Maintenance || logical == nil || logical.SharingPaused {
+			return apperr.New("EMPTY_STOP_OFF", 403, "The empty-server stop settings or the server changed")
+		}
+		return nil
+	}
+	if job.Job.Kind != ops.KindRestart || job.Job.Input["createBackup"] == true || !availability.Policy.RecoveryOn() || logical == nil || logical.SharingPaused {
 		return errRecoveryOff
 	}
 	// Turning recovery off forgets the restart it queued, even if it is on
@@ -373,8 +376,8 @@ func (j *Jobs) resolve(ctx context.Context, job *ops.Context, capability authz.C
 	if pinned {
 		revision = job.Job.BindingRevision
 	}
-	if job.Job.ActorID == ops.RecoveryActor {
-		return j.Servers.ResolveChecked(ctx, job.Job.ServerID, revision, func(ctx context.Context) error { return j.recoveryAllowed(ctx, nil, job) })
+	if ops.MonitoringActor(job.Job.ActorID) {
+		return j.Servers.ResolveChecked(ctx, job.Job.ServerID, revision, func(ctx context.Context) error { return j.monitoringAllowed(ctx, nil, job) })
 	}
 	actor, err := j.Actor(ctx, job)
 	if err != nil {
@@ -384,8 +387,8 @@ func (j *Jobs) resolve(ctx context.Context, job *ops.Context, capability authz.C
 }
 
 func (j *Jobs) assertCapability(ctx context.Context, job *ops.Context, capability authz.Capability) error {
-	if job.Job.ActorID == ops.RecoveryActor {
-		return j.recoveryAllowed(ctx, nil, job)
+	if ops.MonitoringActor(job.Job.ActorID) {
+		return j.monitoringAllowed(ctx, nil, job)
 	}
 	actor, err := j.Actor(ctx, job)
 	if err != nil {
@@ -598,11 +601,15 @@ func (j *Jobs) runLifecycle(ctx context.Context, job *ops.Context, action server
 	if err != nil {
 		return nil, err
 	}
+	emptyStop := job.Job.ActorID == ops.EmptyStopActor
 	recovery := job.Job.ActorID == ops.RecoveryActor
 	return job.WithLocks(initial.LockKeys, func() (*ops.Result, error) {
 		server, err := j.resolve(ctx, job, permission, true)
 		if err != nil {
 			return nil, err
+		}
+		if emptyStop && !j.stillEmpty(job, server.Container) {
+			return new(emptyStopSkipped), nil
 		}
 		if recovery && !j.stillHung(job, server) {
 			return new(recoverySkipped), nil
@@ -689,6 +696,14 @@ func (j *Jobs) runLifecycle(ctx context.Context, job *ops.Context, action server
 				if recovery && (!sameRun(job, info) || (mutation == servers.Stop && !info.State.Running)) {
 					return errRecoveryStopped
 				}
+				if emptyStop {
+					if err := j.confirmEmpty(ctx, job, server, info); err != nil {
+						return err
+					}
+					if err := assertAccess(); err != nil {
+						return err
+					}
+				}
 				if mutation == servers.Stop {
 					// Recovery takes these locks before checking authority again.
 					return record(job, "stopping", func(r *ops.Recovery) {
@@ -699,6 +714,9 @@ func (j *Jobs) runLifecycle(ctx context.Context, job *ops.Context, action server
 				return nil
 			}, unsent)
 			if errors.Is(err, servers.ErrUnchanged) {
+				if emptyStop {
+					return errEmptyStopSkipped
+				}
 				if recovery {
 					return errRecoveryStopped
 				}
@@ -721,7 +739,9 @@ func (j *Jobs) runLifecycle(ctx context.Context, job *ops.Context, action server
 			if err := j.saveWorld(ctx, job, server, assertAccess); err != nil {
 				return nil, err
 			}
-			if err := mutate(servers.Stop); errors.Is(err, errRecoveryStopped) {
+			if err := mutate(servers.Stop); errors.Is(err, errEmptyStopSkipped) {
+				return new(emptyStopSkipped), nil
+			} else if errors.Is(err, errRecoveryStopped) {
 				return new(recoverySkipped), nil
 			} else if err != nil {
 				return nil, err
@@ -774,6 +794,43 @@ var (
 	recoverySkipped    = ops.Result{Skipped: true, Guidance: "Skipped: the game answered again, or the server was no longer running"}
 	errRecoveryStopped = errors.New("server stopped before its recovery restart")
 )
+
+var emptyStopSkipped = ops.Result{Skipped: true, Guidance: "Skipped: the server could no longer be confirmed empty"}
+var errEmptyStopSkipped = errors.New("server no longer confirmed empty")
+
+// A save or an unsent Docker request may have taken time. Each dispatch
+// needs its own status query under the locks, still for the run judged empty.
+func (j *Jobs) confirmEmpty(ctx context.Context, job *ops.Context, server *servers.Context, info *docker.ContainerInspect) error {
+	if !sameRun(job, info) || info.State.Status != "running" {
+		return errEmptyStopSkipped
+	}
+	// Don't carry a zero count across a wait for Docker to come back.
+	ctx = docker.Promptly(ctx)
+	reading := j.Players.ReadStatusHeld(ctx, *server.Logical)
+	if reading == nil || reading.QueryOnline == nil || *reading.QueryOnline != 0 {
+		return errEmptyStopSkipped
+	}
+	observed, _, err := j.Servers.Observe(ctx, *server.Logical)
+	if err != nil {
+		return err
+	}
+	if !j.stillEmpty(job, observed.Container) {
+		return errEmptyStopSkipped
+	}
+	return nil
+}
+
+func (j *Jobs) stillEmpty(job *ops.Context, c servers.Container) bool {
+	run, ok := number(job.Job.Input["run"])
+	start, known := number(job.Job.Input["emptySince"])
+	if !ok || !known || run != float64(c.StateSince) || c.State != "running" ||
+		c.Health == "starting" || c.Health == "unhealthy" || !monitor.EmptyStopOffered(c) || j.Players == nil {
+		return false
+	}
+	minutes, ok := number(job.Job.Input["emptyMinutes"])
+	since, through := j.Players.EmptySince(job.Job.ServerID, c, time.Now().UnixMilli())
+	return ok && since != 0 && float64(since) == start && through-since >= int64(minutes)*time.Minute.Milliseconds()
+}
 
 // sameRun reports whether a container's latest run is the one a recovery
 // restart was queued for; a stop keeps its start time.

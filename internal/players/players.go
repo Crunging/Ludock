@@ -52,6 +52,10 @@ type Reading struct {
 	// Failed: the source could not be read, or did not answer with a
 	// player list or count.
 	Failed bool
+	// QueryOnline is the status reply’s own count, even when the console
+	// supplies the player list. A reply can answer without a count.
+	QueryOnline *int
+	emptySince  int64
 	// Via is how the players were read.
 	Via       Via
 	CheckedAt int64 // Unix ms
@@ -87,7 +91,7 @@ const (
 
 func (r *Reading) same(other *Reading) bool {
 	return other != nil && r.ContainerID == other.ContainerID && r.StartedAt == other.StartedAt && r.Failed == other.Failed &&
-		r.Online == other.Online && r.Max == other.Max && slices.Equal(r.Names, other.Names) && slices.Equal(r.IDs, other.IDs) &&
+		(r.QueryOnline == nil) == (other.QueryOnline == nil) && r.Online == other.Online && r.Max == other.Max && slices.Equal(r.Names, other.Names) && slices.Equal(r.IDs, other.IDs) &&
 		r.Via == other.Via &&
 		r.Answer == other.Answer && (r.AnsweredAt == 0) == (other.AnsweredAt == 0)
 }
@@ -306,6 +310,33 @@ func (s *Service) Get(serverID string, container servers.Container) *Reading {
 	return reading
 }
 
+// EmptySince dates uninterrupted zero counts through the latest fresh reading.
+func (s *Service) EmptySince(serverID string, container servers.Container, now int64) (since, through int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.readings[serverID]
+	// The source releases its lock before the poller publishes its result.
+	if _, pending := s.reading[serverID]; pending || r == nil || r.ContainerID != container.ID ||
+		r.StartedAt != container.StateSince || r.emptySince == 0 || now < r.CheckedAt || now-r.CheckedAt > answerFresh.Milliseconds() {
+		return 0, 0
+	}
+	return r.emptySince, r.CheckedAt
+}
+
+func (s *Service) ForgetEmpty(serverID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.forgetEmptyLocked(serverID)
+}
+
+func (s *Service) forgetEmptyLocked(serverID string) {
+	if r := s.readings[serverID]; r != nil && r.emptySince != 0 {
+		copy := *r
+		copy.emptySince = 0
+		s.readings[serverID] = &copy
+	}
+}
+
 // Online is how many players a server's current container run has, and
 // whether that is known: false until a reading succeeds, after one fails, or
 // once the latest is older than Fresh.
@@ -349,11 +380,16 @@ func (s *Service) Poll(ctx context.Context, watched func(serverID string) bool) 
 		return
 	}
 	current, err := s.Servers.Refresh(ctx)
-	if err != nil {
-		return
+	var logical []identity.Server
+	if err == nil {
+		logical, err = s.Identity.List(ctx, "")
 	}
-	logical, err := s.Identity.List(ctx, "")
 	if err != nil {
+		s.mu.Lock()
+		for id := range s.readings {
+			s.forgetEmptyLocked(id)
+		}
+		s.mu.Unlock()
 		return
 	}
 	now := time.Now()
@@ -449,12 +485,22 @@ func (s *Service) CheckAndWait(ctx context.Context, serverID string, limit time.
 // ReadHeld takes and keeps a reading of a server whose lock the caller
 // holds, returning nil when none was taken.
 func (s *Service) ReadHeld(ctx context.Context, server identity.Server) *Reading {
+	return s.readHeld(ctx, server, true)
+}
+
+// ReadStatusHeld takes a fresh status reading without connecting to the console.
+func (s *Service) ReadStatusHeld(ctx context.Context, server identity.Server) *Reading {
+	return s.readHeld(ctx, server, false)
+}
+
+func (s *Service) readHeld(ctx context.Context, server identity.Server, list bool) *Reading {
 	s.mu.Lock()
 	s.ready()
-	ask := Ask{Players: true, Previous: s.readings[server.ID], Fresh: true, Held: true}
+	ask := Ask{Players: list, Previous: s.readings[server.ID], Fresh: true, Held: true}
 	s.mu.Unlock()
 	reading, err := s.Source.Read(ctx, server, ask)
 	if err != nil || reading == nil {
+		s.ForgetEmpty(server.ID)
 		return nil
 	}
 	s.store(server.ID, reading)
@@ -591,13 +637,12 @@ func (s *Service) start(ctx context.Context, server identity.Server, players, fr
 			}
 			s.mu.Unlock()
 		}
-		if err != nil {
+		if err != nil || reading == nil {
+			s.ForgetEmpty(server.ID)
 			log.Debug("Skipped a player reading", logging.F("serverId", server.ID))
 			return
 		}
-		if reading != nil {
-			s.store(server.ID, reading)
-		}
+		s.store(server.ID, reading)
 	}()
 }
 
@@ -658,8 +703,19 @@ type rerun struct {
 func (s *Service) store(serverID string, reading *Reading) {
 	s.mu.Lock()
 	previous := s.readings[serverID]
+	if reading.QueryOnline != nil && *reading.QueryOnline == 0 && !reading.Failed && reading.Online == 0 && reading.Answer == Answered &&
+		reading.StartedAt > 0 && reading.CheckedAt >= reading.StartedAt {
+		reading.emptySince = reading.CheckedAt
+	}
 	// A reading without a query outcome keeps the last one of the same run.
 	if previous != nil && previous.ContainerID == reading.ContainerID && previous.StartedAt == reading.StartedAt {
+		if reading.emptySince != 0 && previous.emptySince != 0 && reading.CheckedAt >= previous.CheckedAt &&
+			reading.CheckedAt-previous.CheckedAt <= answerFresh.Milliseconds() {
+			reading.emptySince = previous.emptySince
+		}
+		if reading.CheckedAt < previous.CheckedAt {
+			reading.emptySince = 0
+		}
 		if reading.Answer == NotAsked {
 			reading.Answer, reading.AnswerAt = previous.Answer, previous.AnswerAt
 		}

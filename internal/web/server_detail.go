@@ -113,6 +113,13 @@ func (s *Server) overview(r *http.Request, request *Request, d *views.ServerDeta
 		return err
 	}
 	d.Availability, d.Recovery, d.Disk, d.ResourceAlerts = monitoring.Availability, monitoring.Recovery, monitoring.Disk, monitoring.Resources
+	server := d.Row.Server
+	if d.Availability.State.IntentionallyStopped {
+		d.StoppedEmpty, err = s.App.Monitor.StoppedEmpty(ctx, server.ID, server.Container, server.BindingRevision)
+		if err != nil {
+			return err
+		}
+	}
 	d.FolderPaths = can(&d.Row.Server, authz.FilesRead)
 	if slices.ContainsFunc(d.Tabs, func(tab views.DetailTab) bool { return tab.ID == "schedules" }) {
 		d.ShowSchedule = true
@@ -362,22 +369,34 @@ func (s *Server) configureAvailability(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	invalid := apperr.New("INVALID_REQUEST", 400,
-		"Enter a wait before alerting of 10 to 86400 seconds, alert levels of 50 to 99%, and a memory time of 1 to 60 minutes.")
+		"Enter a wait before alerting of 10 to 86400 seconds, alert levels of 50 to 99%, a memory time of 1 to 60 minutes, and an empty-server time of 5 to 1440 minutes.")
 	values := map[string]any{"enabled": r.PostFormValue("enabled") == "true", "maintenance": r.PostFormValue("maintenance") == "true",
 		"diskAlert": r.PostFormValue("diskAlert") == "true", "memoryAlert": r.PostFormValue("memoryAlert") == "true",
 		"recover": r.PostFormValue("recover") == "true"}
 	// The switch is left off the form while Ludock can't tell whether the
 	// game supports recovery, such as during a Docker outage; that is not
 	// the administrator turning it off.
-	if r.PostFormValue("recoverOffered") != "true" {
+	recoverOffered := r.PostFormValue("recoverOffered") == "true"
+	_, emptyOffered := r.PostForm["emptyMinutes"]
+	if !recoverOffered || !emptyOffered {
 		saved, err := s.App.Monitor.Get(r.Context(), id)
 		if err != nil {
 			s.fail(w, r, request, err)
 			return
 		}
-		values["recover"] = saved.Policy.Recover
+		if !recoverOffered {
+			values["recover"] = saved.Policy.Recover
+		}
+		if !emptyOffered {
+			values["stopEmpty"], values["emptyMinutes"] = saved.Policy.StopEmpty, saved.Policy.EmptyMinutes
+		}
 	}
-	for _, name := range []string{"graceSeconds", "diskPercent", "memoryPercent", "memoryMinutes"} {
+	numbers := []string{"graceSeconds", "diskPercent", "memoryPercent", "memoryMinutes"}
+	if emptyOffered {
+		values["stopEmpty"] = r.PostFormValue("stopEmpty") == "true"
+		numbers = append(numbers, "emptyMinutes")
+	}
+	for _, name := range numbers {
 		value, err := strconv.ParseFloat(r.PostFormValue(name), 64)
 		if err != nil {
 			s.fail(w, r, request, invalid)

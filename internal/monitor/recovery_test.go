@@ -1,13 +1,17 @@
 package monitor
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Crunging/Ludock/internal/games"
+	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/locks"
 	"github.com/Crunging/Ludock/internal/ops"
+	"github.com/Crunging/Ludock/internal/players"
 	"github.com/Crunging/Ludock/internal/servers"
 )
 
@@ -447,5 +451,119 @@ func TestRecoveryLeavesARunSomeoneElseStarted(t *testing.T) {
 		if state.Pending || state.Last != RecoveryRestarted || len(events.events) != 1 {
 			t.Fatalf("seen stopped %v: %+v %v", seenStopped, state, events.events)
 		}
+	}
+}
+
+type emptyReading struct {
+	r *players.Reading
+}
+
+func (source emptyReading) Lists(servers.Container) bool { return true }
+func (source *emptyReading) Read(context.Context, identity.Server, players.Ask) (*players.Reading, error) {
+	return source.r, nil
+}
+
+// Only consecutive counted zeros from this run, covering the whole wait,
+// can queue a stop. A reading between two monitor passes still counts.
+func TestStopWhenEmpty(t *testing.T) {
+	for _, scenario := range []string{"empty", "too soon", "occupied", "nonzero status with empty console", "failed reading", "answer without count", "read skipped",
+		"gap in readings", "stale", "new run", "Docker unavailable", "starting", "exited", "awaiting review", "no query",
+		"not answering", "deleted on stop", "switched off", "maintenance", "monitoring off", "queued work", "server busy", "startup fence"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, _, server, _ := setupWith(t, func(p *Policy) {
+				p.StopEmpty, p.EmptyMinutes = scenario != "switched off", 5
+				p.Maintenance, p.Enabled = scenario == "maintenance", scenario != "monitoring off"
+			})
+			s.Runner = &ops.Runner{DB: s.DB}
+			source := &emptyReading{}
+			s.Players = &players.Service{Source: source}
+			s.Game = func(string, servers.Container) GameAnswer {
+				if scenario == "not answering" {
+					return GameUnknown
+				}
+				return GameAnswering
+			}
+			c := servers.Container{ID: "mc", State: "running", StateSince: 100, Query: &games.StatusQuery{}}
+			switch scenario {
+			case "starting":
+				c.Health = "starting"
+			case "exited":
+				c.State = "exited"
+			case "deleted on stop":
+				c.AutoRemove = true
+			case "no query":
+				c.Query = nil
+			case "queued work":
+				if _, err := s.Runner.Enqueue(ctx, nil, ops.EnqueueOptions{ActorID: "admin", Kind: "backup", ServerID: server.ID}); err != nil {
+					t.Fatal(err)
+				}
+			case "server busy":
+				release, err := s.Locks.Acquire([]string{locks.ServerKey(server.ID)}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer release()
+			case "startup fence":
+				defer s.Locks.Fence()()
+			case "awaiting review":
+				if _, err := s.DB.Exec("UPDATE logical_servers SET sharing_paused=1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			current := map[string]servers.Container{"mc": c}
+			for i, at := range []int64{1000, 121000, 241000, 301000} {
+				zero := players.Reading{QueryOnline: new(int), CheckedAt: at, ContainerID: c.ID, StartedAt: c.StateSince, Answer: players.Answered}
+				if i == 2 {
+					r := zero
+					r.CheckedAt--
+					source.r = &r
+					switch scenario {
+					case "occupied":
+						r.Online = 1
+					case "nonzero status with empty console":
+						r.QueryOnline = new(1)
+					case "failed reading":
+						r.Failed = true
+					case "answer without count":
+						r.QueryOnline = nil
+					case "read skipped":
+						source.r = nil
+					}
+					if scenario != "gap in readings" {
+						s.Players.ReadStatusHeld(ctx, server)
+					}
+					if scenario == "Docker unavailable" {
+						if err := s.Check(ctx, nil, at); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if i == 3 && scenario == "new run" {
+					c.StateSince = at - 1
+					current["mc"] = c
+				}
+				if i == 3 && scenario == "too soon" {
+					at--
+					zero.CheckedAt--
+				}
+				source.r = &zero
+				if scenario != "gap in readings" || i != 2 {
+					s.Players.ReadStatusHeld(ctx, server)
+				}
+				if i == 3 && scenario == "stale" {
+					at += 180000
+				}
+				if err := s.Check(ctx, current, at); err != nil {
+					t.Fatal(err)
+				}
+				var jobs int
+				if err := s.DB.QueryRow("SELECT count(*) FROM operations WHERE kind='stop' AND actor_id=?", ops.EmptyStopActor).Scan(&jobs); err != nil {
+					t.Fatal(err)
+				}
+				if (jobs == 1) != (scenario == "empty" && i == 3) {
+					t.Fatalf("at %d, queued %d stops", at, jobs)
+				}
+			}
+		})
 	}
 }

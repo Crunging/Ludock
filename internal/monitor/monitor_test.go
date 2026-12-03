@@ -402,10 +402,11 @@ func TestDockerOutage(t *testing.T) {
 }
 
 func TestPolicyParsing(t *testing.T) {
-	if policy, err := ParsePolicy([]byte(`{"enabled":true}`)); err != nil || policy.GraceSeconds != 120 {
+	if policy, err := ParsePolicy([]byte(`{"enabled":true}`)); err != nil || policy.GraceSeconds != 120 || policy.StopEmpty || policy.EmptyMinutes != 30 {
 		t.Fatal(policy, err)
 	}
-	for _, raw := range []string{`{}`, `{"enabled":true,"graceSeconds":5}`, `{"enabled":true,"extra":1}`, `{"enabled":true,"graceSeconds":10.5}`} {
+	for _, raw := range []string{`{}`, `{"enabled":true,"graceSeconds":5}`, `{"enabled":true,"extra":1}`, `{"enabled":true,"graceSeconds":10.5}`,
+		`{"enabled":true,"emptyMinutes":4}`, `{"enabled":true,"emptyMinutes":1441}`, `{"enabled":true,"emptyMinutes":5.5}`} {
 		if _, err := ParsePolicy([]byte(raw)); err == nil {
 			t.Errorf("accepted %s", raw)
 		}
