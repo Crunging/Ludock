@@ -18,6 +18,7 @@ import (
 	"github.com/Crunging/Ludock/internal/locks"
 	"github.com/Crunging/Ludock/internal/notify"
 	"github.com/Crunging/Ludock/internal/ops"
+	"github.com/Crunging/Ludock/internal/schedtime"
 	"github.com/Crunging/Ludock/internal/schedules"
 	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/update"
@@ -463,6 +464,20 @@ func (j *Jobs) undoUpdate(ctx context.Context, server *servers.Context, job *ops
 		}
 	}
 	return j.restoreInitialState(ctx, server, job)
+}
+
+// An interrupted check did no more than pull an image, so it runs again
+// while its run is still due. Later, the run is missed like any other.
+func (j *Jobs) recoverUpdateCheck(ctx context.Context, job *ops.Context) (*ops.Result, error) {
+	if job.Job.Recovery.CheckedImage != "" {
+		return &ops.Result{Finished: true}, nil
+	}
+	var runAt int64
+	if err := j.DB.QueryRowContext(ctx, "SELECT last_run_at FROM schedules WHERE id=? AND last_operation_id=?", job.Job.Input["scheduleId"], job.Job.ID).
+		Scan(&runAt); err == nil && db.Now() < runAt+schedtime.OneTimeGraceMs {
+		return nil, ops.ErrResume
+	}
+	return &ops.Result{}, nil
 }
 
 // The check releases the server and the data lane before the schedule waits.

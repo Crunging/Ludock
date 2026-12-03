@@ -194,9 +194,7 @@ func (j *Jobs) Register(queue *ops.Runner) {
 		}
 		return withServerAfterRecovery(job, withSave(job, &result)), nil
 	}})
-	runner.Register(ops.KindUpdateCheck, ops.Handler{Run: j.checkScheduledUpdate, Recover: func(ctx context.Context, job *ops.Context) (*ops.Result, error) {
-		return &ops.Result{Finished: job.Job.Recovery.CheckedImage != ""}, nil
-	}})
+	runner.Register(ops.KindUpdateCheck, ops.Handler{Run: j.checkScheduledUpdate, Recover: j.recoverUpdateCheck})
 	runner.Register(ops.KindUpdate, ops.Handler{Run: func(ctx context.Context, job *ops.Context) (*ops.Result, error) {
 		result, err := j.runUpdate(ctx, job)
 		return warnedResult(job, result, err)

@@ -265,6 +265,55 @@ func TestWorkOnARestartingServer(t *testing.T) {
 	}
 }
 
+func (f *fixture) scheduler() *schedules.Service {
+	return &schedules.Service{DB: f.jobs.DB, Authz: f.jobs.Authz, Identity: f.jobs.Identity, Servers: f.jobs.Servers,
+		Runner: f.runner, Locks: f.jobs.Locks, Console: console.Broadcaster{Runtime: f.jobs.Console}, Players: schedules.ServerPlayers{Servers: f.jobs.Servers, Players: f.jobs.Players}}
+}
+
+// Ludock restarts while a scheduled update downloads its image. Back within
+// five minutes of the scheduled time, the check runs again and the update
+// counts down; back later, the run is missed and nothing is updated.
+func TestUpdateCheckInterrupted(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprint("late ", late), func(t *testing.T) {
+			f := setup(t)
+			f.withPlayers(1)
+			scheduler := f.scheduler()
+			at := time.Now().UTC().Truncate(time.Minute).Add(2 * time.Minute)
+			item, err := scheduler.Create(ctx, f.admin, f.adminSession, f.serverID, schedules.Input{Kind: "once", Action: "update", Enabled: true,
+				Date: at.Format("2006-01-02"), Time: at.Format("15:04"), Timezone: "UTC", WaitForEmpty: &schedules.WaitForEmpty{Minutes: 5, Then: schedules.WaitRun}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.runner.Stop()
+			scheduler.Run(ctx, at.UnixMilli())
+			var id string
+			if err := f.jobs.DB.QueryRow("SELECT last_operation_id FROM schedules WHERE id=?", item.ID).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.jobs.DB.Exec("UPDATE operations SET status='running',phase='pulling' WHERE id=?", id); err != nil {
+				t.Fatal(err)
+			}
+			if late {
+				if _, err := f.jobs.DB.Exec("UPDATE schedules SET last_run_at=? WHERE id=?", time.Now().Add(-6*time.Minute).UnixMilli(), item.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := f.runner.Start(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+			check := finished(t, f.runner, id)
+			items, err := scheduler.List(ctx, f.admin, f.serverID)
+			if err != nil || len(items) != 1 {
+				t.Fatal(items, err)
+			}
+			if want := map[bool]string{false: ops.Succeeded, true: ops.Interrupted}[late]; check.Status != want || (items[0].WaitingUntil != 0) == late {
+				t.Fatalf("%+v, %+v", check, items[0])
+			}
+		})
+	}
+}
+
 // slowDownload is a scheduled update whose image arrives too late for its
 // first warning.
 const slowDownload = "slow download"
@@ -277,8 +326,7 @@ func (f *fixture) runScheduledUpdate(t *testing.T, outcome string) *ops.Job {
 	t.Helper()
 	f.jobs.Servers.Looping = nil
 	source := f.withPlayers(1)
-	scheduler := &schedules.Service{DB: f.jobs.DB, Authz: f.jobs.Authz, Identity: f.jobs.Identity, Servers: f.jobs.Servers,
-		Runner: f.runner, Locks: f.jobs.Locks, Console: console.Broadcaster{Runtime: f.jobs.Console}, Players: schedules.ServerPlayers{Servers: f.jobs.Servers, Players: f.jobs.Players}}
+	scheduler := f.scheduler()
 	at := time.Now().UTC().Truncate(time.Minute).Add(time.Hour)
 	if outcome == slowDownload {
 		at = at.Add(2*time.Minute - time.Hour)
