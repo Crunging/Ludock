@@ -237,9 +237,11 @@ it, such as Compose.
 ### Stop an empty server
 
 To free memory, tick **Stop it when nobody is online** under **Monitoring** on
-the server’s **Overview**. Choose a wait of 5 to 1440 minutes (30 by default).
-Ludock saves first where the game supports it, just like **Stop**. Anyone with permission to
-start the server can bring it back from the same page.
+the server's **Overview**, and choose how long it must stay empty: 5 to 1440
+minutes, 30 by default. Ludock saves first where the game can, just like
+**Stop**, and anyone who may start the server brings it back from its page.
+The option shows for servers whose
+[status check](REFERENCE.md#supported-games) counts players.
 
 ### Manage players
 
@@ -556,8 +558,9 @@ are asked, about every 2 minutes, and only through the status check. Readings
 stay in memory, and a count Ludock can't read shows as unavailable, never as
 empty. For an automatic stop, every reading must report zero throughout the
 wait. Seeing a player online, missing a count, or restarting the server or
-Ludock starts the wait over. Ludock checks again after saving, just before stopping.
-A player who joins between that last check and shutdown can be disconnected.
+Ludock starts the wait over. Ludock checks again after saving, just before
+stopping; a player who joins between that last check and the shutdown is
+disconnected.
 
 Ludock asks the game's console only when the status check can't say the list is
 unchanged, since games such as Minecraft log every console connection: once the
