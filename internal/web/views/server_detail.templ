@@ -20,7 +20,7 @@ import (
 type DetailTab struct{ ID, Label string }
 
 type ServerDetail struct {
-	StoppedEmpty bool
+	StoppedEmpty         bool
 	Row                  ServerRow
 	Stats                *servers.Stats
 	DiscoveryUnavailable bool
@@ -1155,8 +1155,8 @@ func ActorLabel(actor *history.Actor) string {
 	case actor == nil:
 		return "Not recorded"
 	case actor.ID == ops.EmptyStopActor:
- return "Ludock, because nobody was online"
- case actor.ID == ops.RecoveryActor:
+		return "Ludock, because nobody was online"
+	case actor.ID == ops.RecoveryActor:
 		return RecoveryActorLabel
 	case actor.Name != "":
 		return actor.Name

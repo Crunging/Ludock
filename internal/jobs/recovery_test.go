@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -146,11 +147,20 @@ func (count stopCount) Read(_ context.Context, _ identity.Server, ask players.As
 }
 
 // The monitor queues the ordinary saved stop. A player joining or a failed
-// status query after the save leaves the same run up.
+// status query after the save leaves the same run up, and a stop Docker
+// refuses isn't queued again on the next check.
 func TestEmptyStopAfterSaving(t *testing.T) {
-	for _, outcome := range []string{"empty", "joined", "unavailable", "new run"} {
+	for _, outcome := range []string{"empty", "joined", "unavailable", "new run", "stop fails"} {
 		t.Run(outcome, func(t *testing.T) {
 			f := setup(t)
+			if outcome == "stop fails" {
+				f.engine.Intercept = func(r *http.Request) int {
+					if strings.HasSuffix(r.URL.Path, "/stop") {
+						return http.StatusInternalServerError
+					}
+					return 0
+				}
+			}
 			now := time.Now()
 			f.engine.Update(f.game, func(c *fakedocker.Container) {
 				c.State.StartedAt = now.Add(-time.Hour).Format(time.RFC3339Nano)
@@ -216,6 +226,19 @@ func TestEmptyStopAfterSaving(t *testing.T) {
 			want := ops.Skipped
 			if stopped {
 				want = ops.Succeeded
+			}
+			if outcome == "stop fails" {
+				// Past the pause after Ludock acted, with the count still zero.
+				final, at = false, time.Now().Add(130*time.Second)
+				m.Players.ReadStatusHeld(ctx, *server)
+				if err := m.Check(ctx, current, at.UnixMilli()); err != nil {
+					t.Fatal(err)
+				}
+				var queued int
+				if err := m.DB.QueryRow("SELECT count(*) FROM operations WHERE actor_id=?", ops.EmptyStopActor).Scan(&queued); err != nil || queued != 1 || job.Status != ops.Failed || !f.running() {
+					t.Fatalf("job %+v, queued %d, running %v, %v", job, queued, f.running(), err)
+				}
+				return
 			}
 			if job.Status != want || f.running() == stopped || a.State.IntentionallyStopped != stopped {
 				t.Fatalf("job %+v, running %v, monitoring %+v", job, f.running(), a.State)

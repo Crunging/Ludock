@@ -602,6 +602,11 @@ func (j *Jobs) runLifecycle(ctx context.Context, job *ops.Context, action server
 		return nil, err
 	}
 	emptyStop := job.Job.ActorID == ops.EmptyStopActor
+	if emptyStop && j.Players != nil {
+		// A stop that fails is tried again after another whole wait, not on
+		// every monitoring check.
+		defer j.Players.ForgetEmpty(job.Job.ServerID)
+	}
 	recovery := job.Job.ActorID == ops.RecoveryActor
 	return job.WithLocks(initial.LockKeys, func() (*ops.Result, error) {
 		server, err := j.resolve(ctx, job, permission, true)
