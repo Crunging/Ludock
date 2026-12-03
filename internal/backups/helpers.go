@@ -272,9 +272,10 @@ func (h *Helpers) prepare(ctx context.Context, id string, plan *Plan, proof *lau
 }
 
 var (
-	errTimeout       = fail("BACKUP_TIMEOUT", "Copying the server’s data took too long and was stopped.")
-	errBackupTimeout = fail("BACKUP_TIMEOUT", "Reading a data folder for the backup took longer than 4 hours, so the backup was stopped. Exclude large folders with ludock.files, or back up through the tool that created the server.")
-	errFailed        = fail("DATA_OPERATION_FAILED", "Copying the server’s data failed. The server stays stopped until its data is safe.")
+	errTimeout          = fail("BACKUP_TIMEOUT", "Copying the server’s data took too long and was stopped.")
+	errUnreadableBackup = fail("UNSAFE_ARCHIVE", "Ludock couldn’t read everything in the server’s data folders, so the backup was stopped. Ludock needs read access and can’t back up hard links or special files.")
+	errBackupTimeout    = fail("BACKUP_TIMEOUT", "Reading a data folder for the backup took longer than 4 hours, so the backup was stopped. Exclude large folders with ludock.files, or back up through the tool that created the server.")
+	errFailed           = fail("DATA_OPERATION_FAILED", "Copying the server’s data failed. The server stays stopped until its data is safe.")
 )
 
 // Exec runs a short helper command (two-minute limit) and returns stdout.
@@ -299,17 +300,15 @@ var helperErrors = &launch.ExecErrors{Timeout: errTimeout, Failed: errFailed, Un
 	Exits: map[int]*apperr.Error{helper.FileMounted: ErrHostMount, helper.RestoreHoldsStage: StageInside(""),
 		helper.RestoreUnsafeEntry: ErrUndoEntryUnsafe, helper.RestoreClashUnsafe: ErrUndoClashUnsafe, helper.RestoreNameTaken: ErrRestoreNameTaken}}
 
-// ErrUndoEntryUnsafe is an undo that would have to move a link, a special
-// file, or a file with a second name.
 // ErrUndoClashUnsafe is what undoing the restore would refuse to move found
 // once the server stopped, as opposed to a check that couldn't run.
-var ErrUndoClashUnsafe = fail("RESTORE_UNDO_IN_THE_WAY", "Ludock stopped undoing the restore because something it would have to move can’t be moved safely: a link, a special file, a file with a second name elsewhere, or something on another disk. Deal with it on the host, then undo the restore again. That restore’s Activity says where the server’s previous data is.")
+var ErrUndoClashUnsafe = fail("RESTORE_UNDO_IN_THE_WAY", "Ludock stopped undoing the restore because something it would have to move can’t be moved safely: a special file, a file with a second name elsewhere, or something on another disk. Deal with it on the host, then undo the restore again. That restore’s Activity says where the server’s previous data is.")
 
 // ErrRestoreNameTaken is a name in the server's data taken while the
 // restore moved the backup's data in.
 var ErrRestoreNameTaken = fail("RESTORE_NAME_TAKEN", "Something else wrote into the server’s data while the restore was moving the backup in, so Ludock stopped the restore. Stop whatever writes to the server’s data, then restore again.")
 
-var ErrUndoEntryUnsafe = fail("RESTORE_UNDO_UNSAFE", "Ludock stopped undoing the restore because something it would have to move can’t be moved safely: a link, a special file, or a file with a second name elsewhere. Deal with it on the host, then undo the restore again. That restore’s Activity says where the server’s previous data is.")
+var ErrUndoEntryUnsafe = fail("RESTORE_UNDO_UNSAFE", "Ludock stopped undoing the restore because something it would have to move can’t be moved safely: a special file or a file with a second name elsewhere. Deal with it on the host, then undo the restore again. That restore’s Activity says where the server’s previous data is.")
 
 // IsRunning reports whether a reused restore helper is still running.
 func (h *Helpers) IsRunning(ctx context.Context, id string) (bool, error) {
@@ -360,7 +359,7 @@ func (h *Helpers) archive(ctx context.Context, id, base, root string, assertAcce
 			return ErrHostMount
 		}
 		if code != 0 {
-			return fail("UNSAFE_ARCHIVE", "Ludock couldn’t read everything in the server’s data folders, so the backup was stopped. A backup takes only ordinary files and folders that Ludock can read, not links (symbolic or hard) or device files.")
+			return errUnreadableBackup
 		}
 		return nil
 	}
@@ -515,7 +514,7 @@ type rootCopy struct {
 	root   Root
 	data   *DataHelper
 	prefix string
-	names  map[string]bool
+	names  archivePaths
 }
 
 // copyRoot streams one root from the helper into the snapshot under its ID.
@@ -530,7 +529,7 @@ func (h *Helpers) copyRoot(ctx context.Context, snapshot *snapshotFile, context 
 		return err
 	}
 	defer input.Close()
-	copied := &rootCopy{root: root, data: data, names: map[string]bool{}}
+	copied := &rootCopy{root: root, data: data}
 	err = tarstream.Walk(input, func(header *tarstream.Header, body io.Reader) error {
 		return snapshot.copyEntry(copied, header, body)
 	}, nil)
@@ -542,14 +541,14 @@ func (h *Helpers) copyRoot(ctx context.Context, snapshot *snapshotFile, context 
 	}
 	if err != nil {
 		if _, ok := apperr.As(err); !ok && !docker.Unavailable(err) {
-			err = fail("UNSAFE_ARCHIVE", "Ludock couldn’t read everything in the server’s data folders, so the backup was stopped. A backup takes only ordinary files and folders that Ludock can read, not links (symbolic or hard) or device files.")
+			err = errUnreadableBackup
 		}
 		return err
 	}
-	if copied.prefix == "" || !copied.names[copied.prefix] {
+	if copied.prefix == "" || copied.names.entries[copied.prefix] == "" {
 		return fail("INVALID_BACKUP", "The archive is missing one of the server’s data folders.")
 	}
-	return nil
+	return copied.names.checkLinks()
 }
 
 func (s *snapshotFile) copyEntry(copied *rootCopy, header *tarstream.Header, body io.Reader) error {
@@ -561,10 +560,12 @@ func (s *snapshotFile) copyEntry(copied *rootCopy, header *tarstream.Header, bod
 	if err := ValidateEntry(mapped, copied.data.Roots); err != nil {
 		return err
 	}
-	if copied.names[name] || s.entries >= maxEntries {
+	if s.entries >= maxEntries {
 		return fail("UNSAFE_ARCHIVE", "The server’s data folders have duplicate paths or too many entries.")
 	}
-	copied.names[name] = true
+	if err := copied.names.add(name, mapped.Type); err != nil {
+		return err
+	}
 	s.entries++
 	encoded, err := tarstream.EncodeHeader(*mapped)
 	if err != nil {
@@ -882,7 +883,7 @@ func (r *stageRun) send(archive io.Reader, roots []Root, maxBytes int64, checksu
 		}
 		return nil
 	}
-	names := map[string]bool{}
+	names := archivePaths{}
 	hash := sha256.New()
 	var total int64
 	chunk := make([]byte, 64*1024)
@@ -892,17 +893,20 @@ func (r *stageRun) send(archive io.Reader, roots []Root, maxBytes int64, checksu
 			return err
 		}
 		name := strings.TrimSuffix(header.Name, "/")
-		if names[name] || len(names) >= maxEntries {
-			return fail("UNSAFE_ARCHIVE", "The archive contains duplicate paths or too many entries.")
+		if err := names.add(name, header.Type); err != nil {
+			return err
 		}
-		names[name] = true
 		extraction, entry := r.destination(name)
 		if extraction == nil {
 			return nil
 		}
 		// A whole root's own entry, which comes first and which validation
 		// requires, gives the root its owner and permissions as it commits.
-		record, _ := json.Marshal(helper.ExtractRecord{ACL: meta.access, DefaultACL: meta.def, GID: &meta.gid, Mode: &header.Mode,
+		target := ""
+		if header.Type == "symlink" {
+			target = header.Linkname
+		}
+		record, _ := json.Marshal(helper.ExtractRecord{LinkTarget: target, ACL: meta.access, DefaultACL: meta.def, GID: &meta.gid, Mode: &header.Mode,
 			Mtime: &meta.mtime, Name: entry, Size: &header.Size, Type: header.Type, UID: &meta.uid})
 		if err := write(extraction.conn, append(record, '\n')); err != nil {
 			return err
@@ -919,6 +923,9 @@ func (r *stageRun) send(archive io.Reader, roots []Root, maxBytes int64, checksu
 		hash.Write(chunk)
 		return nil
 	})
+	if err == nil {
+		err = names.checkLinks()
+	}
 	if err == nil && hex.EncodeToString(hash.Sum(nil)) != checksum {
 		err = fail("BACKUP_CHECKSUM", "The backup archive changed while it was being unpacked. No game data was replaced.")
 	}

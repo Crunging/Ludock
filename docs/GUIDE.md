@@ -467,8 +467,9 @@ time limits are in the [reference](REFERENCE.md#limits).
   copy.
 - **Contents:** the data folders' ordinary files and folders, with their
   permissions (folders keep setgid and sticky; setuid and files' setgid are
-  never restored), ACLs, owners, and modification times. Links and special files are
-  refused, and so is a data folder with another mount inside it; the
+  never restored), ACLs, owners, and modification times. Symbolic links are saved
+  and restored as links, without following their targets. Hard links and
+  special files are refused, and so is a data folder with another mount inside it; the
   **Backups** tab says which.
   [Shared and nested mounts](REFERENCE.md#shared-and-nested-mounts) has the
   exact rule.

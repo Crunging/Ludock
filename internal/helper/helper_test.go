@@ -933,11 +933,15 @@ func TestRenamesNeverClobber(t *testing.T) {
 	os.Remove(filepath.Join(root, asideName))
 	// The check before the stop refuses an original it can't return as one,
 	// whatever is in another's way, in whichever order the folder lists.
-	os.Symlink("nowhere", filepath.Join(root, stage, "old", "a-link"))
+	if err := unix.Mkfifo(filepath.Join(root, stage, "old", "pipe"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for index := range 30 {
 		name := "clash" + strconv.Itoa(index)
 		os.WriteFile(filepath.Join(root, stage, "old", name), nil, 0o644)
-		os.Symlink("nowhere", filepath.Join(root, name))
+		if err := unix.Mkfifo(filepath.Join(root, name), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	check, _ := json.Marshal(RestoreRequest{Root: root, Stage: stage, Operation: RestoreCheckReturn, Base: root})
 	if code := RunRestore(string(check), io.Discard, io.Discard); code != RestoreUnsafeEntry {
@@ -952,7 +956,7 @@ func TestRenamesNeverClobber(t *testing.T) {
 	if code := RunRestore(string(check), io.Discard, io.Discard); code != RestoreUnsafeEntry {
 		t.Fatalf("check said %d past hard links, not that an original can't be returned", code)
 	}
-	os.Remove(filepath.Join(root, stage, "old", "a-link"))
+	os.Remove(filepath.Join(root, stage, "old", "pipe"))
 	for index := range 30 {
 		os.Remove(filepath.Join(root, stage, "old", "clash"+strconv.Itoa(index)))
 	}
@@ -1133,6 +1137,17 @@ func TestRestoreExtractInterleavedDirectories(t *testing.T) {
 			t.Fatal(name, string(data), err)
 		}
 	}
+	// Even a stream sent directly to the extractor cannot write through a link.
+	outside := t.TempDir()
+	throughLink := `{"name":"alias","type":"symlink","linkTarget":"` + outside + `","size":0,` + owner + `,"mode":511}` + "\n" +
+		`{"name":"alias/new","type":"file","size":0,` + owner + `,"mode":420}` + "\n"
+	if code := RunRestoreExtract(string(argument), strings.NewReader(throughLink), io.Discard, &stderr); code == 0 {
+		t.Fatal("accepted a child below a symbolic link")
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatal("wrote outside the stage")
+	}
+
 }
 
 func TestExtractionKeepsReserve(t *testing.T) {

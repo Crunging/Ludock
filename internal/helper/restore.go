@@ -189,7 +189,7 @@ func moveEntry(source, destination fd, name string, rename func(from fd, name st
 	if err != nil {
 		return err
 	}
-	if !isDir(sourceInfo) && (!isRegular(sourceInfo) || sourceInfo.Nlink != 1) {
+	if !isDir(sourceInfo) && !isSymlink(sourceInfo) && (!isRegular(sourceInfo) || sourceInfo.Nlink != 1) {
 		return errUnsafe
 	}
 	if _, err := lstatAt(destination, name); err == nil {
@@ -359,8 +359,7 @@ func (h *restoreHelper) asideFor(root, stage, parent, aside fd, rel, name string
 
 // clashMovable holds a live entry in an original's way to moveOld's
 // standard for moving live data: no other mount on or inside it, no special
-// file, and no other restore's stage. movable already found it a folder or
-// a file with one name on the root's device.
+// file, and no other restore's stage.
 func (h *restoreHelper) clashMovable(parent fd, rel, name string, info *unix.Stat_t) error {
 	if err := ownMount(h.request.Base, h.request.Root+"/"+rel); err != nil {
 		return err
@@ -415,9 +414,9 @@ func (h *restoreHelper) checkReturn(root, stage fd) error {
 // stagedEntry checks, and returns, one staged original that moveContents
 // would return: also that no mount is on or inside it, since renaming it
 // back would fail after what is in its way moved. Only Ludock writes the
-// stage, so a link or special file there is told apart, to refuse before
-// the stop. A second name for a staged file can be the game's, which it may
-// drop as it stops, so that is refused only once the server is stopped.
+// stage, so a special file there is refused before the stop. A symlink
+// is an original that rename returns without following it. A second name
+// for a staged file can be the game's, so it is checked after the stop.
 func (h *restoreHelper) stagedEntry(old fd, name string) (*unix.Stat_t, error) {
 	if Reserved(name) {
 		return nil, nil
@@ -426,7 +425,7 @@ func (h *restoreHelper) stagedEntry(old fd, name string) (*unix.Stat_t, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !isDir(info) && !isRegular(info) {
+	if !isDir(info) && !isSymlink(info) && !isRegular(info) {
 		return nil, errUnsafeEntry
 	}
 	if isRegular(info) && info.Nlink != 1 {
@@ -1107,8 +1106,8 @@ func (h *restoreHelper) itemParent(base fd, parts []string) (fd, error) {
 	return current, nil
 }
 
-// movable returns an item's metadata, or nil when it is absent. Only folders
-// and singly linked regular files on the root's filesystem move.
+// movable returns an item's metadata, or nil when it is absent. Only folders,
+// symbolic links and singly linked regular files on the root's filesystem move.
 func movable(parent fd, name string, device uint64) (*unix.Stat_t, error) {
 	info, err := lstatAt(parent, name)
 	if isNotExist(err) {
@@ -1117,7 +1116,7 @@ func movable(parent fd, name string, device uint64) (*unix.Stat_t, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info.Dev != device || (!isDir(info) && (!isRegular(info) || info.Nlink != 1)) {
+	if info.Dev != device || (!isDir(info) && !isSymlink(info) && (!isRegular(info) || info.Nlink != 1)) {
 		return nil, errUnsafe
 	}
 	return info, nil

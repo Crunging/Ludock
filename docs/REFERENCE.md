@@ -464,8 +464,9 @@ Recreate it without `--rm` to manage it fully.
 - **What a backup keeps:** permissions, including folders' setgid and sticky
   bits, owners, modification times, and ACLs (the extra permissions for
   specific users and groups that NAS systems often set), and a whole restore
-  gives each data folder its own owner and permissions back. Single-file
-  mounts, links, and special files are refused; other extended attributes
+  gives each data folder its own owner and permissions back. Symbolic links keep
+  their target text, owner, and modification time. Ludock never follows them.
+  Single-file mounts, hard links, and special files are refused; other extended attributes
   (such as SELinux labels and file capabilities), sparse files, setuid, and
   files' setgid aren't kept. Storage that can't set file times at all, such
   as some FUSE filesystems, restores the content with today's times.

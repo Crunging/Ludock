@@ -62,6 +62,15 @@ func End() []byte { return zeros[: 2*blockSize : 2*blockSize] }
 // zeros backs Padding and End; the capacity limit keeps appends off it.
 var zeros [2 * blockSize]byte
 
+// MaxLinkTarget is Linux's longest symbolic link target, excluding its terminator.
+const MaxLinkTarget = 4095
+
+// ValidLinkTarget holds a link's target to what a path in an archive is:
+// text without NUL.
+func ValidLinkTarget(target string) bool {
+	return len(target) > 0 && len(target) <= MaxLinkTarget && utf8.ValidString(target) && !strings.ContainsRune(target, 0)
+}
+
 func textField(field []byte) (string, error) {
 	if end := bytes.IndexByte(field, 0); end >= 0 {
 		field = field[:end]
@@ -558,6 +567,9 @@ func EncodeHeader(header Header) ([]byte, error) {
 	if _, ok := pax["path"]; !ok && len(header.Name) > 100 {
 		pax["path"] = header.Name
 	}
+	if len(header.Linkname) > 100 {
+		pax["linkpath"] = header.Linkname
+	}
 	if _, ok := pax["mtime"]; !ok && (header.MtimeSeconds < 0 || header.MtimeSeconds != math.Trunc(header.MtimeSeconds)) {
 		pax["mtime"] = FormatSeconds(header.MtimeSeconds)
 	}
@@ -587,6 +599,9 @@ func EncodeHeader(header Header) ([]byte, error) {
 		result = make([]byte, blockSize)
 	}
 	entry := header
+	if _, ok := pax["linkpath"]; ok {
+		entry.Linkname = ""
+	}
 	if _, ok := pax["path"]; ok {
 		entry.Name = "entry"
 	}
