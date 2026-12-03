@@ -19,9 +19,14 @@ import (
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 )
 
-func (p *pages) dial(t *testing.T, server *httptest.Server, principal *auth.Principal, mode, origin string) (*websocket.Conn, *http.Response, error) {
+// dial opens a console socket. forwarded are header names and values a
+// reverse proxy would add.
+func (p *pages) dial(t *testing.T, server *httptest.Server, principal *auth.Principal, mode, origin string, forwarded ...string) (*websocket.Conn, *http.Response, error) {
 	t.Helper()
 	header := http.Header{}
+	for index := 0; index+1 < len(forwarded); index += 2 {
+		header.Set(forwarded[index], forwarded[index+1])
+	}
 	if principal != nil {
 		header.Set("Cookie", auth.SessionCookie+"="+principal.Token)
 	}
@@ -64,6 +69,16 @@ func TestConsoleSocketAuthorization(t *testing.T) {
 	}
 	if _, response, err := p.dial(t, server, p.admin, "logs", "https://attacker.example"); err == nil || response == nil || response.StatusCode != http.StatusForbidden {
 		t.Fatal("cross-origin", err)
+	}
+	// A proxy that changes Host names the public address in forwarded
+	// headers, as it does for forms; another site still can't connect
+	// through it.
+	proxy := []string{"X-Forwarded-Proto", "https", "X-Forwarded-Host", "panel.example", "X-Forwarded-Port", "8443"}
+	if _, _, err := p.dial(t, server, p.admin, "logs", "https://panel.example:8443", proxy...); err != nil {
+		t.Fatal("behind a proxy", err)
+	}
+	if _, response, err := p.dial(t, server, p.admin, "logs", "https://attacker.example", proxy...); err == nil || response == nil || response.StatusCode != http.StatusForbidden {
+		t.Fatal("cross-origin behind a proxy", err)
 	}
 	operator := p.user("u-operator", "operator", db.RoleMember)
 	p.grant(operator, authz.ServerView)

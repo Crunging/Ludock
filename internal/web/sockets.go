@@ -9,6 +9,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/console"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/logging"
@@ -221,8 +222,15 @@ func (s *Server) consoleSocket(w http.ResponseWriter, r *http.Request, request *
 		return
 	}
 	defer s.sockets.remove(pending)
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	// The library compares Origin with Host alone. A proxy may change Host
+	// and name the public address in forwarded headers, which forms accept.
+	sameOrigin := auth.IsSameOrigin(r)
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled,
+		InsecureSkipVerify: sameOrigin})
 	if err != nil {
+		if !sameOrigin && r.Header.Get("Origin") != "" {
+			log.Warn("Refused a console connection whose origin isn't Ludock's address. A reverse proxy must keep the public host name and port, or send them as X-Forwarded-Host and X-Forwarded-Port.")
+		}
 		return
 	}
 	conn.SetReadLimit(maxSocketMessage)

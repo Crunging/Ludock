@@ -788,8 +788,9 @@ its database in `/data` and backups in `/backups`, in separate volumes.
 The Docker socket gives control of the whole host, so expose Ludock beyond a
 trusted network only through an HTTPS reverse proxy, and keep port 3000 itself
 reachable only from the proxy or your own network: the example `compose.yaml`
-publishes it on every interface. The proxy must keep the public host name,
-forward the original protocol, pass WebSocket upgrades and
+publishes it on every interface. Give Ludock a host name of its own: it can't
+be served under a path such as `/ludock/`. The proxy must keep the public host
+name, forward the original protocol, pass WebSocket upgrades and
 server-sent events without buffering, overwrite any client-supplied
 `X-Forwarded-Host`, `X-Forwarded-Proto`, and `X-Forwarded-Port` headers, and
 add the visitor's address at the end of `X-Forwarded-For`, on the same line
