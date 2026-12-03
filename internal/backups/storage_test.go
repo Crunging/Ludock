@@ -124,13 +124,13 @@ func TestSnapshotValidateAndStageRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	links := map[string]string{"relative": "world/../server.properties", "absolute": outside, "dangling": "missing",
-		"world/to-folder": "../world", "long": strings.Repeat("a", 200), "raw": "\xff", "long-raw": strings.Repeat("a", 100) + "\xff"}
+		"world/to-folder": "../world", "long": strings.Repeat("a", 200)}
 	for name, target := range links {
 		path := filepath.Join(data, name)
 		if err := os.Symlink(target, path); err != nil {
 			t.Fatal(err)
 		}
-		ts := unix.Timespec{Sec: 1234567890, Nsec: 500000000}
+		ts := unix.Timespec{Sec: 1234567890}
 		if err := unix.UtimesNanoAt(unix.AT_FDCWD, path, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 			t.Fatal(err)
 		}

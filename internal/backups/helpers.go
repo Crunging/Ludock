@@ -902,9 +902,9 @@ func (r *stageRun) send(archive io.Reader, roots []Root, maxBytes int64, checksu
 		}
 		// A whole root's own entry, which comes first and which validation
 		// requires, gives the root its owner and permissions as it commits.
-		var target []byte
+		target := ""
 		if header.Type == "symlink" {
-			target = []byte(header.Linkname)
+			target = header.Linkname
 		}
 		record, _ := json.Marshal(helper.ExtractRecord{LinkTarget: target, ACL: meta.access, DefaultACL: meta.def, GID: &meta.gid, Mode: &header.Mode,
 			Mtime: &meta.mtime, Name: entry, Size: &header.Size, Type: header.Type, UID: &meta.uid})

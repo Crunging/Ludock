@@ -62,13 +62,13 @@ func (s *Storage) walkArchive(directory, id string, roots []Root, visit func(hea
 		return err
 	}
 	defer file.Close()
-	paths := archivePaths{}
+	count := 0
 	err = tarstream.Walk(file, func(header *tarstream.Header, body io.Reader) error {
 		if err := ValidateEntry(header, roots); err != nil {
 			return err
 		}
-		if err := paths.add(strings.TrimSuffix(header.Name, "/"), header.Type); err != nil {
-			return err
+		if count++; count > maxEntries {
+			return fail("UNSAFE_ARCHIVE", "The archive has too many entries.")
 		}
 		rootID, rest := archivePath(header)
 		if rootID == "" {
@@ -76,8 +76,8 @@ func (s *Storage) walkArchive(directory, id string, roots []Root, visit func(hea
 		}
 		return visit(header, rootID, rest, body)
 	}, nil)
-	if err == nil || errors.Is(err, errStop) {
-		return paths.checkLinks()
+	if errors.Is(err, errStop) {
+		return nil
 	}
 	if _, ok := apperr.As(err); err != nil && !ok {
 		return fail("INVALID_BACKUP", "The backup archive is invalid or truncated.")
@@ -95,7 +95,8 @@ func boolRank(value bool) int {
 }
 
 // ListFolder lists one folder of a backup, folders first in natural name
-// order.
+// order. Memory is bounded
+// by the folder's own items, at most the archive's entry limit.
 func (s *Storage) ListFolder(directory, id string, roots []Root, rootID, folder string) ([]ArchiveEntry, error) {
 	if !slices.ContainsFunc(roots, func(root Root) bool { return root.ID == rootID }) {
 		return nil, errPathNotFound

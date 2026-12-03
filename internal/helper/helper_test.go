@@ -3,7 +3,6 @@ package helper
 import (
 	"archive/tar"
 	"bytes"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -1140,8 +1139,7 @@ func TestRestoreExtractInterleavedDirectories(t *testing.T) {
 	}
 	// Even a stream sent directly to the extractor cannot write through a link.
 	outside := t.TempDir()
-	target := base64.StdEncoding.EncodeToString([]byte(outside))
-	throughLink := `{"name":"alias","type":"symlink","linkTarget":"` + target + `","size":0,` + owner + `,"mode":511}` + "\n" +
+	throughLink := `{"name":"alias","type":"symlink","linkTarget":"` + outside + `","size":0,` + owner + `,"mode":511}` + "\n" +
 		`{"name":"alias/new","type":"file","size":0,` + owner + `,"mode":420}` + "\n"
 	if code := RunRestoreExtract(string(argument), strings.NewReader(throughLink), io.Discard, &stderr); code == 0 {
 		t.Fatal("accepted a child below a symbolic link")

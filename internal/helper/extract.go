@@ -29,7 +29,7 @@ type ExtractRequest struct {
 // extractor refuses one with a missing or null number, except mtime. ACL and
 // DefaultACL are the entry's ACLs in ACLText's form, if it has them.
 type ExtractRecord struct {
-	LinkTarget []byte   `json:"linkTarget,omitempty"`
+	LinkTarget string   `json:"linkTarget,omitempty"`
 	ACL        string   `json:"acl,omitempty"`
 	DefaultACL string   `json:"defaultAcl,omitempty"`
 	GID        *int64   `json:"gid"`
@@ -71,7 +71,7 @@ func (r *ExtractRecord) checked() (size, uid, gid, mode int64, ok bool) {
 	mode, okMode := inRange(r.Mode, -(1<<53 - 1), 1<<53-1)
 	validType := r.Type == "file" || r.Type == "directory"
 	if r.Type == "symlink" {
-		validType = size == 0 && tarstream.ValidLinkTarget(string(r.LinkTarget)) && r.ACL == "" && r.DefaultACL == ""
+		validType = size == 0 && tarstream.ValidLinkTarget(r.LinkTarget) && r.ACL == "" && r.DefaultACL == ""
 	}
 	ok = validType && okSize && okUID && okGID && okMode
 	return size, uid, gid, mode, ok
@@ -433,7 +433,7 @@ func (x *extractor) run(argument string, stdin io.Reader) error {
 			x.t.close(directory)
 			directories = append(directories, directoryRecord{names, uid, gid, mode, record.Mtime, acls})
 		} else if record.Type == "symlink" {
-			if err := unix.Symlinkat(string(record.LinkTarget), int(owner), name); err != nil {
+			if err := unix.Symlinkat(record.LinkTarget, int(owner), name); err != nil {
 				return err
 			}
 			if err := unix.Fchownat(int(owner), name, int(uid), int(gid), unix.AT_SYMLINK_NOFOLLOW); err != nil {

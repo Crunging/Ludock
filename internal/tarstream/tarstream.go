@@ -65,8 +65,10 @@ var zeros [2 * blockSize]byte
 // MaxLinkTarget is Linux's longest symbolic link target, excluding its terminator.
 const MaxLinkTarget = 4095
 
+// ValidLinkTarget holds a link's target to what a path in an archive is:
+// text without NUL.
 func ValidLinkTarget(target string) bool {
-	return len(target) > 0 && len(target) <= MaxLinkTarget && !strings.ContainsRune(target, 0)
+	return len(target) > 0 && len(target) <= MaxLinkTarget && utf8.ValidString(target) && !strings.ContainsRune(target, 0)
 }
 
 func textField(field []byte) (string, error) {
@@ -168,13 +170,7 @@ func DecodeHeader(block []byte, pathOverride *string) (*Header, error) {
 		return nil, err
 	}
 	header.MtimeSeconds = float64(mtime)
-	if kind == "symlink" {
-		target, padding, _ := bytes.Cut(block[157:257], []byte{0})
-		if !allZero(padding) {
-			return nil, ErrInvalid
-		}
-		header.Linkname = string(target)
-	} else if header.Linkname, err = textField(block[157:257]); err != nil {
+	if header.Linkname, err = textField(block[157:257]); err != nil {
 		return nil, err
 	}
 	return header, nil
@@ -204,7 +200,7 @@ func parsePAX(data []byte) (map[string]string, error) {
 			return nil, ErrInvalid
 		}
 		recordBytes := data[space+1 : end-1]
-		if !utf8.Valid(recordBytes) && !bytes.HasPrefix(recordBytes, []byte("linkpath=")) {
+		if !utf8.Valid(recordBytes) {
 			return nil, ErrInvalid
 		}
 		record := string(recordBytes)
@@ -573,9 +569,6 @@ func EncodeHeader(header Header) ([]byte, error) {
 	}
 	if len(header.Linkname) > 100 {
 		pax["linkpath"] = header.Linkname
-		if !utf8.ValidString(header.Linkname) {
-			pax["hdrcharset"] = "BINARY"
-		}
 	}
 	if _, ok := pax["mtime"]; !ok && (header.MtimeSeconds < 0 || header.MtimeSeconds != math.Trunc(header.MtimeSeconds)) {
 		pax["mtime"] = FormatSeconds(header.MtimeSeconds)

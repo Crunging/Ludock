@@ -426,11 +426,11 @@ func (h *fileHelper) archiveLink(file fd, relative string, info *unix.Stat_t) er
 	}
 	var target [tarstream.MaxLinkTarget + 1]byte
 	n, err := unix.Readlinkat(int(file), "", target[:])
-	if err != nil || n == 0 || n == len(target) {
+	if err != nil || n == len(target) || !tarstream.ValidLinkTarget(string(target[:n])) {
 		return errUnsafe
 	}
 	header, err := tarstream.EncodeHeader(tarstream.Header{Name: relative, Type: "symlink", Linkname: string(target[:n]),
-		Mode: int64(info.Mode & 0o777), UID: int64(info.Uid), GID: int64(info.Gid), MtimeSeconds: float64(info.Mtim.Sec) + float64(info.Mtim.Nsec)/1e9})
+		Mode: int64(info.Mode & 0o777), UID: int64(info.Uid), GID: int64(info.Gid), MtimeSeconds: float64(max(0, info.Mtim.Sec))})
 	if err != nil {
 		return err
 	}
