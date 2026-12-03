@@ -668,7 +668,7 @@ templ ScheduleEditor(f ScheduleForm) {
 				Back up first
 			</label>
 		}
-		if f.CanCreateBackup && slices.Contains(f.Actions, "update") {
+		if slices.Contains(f.Actions, "update") && (f.CanCreateBackup || (input.Action == "update" && input.CreateBackup)) {
 			<label class="check-label" data-shown-when="action=update" hidden?={ input.Action != "update" }>
 				<input type="checkbox" name="updateBackup" value="true" checked?={ input.Action != "update" || input.CreateBackup }/>
 				Back up before replacing the server

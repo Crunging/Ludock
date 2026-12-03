@@ -1667,7 +1667,7 @@ func ScheduleEditor(f ScheduleForm) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		if f.CanCreateBackup && slices.Contains(f.Actions, "update") {
+		if slices.Contains(f.Actions, "update") && (f.CanCreateBackup || (input.Action == "update" && input.CreateBackup)) {
 			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 153, "<label class=\"check-label\" data-shown-when=\"action=update\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
