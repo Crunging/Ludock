@@ -1,6 +1,7 @@
 {
   "name": "Ludock",
   "short_name": "Ludock",
+  "id": "/",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#081a1e",

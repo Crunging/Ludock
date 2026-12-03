@@ -38,7 +38,8 @@ templ Document(title, csrf string, scripts, styles []string) {
 			<link rel="icon" type="image/svg+xml" href={ Asset("favicon.svg") }/>
 			<link rel="icon" type="image/png" sizes="32x32" href={ Asset("favicon-32.png") }/>
 			<link rel="apple-touch-icon" sizes="180x180" href={ Asset("apple-touch-icon.png") }/>
-			<link rel="manifest" href={ Asset("manifest.json") }/>
+			// Unversioned: an installed app keeps checking the address it came from.
+			<link rel="manifest" href="/assets/manifest.json"/>
 			<link rel="stylesheet" href={ Asset("ludock.css") }/>
 			for _, style := range styles {
 				<link rel="stylesheet" href={ Asset(style) }/>
