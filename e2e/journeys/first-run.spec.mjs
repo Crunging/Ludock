@@ -78,7 +78,7 @@ test("a new install lists what's left to set up, and does it in a click", async 
     await expect(checklist.locator("li strong")).toHaveText(["Get alerts", "Back up your servers", "Restart servers that stop answering",
       "Check the address players use", "Add the servers Ludock didn’t find", "Protect your sign-in"]);
     const backups = item(page, "Back up your servers");
-    await expect(backups).toContainText("Survival and valheim have no scheduled backups. Ludock can’t back up 2 other servers (why).");
+    await expect(backups).toContainText("Survival and valheim have no scheduled backups. Ludock can’t back up enshrouded and palworld (why).");
     await expect(item(page, "Check the address players use")).toContainText("Players are shown 127.0.0.1, which only works on this computer.");
     await expect(item(page, "Add the servers Ludock didn’t find")).toContainText("satisfactory looks like a game server");
     // Needs attention shows only when something is wrong.
@@ -213,15 +213,15 @@ test("a folder mounted for second copies is used without asking, until an admini
 
 // A server whose data no backup can reach says so in plain words and
 // offers no backup anywhere: not on its Backups tab, in the Restart dialog,
-// before an update, or as a schedule. The server list doesn't warn about it.
+// before an update, or as a schedule. The server list says so, without the
+// warning a server never backed up gets.
 test("a server with no data folders says why it can't be backed up", async ({ session }) => {
   const page = await adminPage(session);
   await page.goto("/");
   const row = page.locator(".server-row", { has: page.getByRole("link", { name: "enshrouded", exact: true }) });
   await expect(row.locator(".server-row__backup")).not.toContainText("Never");
   await expect(row.locator(".server-row__never")).toHaveCount(0);
-  await row.getByRole("link", { name: "enshrouded", exact: true }).click();
-  await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
+  await row.locator(".server-row__backup").getByRole("link", { name: "Can’t back up" }).click();
   const why = page.locator("#backup-no-data");
   await expect(why).toContainText("Ludock can’t back up this server. None of its data is in a folder Ludock can reach.");
   await expect(why).toContainText("give its game data a writable volume or bind mount");
