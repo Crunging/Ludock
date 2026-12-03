@@ -63,6 +63,7 @@ const (
 	KindRestore     = "restore"
 	KindUndoRestore = "undo_restore"
 	KindUpdate      = "update"
+	KindUpdateCheck = "update_check"
 	KindCommand     = "command"
 )
 
@@ -92,6 +93,7 @@ type Job struct {
 // Recovery is what an operation saves before each step that acts on Docker,
 // so a restart reconciles the step instead of repeating it.
 type Recovery struct {
+	CheckedImage string `json:"checkedImage,omitempty"`
 	// The container, binding, and locks a data operation acted on.
 	ContainerID string   `json:"containerId,omitempty"`
 	Fingerprint string   `json:"fingerprint,omitempty"`
@@ -613,7 +615,11 @@ func (r *Runner) queueScheduledFailure(ctx context.Context, tx *sql.Tx, rw *row)
 	if tx.QueryRowContext(ctx, "SELECT display_name FROM logical_servers WHERE id=?", rw.serverID).Scan(&display) == nil {
 		name = display
 	}
-	return r.Queue(ctx, tx, notify.FailedWork, key, name+": a scheduled "+rw.kind+" failed. Its Activity says why.")
+	kind := rw.kind
+	if kind == KindUpdateCheck {
+		kind = "update check"
+	}
+	return r.Queue(ctx, tx, notify.FailedWork, key, name+": a scheduled "+kind+" failed. Its Activity says why.")
 }
 
 // resourcesBusy returns a job to the queue until its resources are free.

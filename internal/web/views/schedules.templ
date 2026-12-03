@@ -40,7 +40,7 @@ type SchedulesView struct {
 
 // Editable: only a schedule's owner or an administrator changes it.
 func (v SchedulesView) Editable(item schedules.Schedule) bool {
-	return v.Admin || item.OwnerID == v.Viewer
+	return v.Admin || (item.Action != "update" && item.OwnerID == v.Viewer)
 }
 
 func ownerText(item schedules.Schedule) string {
@@ -69,6 +69,14 @@ func PlayersPlan(input schedules.Input) string {
 	if !schedules.Disconnects(input.Action) {
 		return ""
 	}
+	plan := playerCountdown(input)
+	if input.Action == "update" {
+		return plan + " If the image is current, nothing happens."
+	}
+	return plan
+}
+
+func playerCountdown(input schedules.Input) string {
 	wait := input.WaitForEmpty
 	warned := ""
 	if input.Announcements != nil && len(input.Announcements.LeadMinutes) > 0 {
@@ -124,6 +132,7 @@ var actionHelp = map[string]string{
 	"start":   "Starts the server if it is stopped.",
 	"stop":    "Connected players are disconnected.",
 	"restart": "Connected players are disconnected.",
+	"update":  "Updates the server’s image and returns the server to its previous running or stopped state.",
 	"backup":  "The server stops for the copy, then returns to how it was.",
 	"command": "Sent to the game console as typed; skipped while the server isn’t running.",
 }
@@ -297,7 +306,7 @@ func NotEditableText(item schedules.Schedule) string {
 
 // lockedText stands in for the controls of a schedule the viewer can't change.
 func lockedText(item schedules.Schedule) string {
-	if item.OwnerName == "" {
+	if item.OwnerName == "" || item.Action == "update" {
 		return "Only an administrator can change this."
 	}
 	return "Only " + item.OwnerName + " or an administrator can change this."
@@ -365,7 +374,7 @@ templ ScheduleList(v SchedulesView) {
 								<small class="table-detail">Its command shows only to people who can send console commands.</small>
 							}
 							if item.CreateBackup {
-								<small class="table-detail">Backup before restart</small>
+								<small class="table-detail">Backup before { item.Action }</small>
 							}
 							if item.OwnerID != v.Viewer {
 								<small class="table-detail schedule-owner">{ ownerText(item) }</small>
@@ -393,10 +402,14 @@ templ ScheduleList(v SchedulesView) {
 						<td class="schedule-next-run">
 							switch  {
 								case item.WaitingUntil != 0:
-									<span class="schedule-waiting">When the server is empty</span>
+									if item.WaitForEmpty == nil {
+										<span class="schedule-waiting">After the countdown</span>
+									} else {
+										<span class="schedule-waiting">When the server is empty</span>
+									}
 									<small class="table-detail">
 										Waiting until { ScheduleDate(item.WaitingUntil, item.Timezone) }, then
-										if item.WaitForEmpty != nil && item.WaitForEmpty.Then == schedules.WaitRun {
+										if item.WaitForEmpty == nil || item.WaitForEmpty.Then == schedules.WaitRun {
 											going ahead anyway
 										} else {
 											skipping
@@ -522,7 +535,7 @@ func savedSummary(item *schedules.Schedule) string {
 		summary += " “" + item.Command + "”"
 	}
 	if item.CreateBackup {
-		summary += " with backup before restart"
+		summary += " with backup before " + item.Action
 	}
 	summary += ", " + ScheduleWhen(item.Input) + ", " + item.Timezone + ", " + strings.ToLower(scheduleState(*item))
 	if item.WaitForEmpty != nil {
@@ -612,8 +625,8 @@ templ ScheduleEditor(f ScheduleForm) {
 		</fieldset>
 		<div class="form-columns">
 			<label>
-				Action
-				<select name="action" required>
+				<span id="schedule-action-label">Action</span>
+				<select name="action" aria-labelledby="schedule-action-label" required>
 					<option value="" disabled selected?={ !slices.Contains(f.Actions, input.Action) }>Select action</option>
 					for _, action := range f.Actions {
 						<option value={ action } selected?={ input.Action == action }>{ ActionLabel(action) }</option>
@@ -655,6 +668,12 @@ templ ScheduleEditor(f ScheduleForm) {
 				Back up first
 			</label>
 		}
+		if f.CanCreateBackup && slices.Contains(f.Actions, "update") {
+			<label class="check-label" data-shown-when="action=update" hidden?={ input.Action != "update" }>
+				<input type="checkbox" name="updateBackup" value="true" checked?={ input.Action != "update" || input.CreateBackup }/>
+				Back up before replacing the server
+			</label>
+		}
 		if f.UndoBlocked {
 			<p class="section-note" data-shown-when="action=restart|backup" hidden?={ input.Action != "restart" && input.Action != "backup" }>
 				Until the earlier restore is undone, a scheduled backup, or a restart that backs up first, is refused when it runs, without stopping the server.
@@ -669,7 +688,7 @@ templ ScheduleEditor(f ScheduleForm) {
 					<datalist id="schedule-timezones" data-timezones></datalist>
 					<small id="schedule-timezone-help">Times follow this zone, including daylight saving.</small>
 				</label>
-				<div data-shown-when="action=restart|stop|backup" hidden?={ !schedules.Disconnects(input.Action) }>
+				<div data-shown-when="action=restart|stop|backup|update" hidden?={ !schedules.Disconnects(input.Action) }>
 					if f.CanWait || input.WaitForEmpty != nil {
 						<fieldset>
 							<legend>Players online</legend>
@@ -699,7 +718,7 @@ templ ScheduleEditor(f ScheduleForm) {
 						</fieldset>
 					}
 				</div>
-				<div data-shown-when="action=restart|stop|backup" hidden?={ !schedules.Disconnects(input.Action) }>
+				<div data-shown-when="action=restart|stop|backup|update" hidden?={ !schedules.Disconnects(input.Action) }>
 					if f.CanAnnounce {
 						<fieldset>
 							<legend>Player warnings</legend>

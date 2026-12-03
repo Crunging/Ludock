@@ -107,7 +107,9 @@ func (f *fixture) first(t *testing.T, actor *db.SessionUser) Schedule {
 	return list[0]
 }
 
-func TestBackupOptionOnlyForRestarts(t *testing.T) {
+// Backing up first needs backup access. An update schedule loses its authority
+// when its owner becomes a member, even if they still manage schedules.
+func TestScheduleBackupAndUpdateAccess(t *testing.T) {
 	f := setup(t)
 	withBackup := base
 	withBackup.CreateBackup = true
@@ -129,6 +131,26 @@ func TestBackupOptionOnlyForRestarts(t *testing.T) {
 	f.grant(t, authz.ServerView, authz.ServerRestart, authz.SchedulesManage)
 	if _, err := f.s.Create(ctx, friend, friendSession, f.serverID, withBackup); !apperr.Is(err, "FORBIDDEN") {
 		t.Fatal(err)
+	}
+	if err := dbtest.UpdateUserAccess(ctx, f.s.DB, friend.ID, db.RoleAdmin, false); err != nil {
+		t.Fatal(err)
+	}
+	update := plain
+	update.Action = "update"
+	owned, err := f.s.Create(ctx, friend, friendSession, f.serverID, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dbtest.UpdateUserAccess(ctx, f.s.DB, friend.ID, db.RoleMember, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Update(ctx, friend, friendSession, f.serverID, owned.ID, owned.Revision, plain); !errors.Is(err, errNotFound) {
+		t.Fatal(err)
+	}
+	f.s.Run(ctx, due)
+	var result string
+	if err := f.s.DB.QueryRow("SELECT last_result FROM schedules WHERE id=?", owned.ID).Scan(&result); err != nil || result != unavailableMessages[ActionAccessRemoved] {
+		t.Fatal(result, err)
 	}
 }
 

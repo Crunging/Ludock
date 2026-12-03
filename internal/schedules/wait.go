@@ -3,10 +3,12 @@ package schedules
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
+	"github.com/Crunging/Ludock/internal/ops"
 	"github.com/Crunging/Ludock/internal/schedtime"
 )
 
@@ -71,7 +73,7 @@ func (s *Service) startWaiting(ctx context.Context, r *row, slot string, schedul
 // skips or goes ahead as the schedule chose. Like a one-time run, a wait
 // that ended over five minutes ago, while Ludock was down, is missed.
 func (s *Service) wait(ctx context.Context, r *row, data Input, now int64) error {
-	if !data.Enabled || data.WaitForEmpty == nil {
+	if !data.Enabled || (data.WaitForEmpty == nil && data.Action != ops.KindUpdate) {
 		return Skip("Ended: the schedule changed while it waited for players to leave")
 	}
 	ends := waitEnds(r, data)
@@ -86,36 +88,19 @@ func (s *Service) wait(ctx context.Context, r *row, data Input, now int64) error
 	if err != nil {
 		return err
 	}
-	occupancy, err := s.occupancy(ctx, user, r.serverID, data, binding.BindingRevision)
-	if err != nil {
-		return err
-	}
-	// An empty count counts only from a reading taken since the latest one
-	// was asked for, once one asked for during this wait has had time to
-	// land: an older reading, which a failed one leaves in place, can
-	// predate someone joining.
-	asked, settled := s.checkPlayers(ctx, r.serverID, r.lastRunAt.Int64, now)
-	empty := occupancy.Stopped || (occupancy.Known && occupancy.Online == 0 && settled && occupancy.ReadAt >= asked)
-	// A run that skips acts only before the wait ends, unless the server is
-	// stopped: only other work held that run, and nobody is there to kick.
-	switch {
-	case now < ends && !empty:
-		return nil
-	case now < ends || data.WaitForEmpty.Then == WaitRun || occupancy.Stopped:
-	case occupancy.Known && occupancy.Online > 0:
-		return SkipPlayersOnline
-	default:
-		// Other work holding the server also stops its readings; the run
-		// is recorded as blocked by it, like one on a stopped server.
-		var busy bool
-		if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM operations WHERE server_id=? AND status IN ('queued','running'))",
-			r.serverID).Scan(&busy); err != nil {
+	if data.Action == ops.KindUpdate {
+		if _, err := checkedImage(ctx, s.DB, r, binding.BindingRevision); err != nil {
 			return err
 		}
-		if busy {
-			return errWaitBusy
+		if now < r.lastRunAt.Int64 {
+			return nil
 		}
-		return errWaitUnknown
+	}
+	if data.WaitForEmpty != nil {
+		ready, err := s.playersReady(ctx, r, data, user, binding.BindingRevision, now, ends)
+		if !ready || err != nil {
+			return err
+		}
 	}
 	retryUntil := ends + schedtime.OneTimeGraceMs - lastChance
 	err = s.ready(ctx, r.serverID, data, now < retryUntil)
@@ -127,6 +112,51 @@ func (s *Service) wait(ctx context.Context, r *row, data Input, now int64) error
 		return errRetryLater
 	}
 	return err
+}
+
+func checkedImage(ctx context.Context, q db.RowQueryer, r *row, revision int64) (string, error) {
+	var image string
+	err := q.QueryRowContext(ctx, `SELECT json_extract(recovery_json,'$.checkedImage') FROM operations
+        WHERE id=? AND kind=? AND binding_revision=? AND server_id=?`, r.lastOpID.String, ops.KindUpdateCheck, revision, r.serverID).Scan(&image)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", unavailable(BindingUnavailable)
+	}
+	return image, err
+}
+
+func (s *Service) playersReady(ctx context.Context, r *row, data Input, user *db.SessionUser, revision, now, ends int64) (bool, error) {
+	occupancy, err := s.occupancy(ctx, user, r.serverID, data, revision)
+	if err != nil {
+		return false, err
+	}
+	// An empty count counts only from a reading taken since the latest one
+	// was asked for, once one asked for during this wait has had time to
+	// land: an older reading, which a failed one leaves in place, can
+	// predate someone joining.
+	asked, settled := s.checkPlayers(ctx, r.serverID, r.lastRunAt.Int64, now)
+	empty := occupancy.Stopped || (occupancy.Known && occupancy.Online == 0 && settled && occupancy.ReadAt >= asked)
+	// A run that skips acts only before the wait ends, unless the server is
+	// stopped: only other work held that run, and nobody is there to kick.
+	switch {
+	case now < ends && !empty:
+		return false, nil
+	case now < ends || data.WaitForEmpty.Then == WaitRun || occupancy.Stopped:
+	case occupancy.Known && occupancy.Online > 0:
+		return false, SkipPlayersOnline
+	default:
+		// Other work holding the server also stops its readings; the run
+		// is recorded as blocked by it, like one on a stopped server.
+		var busy bool
+		if err := s.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM operations WHERE server_id=? AND status IN ('queued','running'))",
+			r.serverID).Scan(&busy); err != nil {
+			return false, err
+		}
+		if busy {
+			return false, errWaitBusy
+		}
+		return false, errWaitUnknown
+	}
+	return true, nil
 }
 
 // checkPlayers asks for a reading of a waiting run's server at once if
@@ -200,8 +230,8 @@ func (s *Service) CancelWait(ctx context.Context, actor *db.SessionUser, tokenHa
 	var heard int64
 	err = s.write(ctx, actor, tokenHash, actor.Role == db.RoleAdmin, state, serverID, []string{actor.ID}, func(tx *sql.Tx) error {
 		now := db.Now()
-		result, err := tx.ExecContext(ctx, "UPDATE schedules SET last_result=?,last_run_at=? WHERE id=? AND revision=? AND last_slot=?"+StillWaiting,
-			"Cancelled by "+actor.Username+" while it waited for players to leave", now, r.id, r.revision, slot)
+		result, err := tx.ExecContext(ctx, "UPDATE schedules SET last_result=?,last_run_at=?,last_operation_id=NULL WHERE id=? AND revision=? AND last_slot=?"+StillWaiting,
+			"Cancelled by "+actor.Username+cancelWaitReason(data), now, r.id, r.revision, slot)
 		if err != nil {
 			return err
 		}
@@ -226,4 +256,11 @@ func (s *Service) CancelWait(ctx context.Context, actor *db.SessionUser, tokenHa
 		s.sayCalledOff(serverID, data.Action, heard)
 	}
 	return nil
+}
+
+func cancelWaitReason(data Input) string {
+	if data.WaitForEmpty == nil {
+		return " during the countdown"
+	}
+	return " while it waited for players to leave"
 }

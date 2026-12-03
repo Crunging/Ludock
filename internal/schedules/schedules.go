@@ -220,14 +220,21 @@ type Schedule struct {
 const WaitingResult = "Waiting for players to leave"
 
 // StillWaiting limits a write that ends a wait to a run still waiting.
-const StillWaiting = " AND last_result='" + WaitingResult + "' AND last_run_at IS NOT NULL AND last_operation_id IS NULL"
+const StillWaiting = " AND last_run_at IS NOT NULL AND ((last_result='" + WaitingResult + "' AND last_operation_id IS NULL) OR (last_result='" + UpdateReady + "' AND last_operation_id IS NOT NULL))"
+
+// UpdateReady keeps the check operation as the source of the image and binding
+// until the schedule cancels the countdown or queues the replacement.
+const UpdateReady = "Newer image ready"
 
 func waiting(r *row) bool {
-	return r.lastResult.String == WaitingResult && r.lastRunAt.Valid && !r.lastOpID.Valid
+	return r.lastRunAt.Valid && ((r.lastResult.String == WaitingResult && !r.lastOpID.Valid) || (r.lastResult.String == UpdateReady && r.lastOpID.Valid))
 }
 
 // waitEnds is when a waiting run stops waiting.
 func waitEnds(r *row, data Input) int64 {
+	if data.WaitForEmpty == nil {
+		return r.lastRunAt.Int64
+	}
 	return r.lastRunAt.Int64 + int64(data.WaitForEmpty.Minutes)*60_000
 }
 
@@ -274,7 +281,8 @@ func (s *Service) public(ctx context.Context, r *row, now int64, check func(*row
 	if completed {
 		view.CompletedAt = r.lastRunAt.Int64
 	}
-	if waiting(r) && data.WaitForEmpty != nil {
+	if waiting(r) {
+		view.LastOperation = nil
 		view.WaitingUntil = waitEnds(r, data)
 	}
 	if data.Enabled && !completed {
@@ -522,7 +530,7 @@ func (s *Service) create(ctx context.Context, actor *db.SessionUser, tokenHash, 
 	}
 	encoded, _ := json.Marshal(data)
 	// Access revoked after the checks above plants nothing.
-	err = s.write(ctx, actor, tokenHash, admin, state, serverID, []string{actor.ID}, func(tx *sql.Tx) error {
+	err = s.write(ctx, actor, tokenHash, admin || data.Action == ops.KindUpdate, state, serverID, []string{actor.ID}, func(tx *sql.Tx) error {
 		// Check the global boundary first; this stops after a bounded number
 		// of rows even on a database already over it.
 		var present int
@@ -606,6 +614,9 @@ func (s *Service) Delete(ctx context.Context, actor *db.SessionUser, tokenHash, 
 		}
 		// The claims go with the schedule, so they are spent first.
 		if data, err := ParseSaved(r.input); err == nil {
+			if data.Action == ops.KindUpdate && current.Role != db.RoleAdmin {
+				return errNotFound
+			}
 			slot, _, _, err := countdown(ctx, tx, r, data, db.Now())
 			if err != nil {
 				return err
@@ -680,6 +691,9 @@ func (s *Service) mutate(ctx context.Context, actor *db.SessionUser, tokenHash, 
 	// revision and authority state.
 	if err := check(first); err != nil {
 		return nil, err
+	}
+	if previous, _ := ParseSaved(first.input); previous.Action == ops.KindUpdate && current.Role != db.RoleAdmin {
+		return nil, errNotFound
 	}
 	if !pausing {
 		_, data, err := next(first)
@@ -768,9 +782,10 @@ func (s *Service) mutate(ctx context.Context, actor *db.SessionUser, tokenHash, 
 			if pausing {
 				ended = "Ended: the schedule was paused while it waited for players to leave"
 			}
-			if _, err := tx.ExecContext(ctx, "UPDATE schedules SET last_result=?,last_run_at=? WHERE id=?", ended, now, id); err != nil {
+			if _, err := tx.ExecContext(ctx, "UPDATE schedules SET last_result=?,last_run_at=?,last_operation_id=NULL WHERE id=?", ended, now, id); err != nil {
 				return err
 			}
+			r.lastOpID = sql.NullString{}
 			r.lastResult, r.lastRunAt = sql.NullString{String: ended, Valid: true}, sql.NullInt64{Int64: now, Valid: true}
 		}
 		action := "schedule.updated"
@@ -897,6 +912,22 @@ func (s *Service) evaluate(ctx context.Context, r *row, now int64, d *dueRun) er
 		scheduledAt, _ = schedtime.OneTimeRun(data.Clock())
 		retryUntil = scheduledAt + schedtime.OneTimeGraceMs - lastChance
 	}
+	checkUpdate := data.needsUpdateCheck()
+	// Start the download before the first warning window that falls before
+	// the scheduled minute. The checked update still cannot act early.
+	if checkUpdate && data.Announcements != nil && d.slot == "" {
+		lead := slices.Max(data.Announcements.LeadMinutes)
+		if data.WaitForEmpty != nil {
+			lead -= data.WaitForEmpty.Minutes
+		}
+		if lead >= 0 {
+			if next, ok := schedtime.NextRun(data.Clock(), now, r.lastSlot.String); ok && next > now && next-now <= int64(lead+1)*60_000 {
+				scheduledAt = next
+				d.slot = schedtime.Slot(data.Clock(), next)
+				retryUntil = next
+			}
+		}
+	}
 	d.configurationValid = true
 	if data.Kind == "once" && d.slot == "" {
 		runAt, ok := schedtime.OneTimeRun(data.Clock())
@@ -928,6 +959,13 @@ func (s *Service) evaluate(ctx context.Context, r *row, now int64, d *dueRun) er
 		if err := s.commandReady(ctx, user, r.serverID, binding.BindingRevision); err != nil {
 			return err
 		}
+	}
+	if checkUpdate {
+		err := s.queue(ctx, r, data, state, user, binding, d.slot, scheduledAt)
+		if apperr.Is(err, "OPERATION_CONFLICT") && now < retryUntil {
+			return errRetryLater
+		}
+		return err
 	}
 	// Who is online is decided from a reading asked for once the run is
 	// due, so a running server waits for one even when it looks empty.
@@ -1076,7 +1114,19 @@ func (s *Service) queue(ctx context.Context, r *row, data Input, state string, u
 		if data.CreateBackup {
 			input["createBackup"] = true
 		}
-		job, err := s.Runner.Enqueue(ctx, tx, ops.EnqueueOptions{ServerID: r.serverID, ActorID: user.ID, Kind: data.Action,
+		kind := data.Action
+		if data.needsUpdateCheck() {
+			if waiting(r) {
+				image, err := checkedImage(ctx, tx, r, binding.BindingRevision)
+				if err != nil {
+					return err
+				}
+				input["checkedImage"] = image
+			} else {
+				kind = ops.KindUpdateCheck
+			}
+		}
+		job, err := s.Runner.Enqueue(ctx, tx, ops.EnqueueOptions{ServerID: r.serverID, ActorID: user.ID, Kind: kind,
 			BindingRevision: binding.BindingRevision, Input: input, IdempotencyKey: "schedule:" + r.id + ":" + slot})
 		if err != nil {
 			return err
@@ -1194,7 +1244,7 @@ func (s *Service) Announce(ctx context.Context, now int64) {
 			continue
 		}
 		data, err := ParseSaved(r.input)
-		if err != nil || !data.Enabled || data.Announcements == nil || oneTimeCompleted(r, data) {
+		if err != nil || !data.Enabled || data.Announcements == nil || oneTimeCompleted(r, data) || (data.Action == ops.KindUpdate && !waiting(r)) {
 			continue
 		}
 		// A schedule that waits for an empty server warns only when it goes
@@ -1289,6 +1339,11 @@ func (s *Service) say(ctx context.Context, r *row, data Input, stillWaiting bool
 		user, binding, err := s.authority(ctx, latest, data)
 		if err != nil {
 			return nil, nil, err
+		}
+		if data.Action == ops.KindUpdate {
+			if _, err := checkedImage(ctx, s.DB, r, binding.BindingRevision); err != nil {
+				return nil, nil, err
+			}
 		}
 		if _, err := s.Authz.Assert(ctx, user, r.serverID, authz.ConsoleExecute); err != nil {
 			return nil, nil, err

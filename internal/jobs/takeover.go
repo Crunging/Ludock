@@ -279,6 +279,7 @@ func (j *Jobs) TakeOver(ctx context.Context, actor *db.SessionUser, tokenHash, f
 		// changed_at keeps a run missed while the server was missing from
 		// starting late on the new one, and a run waiting for players ends.
 		if _, err := tx.ExecContext(ctx, `UPDATE schedules SET server_id=?, binding_revision=?, changed_at=?, revision=revision+1,
+      last_operation_id=CASE WHEN 1=1`+schedules.StillWaiting+` THEN NULL ELSE last_operation_id END,
       last_result=CASE WHEN 1=1`+schedules.StillWaiting+` THEN 'Ended: the server moved while it waited for players to leave' ELSE last_result END
       WHERE server_id=?`, to.ID, revision, db.Now(), from.ID); err != nil {
 			return err

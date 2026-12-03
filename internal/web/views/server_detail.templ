@@ -464,7 +464,7 @@ templ OverviewLive(d ServerDetail) {
 					<dt>Next scheduled</dt>
 					<dd>
 						if waiting := d.WaitingSchedule; waiting != nil {
-							<span class="schedule-waiting">{ ActionLabel(waiting.Action) } waiting for players to leave, until</span>
+							<span class="schedule-waiting">{ ActionLabel(waiting.Action) } { scheduleWaitLabel(waiting) }, until</span>
 							@Time(waiting.WaitingUntil, "plain", "")
 							if d.WaitingCancel {
 								@CancelWaitButton(server.ID, waiting.ID, waiting.LastSlot)
@@ -954,7 +954,7 @@ templ ActivityList(a ActivityView) {
 		}
 		if waiting := a.Waiting; waiting != nil {
 			<div class="section-note activity-waiting" role="status">
-				A scheduled { waiting.Action } is waiting for players to leave, until
+				A scheduled { waiting.Action } is { scheduleWaitLabel(waiting) }, until
 				@Time(waiting.WaitingUntil, "plain", "")<span>.</span>
 				<a class="text-link" href={ detailURL(a.ServerID, "tab=schedules&schedule="+waiting.ID) } { inPage()... }>View schedule</a>
 				if a.WaitingCancel {
@@ -977,6 +977,13 @@ templ ActivityList(a ActivityView) {
 			</p>
 		}
 	</div>
+}
+
+func scheduleWaitLabel(item *schedules.Schedule) string {
+	if item.WaitForEmpty == nil {
+		return "counting down"
+	}
+	return "waiting for players to leave"
 }
 
 // operationNotes are what became of an operation: its cancellation, its

@@ -43,9 +43,10 @@ server list.
 - **Backups** as plain tar archives, on a schedule, with weeks to months kept
   and an optional second copy on another disk. Restore a whole backup or one
   file.
-- **Schedules** for starts, stops, restarts, backups, and console commands. By
-  default, scheduled stops, restarts, and backups wait for players to leave and
-  warn anyone still online with a countdown, where the game allows.
+- **Schedules** for starts, stops, restarts, image updates, backups, and console
+  commands. Where the game allows, stops, restarts, and backups wait for
+  players to leave and warn anyone still online. Updates do the same when
+  there’s a newer image.
 - **Alerts** to Discord, ntfy, Gotify, Telegram, email, or a webhook when a
   server goes down, its game stops answering, a backup fails, or a disk fills
   up, plus automatic restarts when a game hangs. If alerts stop getting through,

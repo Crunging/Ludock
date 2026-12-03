@@ -28,7 +28,7 @@ func StartCapabilities(job *ops.Job) []authz.Capability {
 		capabilities = []authz.Capability{authz.BackupsCreate}
 	case ops.KindRestore, ops.KindUndoRestore:
 		capabilities = []authz.Capability{authz.BackupsRestore}
-	case ops.KindUpdate:
+	case ops.KindUpdate, ops.KindUpdateCheck:
 		capabilities = []authz.Capability{authz.ServerUpdate}
 		if request, _ := job.Input["request"].(map[string]any); request["forceRecreate"] == true {
 			capabilities = append(capabilities, authz.ServerRecreate)
