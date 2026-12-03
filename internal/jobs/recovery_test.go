@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/Crunging/Ludock/internal/locks"
 	"github.com/Crunging/Ludock/internal/monitor"
 	"github.com/Crunging/Ludock/internal/ops"
+	"github.com/Crunging/Ludock/internal/players"
 	"github.com/Crunging/Ludock/internal/servers"
 )
 
@@ -132,6 +134,122 @@ func TestRecoveryRestartSkipsUnlessStillWanted(t *testing.T) {
 			job := f.recoveryRestart(t, hung, scenario.forgotten, scenario.newerRun)
 			if job.Status != scenario.status || f.startedAt() != before || f.running() == scenario.stop {
 				t.Fatalf("%+v", job)
+			}
+		})
+	}
+}
+
+type stopCount func(players.Ask) *players.Reading
+
+func (stopCount) Lists(servers.Container) bool { return true }
+func (count stopCount) Read(_ context.Context, _ identity.Server, ask players.Ask) (*players.Reading, error) {
+	return count(ask), nil
+}
+
+// The monitor queues the ordinary saved stop. A player joining or a failed
+// status query after the save leaves the same run up, and a stop Docker
+// refuses isn't queued again on the next check.
+func TestEmptyStopAfterSaving(t *testing.T) {
+	for _, outcome := range []string{"empty", "joined", "unavailable", "new run", "stop fails"} {
+		t.Run(outcome, func(t *testing.T) {
+			f := setup(t)
+			if outcome == "stop fails" {
+				f.engine.Intercept = func(r *http.Request) int {
+					if strings.HasSuffix(r.URL.Path, "/stop") {
+						return http.StatusInternalServerError
+					}
+					return 0
+				}
+			}
+			now := time.Now()
+			f.engine.Update(f.game, func(c *fakedocker.Container) {
+				c.State.StartedAt = now.Add(-time.Hour).Format(time.RFC3339Nano)
+			})
+			current, err := f.jobs.Servers.RefreshNow(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server, err := f.jobs.Identity.Get(ctx, f.serverID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := monitor.DefaultPolicy()
+			p.StopEmpty, p.EmptyMinutes = true, 5
+			m := f.jobs.Monitor
+			if _, err := m.Configure(ctx, f.admin.ID, f.adminSession, server.ID, p); err != nil {
+				t.Fatal(err)
+			}
+			m.Runner, m.Game = f.runner, func(string, servers.Container) monitor.GameAnswer { return monitor.GameAnswering }
+			at := now.Add(-5 * time.Minute)
+			final := false
+			f.jobs.Players = &players.Service{Source: stopCount(func(ask players.Ask) *players.Reading {
+				if !ask.Held || ask.Players {
+					t.Error("expected a status-only reading under the lock")
+				}
+				r := &players.Reading{ContainerID: f.game, StartedAt: current[f.game].StateSince, CheckedAt: at.UnixMilli(), QueryOnline: new(int), Answer: players.Answered}
+				if final {
+					var save string
+					if err := m.DB.QueryRow("SELECT json_extract(recovery_json,'$.saveStatus') FROM operations WHERE actor_id=? AND status='running'", ops.EmptyStopActor).Scan(&save); err != nil || save == "" {
+						t.Errorf("reading before save: %q, %v", save, err)
+					}
+					r.CheckedAt = time.Now().UnixMilli()
+					switch outcome {
+					case "joined":
+						r.Online, r.QueryOnline = 1, new(1)
+					case "unavailable":
+						return nil
+					case "new run":
+						f.engine.Update(f.game, func(c *fakedocker.Container) { c.State.StartedAt = time.Now().Format(time.RFC3339Nano) })
+					}
+				}
+				return r
+			})}
+			m.Players = f.jobs.Players
+			for _, ago := range []time.Duration{5, 3, 1, 0} {
+				at = now.Add(-ago * time.Minute)
+				m.Players.ReadStatusHeld(ctx, *server)
+			}
+			final = true
+			if err := m.Check(ctx, current, now.UnixMilli()); err != nil {
+				t.Fatal(err)
+			}
+			var id string
+			if err := m.DB.QueryRow("SELECT id FROM operations WHERE actor_id=? AND kind='stop'", ops.EmptyStopActor).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			job := finished(t, f.runner, id)
+			a, err := m.Get(ctx, server.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stopped := outcome == "empty"
+			want := ops.Skipped
+			if stopped {
+				want = ops.Succeeded
+			}
+			if outcome == "stop fails" {
+				// Past the pause after Ludock acted, with the count still zero.
+				final, at = false, time.Now().Add(130*time.Second)
+				m.Players.ReadStatusHeld(ctx, *server)
+				if err := m.Check(ctx, current, at.UnixMilli()); err != nil {
+					t.Fatal(err)
+				}
+				var queued int
+				if err := m.DB.QueryRow("SELECT count(*) FROM operations WHERE actor_id=?", ops.EmptyStopActor).Scan(&queued); err != nil || queued != 1 || job.Status != ops.Failed || !f.running() {
+					t.Fatalf("job %+v, queued %d, running %v, %v", job, queued, f.running(), err)
+				}
+				return
+			}
+			if job.Status != want || f.running() == stopped || a.State.IntentionallyStopped != stopped {
+				t.Fatalf("job %+v, running %v, monitoring %+v", job, f.running(), a.State)
+			}
+			current, err = f.jobs.Servers.RefreshNow(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reason, err := m.StoppedEmpty(ctx, server.ID, current[f.game], server.BindingRevision)
+			if err != nil || reason != stopped {
+				t.Fatalf("overview reason %v, %v", reason, err)
 			}
 		})
 	}

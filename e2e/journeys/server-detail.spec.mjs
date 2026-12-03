@@ -62,6 +62,15 @@ test("tuning a server's monitoring and following a restart", async ({ page, ownS
   await expect(page.getByLabel("Monitor this server")).toBeChecked();
   await expect(settings.getByRole("link", { name: "Settings → Notifications" })).toHaveAttribute("href", "/settings#notification-settings-title");
 
+  const stopEmpty = page.getByLabel("Stop it when nobody is online");
+  await expect(stopEmpty).not.toBeChecked();
+  await stopEmpty.check();
+  await expect(page.locator("#availability-result")).toHaveText("Monitoring settings saved.");
+  await page.reload();
+  await expect(stopEmpty).toBeChecked();
+  await expect(page.getByLabel("Minutes to wait while empty")).toHaveValue("30");
+  await monitoringSettings(page);
+
   // Monitoring settings save as they change.
   await page.getByLabel("Wait before alerting (seconds)").fill("180");
   await page.getByLabel("Wait before alerting (seconds)").press("Tab");

@@ -234,6 +234,15 @@ these restarts as by "Ludock, because the game stopped answering". A server
 whose container exits is left to the restart policy set in the tool that runs
 it, such as Compose.
 
+### Stop an empty server
+
+To free memory, tick **Stop it when nobody is online** under **Monitoring** on
+the server's **Overview**, and choose how long it must stay empty: 5 to 1440
+minutes, 30 by default. Ludock saves first where the game can, just like
+**Stop**, and anyone who may start the server brings it back from its page.
+The option shows for servers whose
+[status check](REFERENCE.md#supported-games) counts players.
+
 ### Manage players
 
 Who is online shows on the server list and in the **Players** section of the
@@ -547,7 +556,11 @@ servers about every 30 seconds, and while a server's page is open, on that
 server. While nobody has Ludock open, only monitored games with a status check
 are asked, about every 2 minutes, and only through the status check. Readings
 stay in memory, and a count Ludock can't read shows as unavailable, never as
-empty.
+empty. For an automatic stop, every reading must report zero throughout the
+wait. Seeing a player online, missing a count, or restarting the server or
+Ludock starts the wait over. Ludock checks again after saving, just before
+stopping; a player who joins between that last check and the shutdown is
+disconnected.
 
 Ludock asks the game's console only when the status check can't say the list is
 unchanged, since games such as Minecraft log every console connection: once the
@@ -566,7 +579,10 @@ plugin's list never targets someone else; on such servers, use the console.
 Monitoring watches each server's container, its game, its disks, and its
 memory. The server's **Overview** shows how monitoring sees it under
 **Monitoring**; there an administrator opens **Monitoring settings** to turn
-it off, change its levels, or **Pause alerts for maintenance**.
+it off, change its levels, or **Pause alerts for maintenance**. On a server
+whose status check counts players, an administrator can also choose to
+[stop it when empty](#stop-an-empty-server). An empty-server stop sends no
+alert. Monitoring leaves the server alone during maintenance or other work.
 
 | Alert | When |
 | --- | --- |

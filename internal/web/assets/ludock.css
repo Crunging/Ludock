@@ -838,6 +838,8 @@ td > .cancel-form { display: block; margin-top: 6px; }
 .resource-chart__readout strong { color: var(--block); font-size: 15px; font-weight: 700; }
 .resource-chart__axis { display: flex; justify-content: space-between; margin: 8px 0 0 52px; color: var(--ink-3); font-size: 12px; }
 .resource-history > .section-note { margin-top: 10px; }
+/* The live reading can arrive after the settings form is already open. */
+#overview-live:not([data-player-count]) + .availability-form .empty-stop-setting:not(:has([name="stopEmpty"]:checked)) { display: none; }
 .server-detail #overview-live + form { margin-top: 14px; max-width: 640px; }
 #availability-title + p { font-weight: 700; }
 

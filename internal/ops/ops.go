@@ -69,6 +69,9 @@ const (
 // RecoveryActor starts the restarts of automatic recovery, on the authority
 // of the server's monitoring policy instead of an account.
 const RecoveryActor = "ludock-recovery"
+const EmptyStopActor = "ludock-empty-stop"
+
+func MonitoringActor(id string) bool { return id == RecoveryActor || id == EmptyStopActor }
 
 type Job struct {
 	ID              string
@@ -475,8 +478,8 @@ func (r *Runner) Enqueue(ctx context.Context, tx *sql.Tx, options EnqueueOptions
 	}
 	entry := db.AuditEntry{UserID: options.ActorID, Action: "server." + options.Kind + ".queued",
 		TargetType: "server", TargetID: options.ServerID, Details: map[string]string{"operationId": id}}
-	if options.ActorID == RecoveryActor {
-		entry.UserID, entry.Details = "", map[string]string{"operationId": id, "actorId": RecoveryActor}
+	if MonitoringActor(options.ActorID) {
+		entry.UserID, entry.Details = "", map[string]string{"operationId": id, "actorId": options.ActorID}
 	}
 	if err := r.DB.WriteAudit(ctx, tx, entry); err != nil {
 		return nil, err

@@ -21,6 +21,7 @@ import (
 	"github.com/Crunging/Ludock/internal/logging"
 	"github.com/Crunging/Ludock/internal/notify"
 	"github.com/Crunging/Ludock/internal/ops"
+	"github.com/Crunging/Ludock/internal/players"
 	"github.com/Crunging/Ludock/internal/servers"
 )
 
@@ -39,7 +40,9 @@ type Policy struct {
 	MemoryPercent int  `json:"memoryPercent"`
 	MemoryMinutes int  `json:"memoryMinutes"`
 	// Recover restarts a running server whose game stopped answering.
-	Recover bool `json:"recover"`
+	Recover      bool `json:"recover"`
+	StopEmpty    bool `json:"stopEmpty"`
+	EmptyMinutes int  `json:"emptyMinutes"`
 }
 
 // watched reports whether outages are tracked under the policy.
@@ -48,7 +51,7 @@ func (p Policy) watched() bool { return p.Enabled && !p.Maintenance }
 // DefaultPolicy is a server's policy until an administrator saves one:
 // every server is watched unless an administrator turns that off.
 func DefaultPolicy() Policy {
-	return Policy{Enabled: true, GraceSeconds: 120, DiskAlert: true, DiskPercent: 90, MemoryAlert: true, MemoryPercent: 90, MemoryMinutes: 5}
+	return Policy{Enabled: true, EmptyMinutes: 30, GraceSeconds: 120, DiskAlert: true, DiskPercent: 90, MemoryAlert: true, MemoryPercent: 90, MemoryMinutes: 5}
 }
 
 type State struct {
@@ -72,7 +75,8 @@ type Service struct {
 	DB    *db.DB
 	Locks *locks.Table
 	// Runner queues recovery restarts. It may be nil.
-	Runner *ops.Runner
+	Runner  *ops.Runner
+	Players *players.Service
 	// Queue queues an alert inside tx (notify.Service.QueueIn), so the
 	// state that raises it never commits without it. Alerted wakes delivery
 	// once tx commits. Either may be nil.
@@ -203,6 +207,8 @@ func ParsePolicy(raw []byte) (Policy, error) {
 		MemoryAlert   *bool    `json:"memoryAlert"`
 		MemoryPercent *float64 `json:"memoryPercent"`
 		MemoryMinutes *float64 `json:"memoryMinutes"`
+		StopEmpty     *bool    `json:"stopEmpty"`
+		EmptyMinutes  *float64 `json:"emptyMinutes"`
 		Recover       *bool    `json:"recover"`
 	}
 	decoder := json.NewDecoder(bytesReader(raw))
@@ -216,7 +222,7 @@ func ParsePolicy(raw []byte) (Policy, error) {
 		input  *bool
 		output *bool
 	}{{input.Maintenance, &policy.Maintenance}, {input.DiskAlert, &policy.DiskAlert}, {input.MemoryAlert, &policy.MemoryAlert},
-		{input.Recover, &policy.Recover}} {
+		{input.StopEmpty, &policy.StopEmpty}, {input.Recover, &policy.Recover}} {
 		if flag.input != nil {
 			*flag.output = *flag.input
 		}
@@ -226,7 +232,7 @@ func ParsePolicy(raw []byte) (Policy, error) {
 		output   *int
 		min, max float64
 	}{{input.GraceSeconds, &policy.GraceSeconds, 10, 86400}, {input.DiskPercent, &policy.DiskPercent, 50, 99},
-		{input.MemoryPercent, &policy.MemoryPercent, 50, 99}, {input.MemoryMinutes, &policy.MemoryMinutes, 1, 60}} {
+		{input.EmptyMinutes, &policy.EmptyMinutes, 5, 1440}, {input.MemoryPercent, &policy.MemoryPercent, 50, 99}, {input.MemoryMinutes, &policy.MemoryMinutes, 1, 60}} {
 		if number.input == nil {
 			continue
 		}
@@ -376,6 +382,7 @@ func availabilityOf(r *row, err error) (*Availability, error) {
 // and role are checked again in the transaction that saves it.
 func (s *Service) Configure(ctx context.Context, adminID, tokenHash, serverID string, policy Policy) (*Availability, error) {
 	encoded, _ := json.Marshal(policy)
+	resetEmpty := false
 	if err := s.DB.AdminMutation(ctx, adminID, tokenHash, db.Now(), func(tx *sql.Tx) error {
 		var r row
 		if err := tx.QueryRowContext(ctx, "SELECT "+rowColumns+" FROM availability WHERE server_id=?", serverID).Scan(r.fields()...); err != nil &&
@@ -383,6 +390,7 @@ func (s *Service) Configure(ctx context.Context, adminID, tokenHash, serverID st
 			return err
 		}
 		previous, _ := ParsePolicy([]byte(r.policy))
+		resetEmpty = previous.StopEmpty != policy.StopEmpty || previous.watched() != policy.watched() || previous.EmptyMinutes != policy.EmptyMinutes
 		disk, memory := resetAlerts(r.disk, r.memory, previous, policy)
 		outage := "outage_started_at=NULL,notified=0,"
 		if previous.watched() && policy.watched() {
@@ -395,6 +403,9 @@ func (s *Service) Configure(ctx context.Context, adminID, tokenHash, serverID st
 		return err
 	}); err != nil {
 		return nil, err
+	}
+	if resetEmpty && s.Players != nil {
+		s.Players.ForgetEmpty(serverID)
 	}
 	return s.Get(ctx, serverID)
 }
@@ -710,6 +721,10 @@ func (s *Service) Check(ctx context.Context, current map[string]servers.Containe
 		}
 		container, found := current[server.ContainerID]
 		running := server.Status == identity.StatusActive && found && server.ContainerID != "" && container.State == "running"
+		if s.Players != nil && (!running || !policy.StopEmpty || !policy.watched() || server.SharingPaused ||
+			!EmptyStopOffered(container) || container.Health == "starting" || container.Health == "unhealthy") {
+			s.Players.ForgetEmpty(server.ID)
+		}
 		if running {
 			s.recallAnswer(ctx, server.ID, container, r)
 		}
@@ -800,6 +815,9 @@ func (s *Service) Check(ctx context.Context, current map[string]servers.Containe
 		// State is saved before any alert: the saved outage start keys each
 		// alert, so an unsaved state could later alert again under a new key.
 		if healthy {
+			if policy.StopEmpty && game == GameAnswering && !server.SharingPaused && EmptyStopOffered(container) {
+				s.stopEmpty(ctx, server, container, r, policy, now)
+			}
 			if !r.outage.Valid && r.notified == 0 && r.intentional == 0 && r.lastState.String == "running" {
 				continue
 			}
