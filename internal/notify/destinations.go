@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Crunging/Ludock/internal/apperr"
+	"github.com/Crunging/Ludock/internal/textutil"
 )
 
 type Destination string
@@ -57,12 +58,13 @@ func (d Destination) name() string {
 // Config is one destination's settings. Each destination uses only some
 // fields; secret ones are write-only.
 type Config struct {
-	Enabled bool   `json:"enabled"`
-	Alerts  Alert  `json:"alerts,omitempty"`
-	URL     string `json:"url,omitempty"`
-	Token   string `json:"token,omitempty"`
-	Topic   string `json:"topic,omitempty"`
-	ChatID  string `json:"chatId,omitempty"`
+	Enabled      bool   `json:"enabled"`
+	Alerts       Alert  `json:"alerts,omitempty"`
+	PlayersSince int64  `json:"playersSince,omitempty"`
+	URL          string `json:"url,omitempty"`
+	Token        string `json:"token,omitempty"`
+	Topic        string `json:"topic,omitempty"`
+	ChatID       string `json:"chatId,omitempty"`
 	// Email
 	Host     string `json:"host,omitempty"`
 	Port     int    `json:"port,omitempty"`
@@ -295,7 +297,13 @@ func (d Destination) request(ctx context.Context, c Config, m message) (*http.Re
 		// Discord confirms it saved the message only with wait=true. Saved URLs
 		// reject query strings, so this option is controlled here.
 		target = c.URL + "?wait=true"
-		body = map[string]any{"content": m.text, "allowed_mentions": map[string]any{"parse": []string{}}}
+		content := m.text
+		if m.alert == PlayerChanges.Name() {
+			// A literal block keeps game text out of Discord Markdown. Break
+			// backtick runs in the text so it cannot close the block.
+			content = "```\n" + strings.ReplaceAll(content, "`", "`\u200b") + "\n```"
+		}
+		body = map[string]any{"content": content, "allowed_mentions": map[string]any{"parse": []string{}}}
 	case Ntfy:
 		target = c.URL
 		body = map[string]any{"topic": c.Topic, "title": title, "message": m.text}
@@ -308,7 +316,11 @@ func (d Destination) request(ctx context.Context, c Config, m message) (*http.Re
 		header.Set("X-Gotify-Key", c.Token)
 	case Telegram:
 		target = telegramAPI + "/bot" + c.Token + "/sendMessage"
-		body = map[string]any{"chat_id": c.ChatID, "text": m.text, "link_preview_options": map[string]any{"is_disabled": true}}
+		telegram := map[string]any{"chat_id": c.ChatID, "text": m.text, "link_preview_options": map[string]any{"is_disabled": true}}
+		if m.alert == PlayerChanges.Name() {
+			telegram["entities"] = []any{map[string]any{"type": "code", "offset": 0, "length": textutil.Length(m.text)}}
+		}
+		body = telegram
 	case Webhook:
 		target = c.URL
 		fields := map[string]any{"source": "ludock", "id": m.id, "kind": m.kind, "message": m.text,

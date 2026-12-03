@@ -49,8 +49,8 @@ server list.
   there’s a newer image.
 - **Alerts** to Discord, ntfy, Gotify, Telegram, email, or a webhook when a
   server goes down, its game stops answering, a backup fails, or a disk fills
-  up, plus automatic restarts when a game hangs. If alerts stop getting through,
-  Ludock says so.
+  up. Friends can get alerts when players join or leave. Ludock can also restart
+  a game that hangs and tells you if alerts stop getting through.
 - **Image updates**, with a backup first and the previous version put back if
   the new one fails to start. Ludock updates itself the same way, from
   **Settings**.

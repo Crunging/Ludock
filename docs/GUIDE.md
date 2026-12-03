@@ -122,9 +122,10 @@ or end it, use the same tab: pick a new level and choose **Save**, or choose
 
 Every server is monitored from the moment Ludock finds it, so alerts start as
 soon as a destination is on. Each destination's **Alert types** choose what it
-gets; all but **Newer images available** are on by default. Saved tokens,
-topics, passwords, and webhook URLs are never shown again; leave a field blank
-to keep it. What triggers each alert is in [Monitoring](#monitoring).
+gets. **Newer images available** and **Players joining and leaving** are off
+by default. Saved tokens, topics, passwords, and webhook URLs are never shown
+again; leave a field blank to keep it. What triggers each alert is in
+[Monitoring](#monitoring).
 
 If alerts stop arriving, the destination reads **Failing** and says why, and
 **Needs attention** on the server list links to it
@@ -626,6 +627,12 @@ Each destination's **Alert types**:
   where it was started.
 - **Newer images available:** a newer image is published for a server or for
   Ludock, once per version. Off by default.
+- **Players joining and leaving:** who joined or left a monitored server, or
+  how the count changed when names are unavailable. Off by default. These
+  alerts can lag by a couple of minutes when nobody has Ludock open, and
+  games whose players Ludock can’t read send none. Each destination holds up to
+  50 undelivered player alerts. When those are waiting for delivery, new
+  player alerts are skipped until there’s room.
 
 Alerts read "<server>: <what happened>." and name servers and container paths,
 never images or host paths. Each alert is tried up to five times, over about

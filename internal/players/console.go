@@ -116,20 +116,13 @@ func (c *GameSource) Read(ctx context.Context, server identity.Server, ask Ask) 
 			reading.listed = &listed
 			secrets := append(slices.Clone(observed.Observation.Secrets), result.Secrets...)
 			for index, name := range players.Names {
-				var safe strings.Builder
-				redactor := console.NewRedactor(secrets, func(part string) { safe.WriteString(part) })
-				redactor.Push(name)
-				// A name cut to the limit may end partway into a secret, so
-				// that tail stays withheld.
-				if utf8.RuneCountInString(name) < games.MaxNameRunes {
-					redactor.End()
-				}
+				safe := safeName(name, secrets)
 				// A name that held a secret is no longer the account name a
 				// command could take.
-				if safe.String() != name && index < len(players.IDs) && players.IDs[index] == name {
+				if safe != name && index < len(players.IDs) && players.IDs[index] == name {
 					players.IDs[index] = ""
 				}
-				players.Names[index] = safe.String()
+				players.Names[index] = safe
 			}
 			reading.Players, reading.Failed, reading.Via = players, false, ViaConsole
 		}
@@ -145,7 +138,29 @@ func (c *GameSource) Read(ctx context.Context, server identity.Server, ask Ask) 
 		if reading.Failed && status.Answered && status.Counted {
 			reading.Players = games.Players{Online: status.Online, Max: status.Max}
 			reading.Failed, reading.Via = false, ViaQuery
+			if status.Listed {
+				secrets := append(slices.Clone(observed.Observation.Secrets), result.Secrets...)
+				reading.queryNames = slices.Clone(status.Names)
+				for _, name := range reading.queryNames {
+					if safeName(name, secrets) != name {
+						reading.queryNames = nil
+						break
+					}
+				}
+			}
 		}
 	}
 	return reading, nil
+}
+
+func safeName(name string, secrets []string) string {
+	var safe strings.Builder
+	redactor := console.NewRedactor(secrets, func(part string) { safe.WriteString(part) })
+	redactor.Push(name)
+	// A name cut to the limit may end partway into a secret, so
+	// that tail stays withheld.
+	if utf8.RuneCountInString(name) < games.MaxNameRunes {
+		redactor.End()
+	}
+	return safe.String()
 }

@@ -12,18 +12,18 @@ const (
 	FailedWork
 	Results
 	NewerImages
+	PlayerChanges
 )
 
 // AlertTypes lists every alert type in display order.
-var AlertTypes = []Alert{ServerProblems, FailedWork, Results, NewerImages}
+var AlertTypes = []Alert{ServerProblems, FailedWork, Results, NewerImages, PlayerChanges}
 
-// DefaultAlerts is what a destination gets until a choice is saved. Newer
-// images stay in the panel: popular images publish often.
+// DefaultAlerts is what a destination gets until a choice is saved.
 const DefaultAlerts = ServerProblems | FailedWork | Results
 
-const allAlerts = ServerProblems | FailedWork | Results | NewerImages
+const allAlerts = ServerProblems | FailedWork | Results | NewerImages | PlayerChanges
 
-var alertNames = map[Alert]string{ServerProblems: "problems", FailedWork: "failures", Results: "results", NewerImages: "images"}
+var alertNames = map[Alert]string{ServerProblems: "problems", FailedWork: "failures", Results: "results", NewerImages: "images", PlayerChanges: "players"}
 
 // ParseAlert returns the single alert type with this form and JSON name.
 func ParseAlert(name string) (Alert, bool) {
@@ -39,7 +39,7 @@ func (a Alert) Name() string { return alertNames[a] }
 
 func (a Alert) Label() string {
 	return map[Alert]string{ServerProblems: "Server problems", FailedWork: "Failed backups and schedules",
-		Results: "Restores and updates", NewerImages: "Newer images available"}[a]
+		Results: "Restores and updates", NewerImages: "Newer images available", PlayerChanges: "Players joining and leaving"}[a]
 }
 
 // Includes reports whether the set a holds type t; an empty set is the default.

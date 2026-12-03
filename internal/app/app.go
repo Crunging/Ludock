@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -159,6 +160,7 @@ func New(cfg config.Config, database *db.DB, setup *auth.Setup) (*App, error) {
 			monitored, _ := monitoring.Monitored(ctx)
 			return monitored
 		}}
+	a.Players.PlayerChange = a.playerChange
 	watchGames(monitoring, a.Players)
 	monitoring.MeasureDisk = a.measureDisk
 	jobService.Hung = func(serverID string, container servers.Container) (bool, int64) {
@@ -476,4 +478,27 @@ func watchGames(monitoring *monitor.Service, p *players.Service) {
 		return answered
 	}
 	monitoring.Recall = p.Recall
+}
+
+func (a *App) playerChange(serverID string, reading *players.Reading, baseline int64, message string) {
+	ctx := context.Background()
+	var queued bool
+	err := a.DB.Tx(ctx, func(tx *sql.Tx) error {
+		server, err := a.Identity.GetIn(ctx, tx, serverID)
+		if err != nil || server == nil || server.Status != identity.StatusActive || server.ContainerID != reading.ContainerID {
+			return err
+		}
+		allowed, err := a.Monitor.PlayerAlertsAllowedIn(ctx, tx, serverID, baseline)
+		if err != nil || !allowed {
+			return err
+		}
+		key := fmt.Sprintf("%s:%d:%d", serverID, reading.StartedAt, reading.CheckedAt)
+		queued, err = a.Notify.QueuePlayerChangeIn(ctx, tx, key, server.DisplayName+": "+message, baseline)
+		return err
+	})
+	if err != nil {
+		log.Warn("Could not queue a player alert")
+	} else if queued {
+		a.Notify.Poke()
+	}
 }

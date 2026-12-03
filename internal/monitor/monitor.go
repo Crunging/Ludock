@@ -345,6 +345,22 @@ func (s *Service) Overview(ctx context.Context, serverID string) (*Overview, err
 	return overview, nil
 }
 
+// PlayerAlertsAllowedIn requires both readings to follow the latest policy
+// save or availability transition, so changes during maintenance stay quiet.
+func (s *Service) PlayerAlertsAllowedIn(ctx context.Context, tx *sql.Tx, serverID string, baseline int64) (bool, error) {
+	var raw string
+	var updated int64
+	err := tx.QueryRowContext(ctx, "SELECT policy_json,updated_at FROM availability WHERE server_id=?", serverID).Scan(&raw, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return DefaultPolicy().watched(), nil
+	}
+	if err != nil || updated >= baseline {
+		return false, err
+	}
+	policy, err := ParsePolicy([]byte(raw))
+	return policy.watched(), err
+}
+
 // GetIn is Get through tx.
 func (s *Service) GetIn(ctx context.Context, tx *sql.Tx, serverID string) (*Availability, error) {
 	return s.availabilityOf(serverID)(rowIn(ctx, tx, serverID))

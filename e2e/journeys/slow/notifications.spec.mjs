@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { createServer as createTCPServer } from "node:net";
-import { test, expect, asAdmin, createUser, dockerAction, expectOperationSucceeded, monitoringSettings, openServer, signIn } from "../fixtures.mjs";
+import { test, expect, asAdmin, createUser, dockerAction, expectOperationSucceeded, gameCommand, monitoringSettings, openServer, signIn } from "../fixtures.mjs";
 
 asAdmin();
 // Each journey here passes on its own, so they spread across workers.
@@ -90,7 +90,7 @@ async function turnOff(page, name, label) {
   await expect(card.locator(":scope > summary")).toContainText("Off");
 }
 
-test("sending test alerts to ntfy, Gotify, email, and a webhook", async ({ page }) => {
+test("sending test alerts to ntfy, Gotify, email, and a webhook", async ({ page, ownServer }) => {
   const http = await receiver();
   const mail = await mailServer();
   try {
@@ -155,10 +155,10 @@ test("sending test alerts to ntfy, Gotify, email, and a webhook", async ({ page 
     await expect(webhook.getByLabel("Remove the saved Authorization header")).toHaveCount(0);
     await expect(webhook.getByLabel("Replace webhook URL")).toBeVisible();
 
-    // Alert types default to everything except newer images, a choice is
+    // Alert types default to everything except image and player alerts, a choice is
     // saved, and choosing none is refused.
     const types = webhook.locator(".notification-alerts");
-    await expect(types.locator("summary")).toHaveText("Alert types Everything except newer images");
+    await expect(types.locator("summary")).toHaveText("Alert types Everything except image and player alerts");
     await types.locator("summary").click();
     await webhook.getByLabel("Newer images available").check();
     await webhook.getByLabel("Server problems").uncheck();
@@ -174,7 +174,20 @@ test("sending test alerts to ntfy, Gotify, email, and a webhook", async ({ page 
       await webhook.getByLabel(label).check();
     }
     await save(webhook, "Webhook");
-    await expect(types.locator("summary")).toHaveText("Alert types Everything except newer images");
+    await expect(types.locator("summary")).toHaveText("Alert types Everything except image and player alerts");
+
+    if (!(await types.evaluate((details) => details.open))) await types.locator("summary").click();
+    await expect(webhook.getByLabel("Players joining and leaving")).not.toBeChecked();
+    await webhook.getByLabel("Players joining and leaving").check();
+    await save(webhook, "Webhook");
+    const game = await page.context().newPage();
+    await gameCommand(game, "fake-join Sam", ownServer.name);
+    await openServer(game, ownServer.name);
+    await expect(game.locator(".overview-players .player-name")).toHaveText(["Sam"]);
+    await gameCommand(game, "fake-join Alex", ownServer.name);
+    await expect.poll(() => http.requests.filter(r => r.body?.alert === "players").map(r => r.body.message))
+      .toContain(ownServer.name + ": Alex joined. 2 online.");
+    await game.close();
 
     await page.reload();
     const content = await page.content();

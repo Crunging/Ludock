@@ -748,6 +748,7 @@ func alertDescription(a notify.Alert) string {
 		notify.FailedWork:     "A backup, second copy, save of Ludock’s data, or scheduled action fails or can’t run.",
 		notify.Results:        "A restore or update fails. Ones that succeed show their result in the panel.",
 		notify.NewerImages:    "A newer image is published for a server or for Ludock. The server list or Settings shows this too.",
+		notify.PlayerChanges:  "Who joined or left a monitored server, or how the online count changed.",
 	}[a]
 }
 
@@ -763,7 +764,7 @@ func alertChoice(chosen notify.Alert) string {
 	case len(labels) == len(notify.AlertTypes):
 		return "Everything"
 	case chosen == 0 || chosen == notify.DefaultAlerts:
-		return "Everything except newer images"
+		return "Everything except image and player alerts"
 	}
 	return strings.Join(labels, ", ")
 }
