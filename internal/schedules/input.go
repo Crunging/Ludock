@@ -60,6 +60,23 @@ func (i Input) needsUpdateCheck() bool {
 	return i.Action == "update" && (i.WaitForEmpty != nil || i.Announcements != nil)
 }
 
+// UpdateHeadStart is how long before its run an update's check must be done
+// for the first warning to go out on time: zero when none comes before the
+// scheduled minute.
+func (i Input) UpdateHeadStart() int64 {
+	if i.Announcements == nil {
+		return 0
+	}
+	lead := slices.Max(i.Announcements.LeadMinutes)
+	if i.WaitForEmpty != nil {
+		lead -= i.WaitForEmpty.Minutes
+	}
+	if lead < 0 {
+		return 0
+	}
+	return int64(lead+1) * 60_000
+}
+
 // Clock returns the time-math view.
 func (i Input) Clock() schedtime.Input {
 	return schedtime.Input{Kind: i.Kind, Enabled: i.Enabled, Time: i.Time, Timezone: i.Timezone, Days: i.Days, Date: i.Date}

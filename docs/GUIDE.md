@@ -263,12 +263,12 @@ Each action is one console command, recorded in **Activity**.
 
 On the server's **Schedules** tab, a new schedule starts as a daily restart at
 08:00 in your time zone, backing up first when it can. Pick the action (Start,
-Stop, Restart, Update, Backup, or Send command), the days or a single date, and choose
-**Add schedule**.
+Stop, Restart, Update, Backup, or Send command), the days or a single date, and
+choose **Add schedule**.
 
-A restart, stop, backup, or update is considerate by default where the game allows: it
-waits up to 30 minutes for everyone to leave, then goes ahead, warning anyone
-still on in the game 5 and 1 minutes before. The form says in one line what
+A restart, stop, backup, or update is considerate by default where the game
+allows: it waits up to 30 minutes for everyone to leave, then goes ahead,
+warning anyone still on in the game 5 and 1 minutes before. The form says in one line what
 players will experience. To change it, open **More options**:
 
 - **Wait until no one is online** sets how long to wait, and whether to skip
@@ -535,8 +535,9 @@ has every case.
   time; a one-time schedule runs within five minutes and otherwise is recorded
   as missed. A daylight-saving hour that doesn't exist is skipped, and a
   repeated one runs once.
-- On a **Restart** schedule, **Back up first** needs the server running when the schedule runs, and then
-  works as in the [Restart dialog](#stopping-and-restarting).
+- On a **Restart** schedule, **Back up first** needs the server running when
+  the schedule runs, and then works as in the
+  [Restart dialog](#stopping-and-restarting).
 - The form and the list point out two schedules that run at the same time.
   One waits for the other to finish, and is skipped if it can't start in
   time; a command is skipped while other work runs. To back up and restart
@@ -545,8 +546,8 @@ has every case.
   such as just after the other schedule's restart, waits until the game
   answers or has been up for its **Wait before alerting**, so a backup can
   save the world first.
-- **Wait until no one is online** works on restarts, stops, backups, and updates on
-  servers whose players Ludock can read, and waits 1 to 360 minutes. A player
+- **Wait until no one is online** works on restarts, stops, backups, and
+  updates on servers whose players Ludock can read, and waits 1 to 360 minutes. A player
   count Ludock can't read counts as players online. Warnings need **Go ahead
   anyway** and count down to the end of the wait.
 - **Warnings** need a game that can message its players (see

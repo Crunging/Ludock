@@ -12,6 +12,7 @@ import (
 
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
+	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/locks"
@@ -435,15 +436,11 @@ func (j *Jobs) runUpdate(ctx context.Context, job *ops.Context) (*ops.Result, er
 				}
 			}
 			if ctx.Err() == nil {
-				j.notifyUpdateFailure(job, server)
+				j.notify(notify.Results, "operation:"+job.Job.ID, server.Container.DisplayName+": update failed. Its Activity says why; check the server before starting it.")
 			}
 		}
 		return result, err
 	})
-}
-
-func (j *Jobs) notifyUpdateFailure(job *ops.Context, server *servers.Context) {
-	j.notify(notify.Results, "operation:"+job.Job.ID, server.Container.DisplayName+": update failed. Its Activity says why; check the server before starting it.")
 }
 
 // undoUpdate returns a failed update's server to its original container,
@@ -484,9 +481,6 @@ func (j *Jobs) checkScheduledUpdate(ctx context.Context, job *ops.Context) (*ops
 		}
 		image, err := j.pullImage(ctx, job, authz.ServerUpdate, plan)
 		if err != nil {
-			if ctx.Err() == nil {
-				j.notifyUpdateFailure(job, server)
-			}
 			return nil, err
 		}
 		if j.Pulled != nil {
@@ -500,15 +494,22 @@ func (j *Jobs) checkScheduledUpdate(ctx context.Context, job *ops.Context) (*ops
 			if err := j.allowedIn(ctx, tx, job, authz.ServerUpdate); err != nil {
 				return err
 			}
-			// The image pin and the countdown become visible in the same commit.
-			res, err := tx.ExecContext(ctx, "UPDATE schedules SET last_result=? WHERE id=? AND last_operation_id=?", schedules.UpdateReady, job.Job.Input["scheduleId"], job.Job.ID)
-			if err != nil {
+			var raw string
+			if err := tx.QueryRowContext(ctx, "SELECT input_json FROM schedules WHERE id=? AND last_operation_id=?", job.Job.Input["scheduleId"], job.Job.ID).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
+				return errScheduleRevoked
+			} else if err != nil {
 				return err
 			}
-			if n, err := res.RowsAffected(); err != nil {
-				return err
-			} else if n != 1 {
+			settings, err := schedules.ParseSaved(raw)
+			if err != nil {
 				return errScheduleRevoked
+			}
+			// The image pin and the countdown become visible in the same
+			// commit. A download that outlasted its head start moves the run
+			// back, so players still get their whole wait and warning.
+			if _, err := tx.ExecContext(ctx, "UPDATE schedules SET last_result=?, last_run_at=MAX(last_run_at, ?) WHERE id=?", schedules.UpdateReady,
+				db.Now()+settings.UpdateHeadStart(), job.Job.Input["scheduleId"]); err != nil {
+				return err
 			}
 			saved, err = job.ProgressIn(tx, "image_checked", func(r *ops.Recovery) { r.CheckedImage = image.ID }, nil)
 			return err

@@ -177,6 +177,7 @@ func TestWorkOnARestartingServer(t *testing.T) {
 		{name: "scheduled newer image", kind: ops.KindUpdate, running: true, scheduled: true, trace: []string{"pull", "console say", "console save-all", "stop", "work", "start replacement", "rename replacement"}},
 		{name: "scheduled current image", kind: ops.KindUpdate, running: true, scheduled: true, status: ops.AlreadyCurrent, trace: []string{"pull"}},
 		{name: "cancelled scheduled update", kind: ops.KindUpdate, running: true, scheduled: true, status: ops.Cancelled, trace: []string{"pull", "console say", "console say cancelled"}},
+		{name: "scheduled update, slow download", kind: ops.KindUpdate, running: true, scheduled: true, status: slowDownload, trace: []string{"pull"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -212,7 +213,7 @@ func TestWorkOnARestartingServer(t *testing.T) {
 			if got := trace.lines(); !slices.Equal(got, c.trace) {
 				t.Errorf("trace:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(c.trace, "\n"))
 			}
-			if c.status == ops.Cancelled {
+			if c.status == ops.Cancelled || c.status == slowDownload {
 				return
 			}
 			if c.status == ops.AlreadyCurrent {
@@ -264,8 +265,14 @@ func TestWorkOnARestartingServer(t *testing.T) {
 	}
 }
 
+// slowDownload is a scheduled update whose image arrives too late for its
+// first warning.
+const slowDownload = "slow download"
+
 // The check runs before the first warning, even when its lead is longer
 // than the player wait. Advancing the clock drives the real schedule and job.
+// A download that ends too late for that warning moves the run back instead
+// of shortening the countdown.
 func (f *fixture) runScheduledUpdate(t *testing.T, outcome string) *ops.Job {
 	t.Helper()
 	f.jobs.Servers.Looping = nil
@@ -273,6 +280,9 @@ func (f *fixture) runScheduledUpdate(t *testing.T, outcome string) *ops.Job {
 	scheduler := &schedules.Service{DB: f.jobs.DB, Authz: f.jobs.Authz, Identity: f.jobs.Identity, Servers: f.jobs.Servers,
 		Runner: f.runner, Locks: f.jobs.Locks, Console: console.Broadcaster{Runtime: f.jobs.Console}, Players: schedules.ServerPlayers{Servers: f.jobs.Servers, Players: f.jobs.Players}}
 	at := time.Now().UTC().Truncate(time.Minute).Add(time.Hour)
+	if outcome == slowDownload {
+		at = at.Add(2*time.Minute - time.Hour)
+	}
 	input := schedules.Input{Kind: "once", Action: "update", Enabled: true, Date: at.Format("2006-01-02"), Time: at.Format("15:04"), Timezone: "UTC", CreateBackup: true,
 		Announcements: &schedules.Announcements{LeadMinutes: []int{5}}, WaitForEmpty: &schedules.WaitForEmpty{Minutes: 1, Then: schedules.WaitRun}}
 	if outcome == ops.AlreadyCurrent {
@@ -311,6 +321,12 @@ func (f *fixture) runScheduledUpdate(t *testing.T, outcome string) *ops.Job {
 	}
 	if check.Status != ops.Succeeded || items[0].WaitingUntil == 0 {
 		t.Fatal(check, items)
+	}
+	if outcome == slowDownload {
+		if late := items[0].WaitingUntil - at.Add(time.Minute).UnixMilli(); late < 2*60_000 {
+			t.Fatal("the countdown was cut short by", -late)
+		}
+		return nil
 	}
 	if outcome == ops.Cancelled {
 		if err := scheduler.CancelWait(ctx, f.admin, f.adminSession, f.serverID, item.ID, items[0].LastSlot); err != nil {

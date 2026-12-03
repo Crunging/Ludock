@@ -915,17 +915,11 @@ func (s *Service) evaluate(ctx context.Context, r *row, now int64, d *dueRun) er
 	checkUpdate := data.needsUpdateCheck()
 	// Start the download before the first warning window that falls before
 	// the scheduled minute. The checked update still cannot act early.
-	if checkUpdate && data.Announcements != nil && d.slot == "" {
-		lead := slices.Max(data.Announcements.LeadMinutes)
-		if data.WaitForEmpty != nil {
-			lead -= data.WaitForEmpty.Minutes
-		}
-		if lead >= 0 {
-			if next, ok := schedtime.NextRun(data.Clock(), now, r.lastSlot.String); ok && next > now && next-now <= int64(lead+1)*60_000 {
-				scheduledAt = next
-				d.slot = schedtime.Slot(data.Clock(), next)
-				retryUntil = next
-			}
+	if head := data.UpdateHeadStart(); checkUpdate && head > 0 && d.slot == "" {
+		if next, ok := schedtime.NextRun(data.Clock(), now, r.lastSlot.String); ok && next > now && next-now <= head {
+			scheduledAt = next
+			d.slot = schedtime.Slot(data.Clock(), next)
+			retryUntil = next
 		}
 	}
 	d.configurationValid = true
