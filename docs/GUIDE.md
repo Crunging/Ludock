@@ -7,6 +7,10 @@ Ludock has five pages: **Servers**, **Activity**, **Users**, **Settings**, and
 **Account**, where you change your password and two-factor sign-in. Members see
 only Servers, Activity, and Account.
 
+On a phone, add Ludock to your home screen from the browser's menu to open it
+like an app. Chrome installs it as an app only over HTTPS and adds a plain
+shortcut otherwise.
+
 ## Everyday tasks
 
 ### Finish setting up

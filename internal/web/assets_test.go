@@ -2,6 +2,7 @@ package web
 
 import (
 	"compress/gzip"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -58,6 +59,26 @@ func TestAssetsRevalidateAndCompressText(t *testing.T) {
 		"GZIP; Q=0.8": true, "*;q=0": false, "br": false} {
 		if acceptsGzip(header) != want {
 			t.Error(header, "accepted:", !want)
+		}
+	}
+}
+
+// The manifest that lets a phone install Ludock names icons that are served.
+func TestAppManifestIcons(t *testing.T) {
+	t.Parallel()
+	manifest, ok := load("manifest.json")
+	if !ok || manifest.kind != "application/json" {
+		t.Fatal("manifest missing or not served as JSON")
+	}
+	var parsed struct {
+		Icons []struct{ Src string }
+	}
+	if err := json.Unmarshal(manifest.data, &parsed); err != nil || len(parsed.Icons) == 0 {
+		t.Fatal("manifest has no icons", err)
+	}
+	for _, icon := range parsed.Icons {
+		if _, ok := load(icon.Src); !ok {
+			t.Error("manifest names a missing icon:", icon.Src)
 		}
 	}
 }
