@@ -12,11 +12,14 @@ import (
 
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
+	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/locks"
 	"github.com/Crunging/Ludock/internal/notify"
 	"github.com/Crunging/Ludock/internal/ops"
+	"github.com/Crunging/Ludock/internal/schedtime"
+	"github.com/Crunging/Ludock/internal/schedules"
 	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/update"
 )
@@ -353,6 +356,9 @@ type UpdateRequest struct {
 }
 
 func updateRequest(input map[string]any) (UpdateRequest, error) {
+	if _, scheduled := input["scheduleId"].(string); scheduled {
+		return UpdateRequest{CreateBackup: input["createBackup"] == true}, nil
+	}
 	raw, ok := input["request"].(map[string]any)
 	if !ok {
 		return UpdateRequest{}, apperr.New("INVALID_OPERATION_STATE", 409, "Saved operation state is invalid; administrator review is required")
@@ -460,18 +466,79 @@ func (j *Jobs) undoUpdate(ctx context.Context, server *servers.Context, job *ops
 	return j.restoreInitialState(ctx, server, job)
 }
 
-// update pulls the image, then builds and checks the replacement under a
-// temporary name that discovery ignores, while the stopped original stays
-// the server. Only a replacement that started cleanly replaces it.
-func (j *Jobs) update(ctx context.Context, job *ops.Context, server *servers.Context, request UpdateRequest, capability authz.Capability,
-	plan *update.Plan, paused *bool) (*ops.Result, error) {
+// An interrupted check did no more than pull an image, so it runs again
+// while its run is still due. Later, the run is missed like any other.
+func (j *Jobs) recoverUpdateCheck(ctx context.Context, job *ops.Context) (*ops.Result, error) {
+	if job.Job.Recovery.CheckedImage != "" {
+		return &ops.Result{Finished: true}, nil
+	}
+	var runAt int64
+	if err := j.DB.QueryRowContext(ctx, "SELECT last_run_at FROM schedules WHERE id=? AND last_operation_id=?", job.Job.Input["scheduleId"], job.Job.ID).
+		Scan(&runAt); err == nil && db.Now() < runAt+schedtime.OneTimeGraceMs {
+		return nil, ops.ErrResume
+	}
+	return &ops.Result{}, nil
+}
+
+// The check releases the server and the data lane before the schedule waits.
+func (j *Jobs) checkScheduledUpdate(ctx context.Context, job *ops.Context) (*ops.Result, error) {
+	server, err := j.resolve(ctx, job, authz.ServerUpdate, true)
+	if err != nil {
+		return nil, err
+	}
+	return job.WithLocks(server.LockKeys, func() (*ops.Result, error) {
+		plan, err := j.Updates.Check(ctx, server)
+		if err != nil {
+			return nil, err
+		}
+		if err := job.Progress("pulling", nil, nil); err != nil {
+			return nil, err
+		}
+		image, err := j.pullImage(ctx, job, authz.ServerUpdate, plan)
+		if err != nil {
+			return nil, err
+		}
+		if j.Pulled != nil {
+			defer j.Pulled(server.Logical.ID)
+		}
+		if image.ID == plan.Spec.Image {
+			return &ops.Result{AlreadyCurrent: true}, nil
+		}
+		var saved func()
+		err = j.DB.Tx(ctx, func(tx *sql.Tx) error {
+			if err := j.allowedIn(ctx, tx, job, authz.ServerUpdate); err != nil {
+				return err
+			}
+			var raw string
+			if err := tx.QueryRowContext(ctx, "SELECT input_json FROM schedules WHERE id=? AND last_operation_id=?", job.Job.Input["scheduleId"], job.Job.ID).Scan(&raw); errors.Is(err, sql.ErrNoRows) {
+				return errScheduleRevoked
+			} else if err != nil {
+				return err
+			}
+			settings, err := schedules.ParseSaved(raw)
+			if err != nil {
+				return errScheduleRevoked
+			}
+			// The image pin and the countdown become visible in the same
+			// commit. A download that outlasted its head start moves the run
+			// back, so players still get their whole wait and warning.
+			if _, err := tx.ExecContext(ctx, "UPDATE schedules SET last_result=?, last_run_at=MAX(last_run_at, ?) WHERE id=?", schedules.UpdateReady,
+				db.Now()+settings.UpdateHeadStart(), job.Job.Input["scheduleId"]); err != nil {
+				return err
+			}
+			saved, err = job.ProgressIn(tx, "image_checked", func(r *ops.Recovery) { r.CheckedImage = image.ID }, nil)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		saved()
+		return &ops.Result{Guidance: "A newer image is ready for the scheduled update."}, nil
+	})
+}
+
+func (j *Jobs) pullImage(ctx context.Context, job *ops.Context, capability authz.Capability, plan *update.Plan) (*docker.ImageInspect, error) {
 	if err := j.assertCapability(ctx, job, capability); err != nil {
-		return nil, err
-	}
-	if err := warnedTooLate(job); err != nil {
-		return nil, err
-	}
-	if err := job.Progress("pulling", func(r *ops.Recovery) { r.ContainerID = server.Container.ID }, nil); err != nil {
 		return nil, err
 	}
 	auth, err := j.Updates.RegistryAuth(plan)
@@ -493,8 +560,43 @@ func (j *Jobs) update(ctx context.Context, job *ops.Context, server *servers.Con
 	if err != nil {
 		return nil, err
 	}
-	if j.Pulled != nil {
-		defer j.Pulled(server.Logical.ID)
+	return image, nil
+}
+
+// update pulls the image, then builds and checks the replacement under a
+// temporary name that discovery ignores, while the stopped original stays
+// the server. Only a replacement that started cleanly replaces it.
+func (j *Jobs) update(ctx context.Context, job *ops.Context, server *servers.Context, request UpdateRequest, capability authz.Capability,
+	plan *update.Plan, paused *bool) (*ops.Result, error) {
+	if err := j.assertCapability(ctx, job, capability); err != nil {
+		return nil, err
+	}
+	if err := warnedTooLate(job); err != nil {
+		return nil, err
+	}
+	checked, prepared := job.Job.Input["checkedImage"].(string)
+	phase := "pulling"
+	if prepared {
+		phase = "validating"
+	}
+	if err := job.Progress(phase, func(r *ops.Recovery) { r.ContainerID = server.Container.ID }, nil); err != nil {
+		return nil, err
+	}
+	var image *docker.ImageInspect
+	var err error
+	if prepared {
+		image, err = j.Docker.InspectImageConfig(ctx, plan.Image)
+		if err == nil && (checked == "" || image.ID != checked || plan.Spec.Image == checked) {
+			return nil, errImageChanged
+		}
+	} else {
+		image, err = j.pullImage(ctx, job, capability, plan)
+		if err == nil && j.Pulled != nil {
+			defer j.Pulled(server.Logical.ID)
+		}
+	}
+	if err != nil {
+		return nil, err
 	}
 	pulled := image.ID
 	imageChanged := pulled != plan.Spec.Image
@@ -507,7 +609,7 @@ func (j *Jobs) update(ctx context.Context, job *ops.Context, server *servers.Con
 	if err := job.Progress("validating", nil, nil); err != nil {
 		return nil, err
 	}
-	if !request.CreateBackup && !confirmedByName(job.Job.Input, request.SkipBackupConfirmation, server) {
+	if _, scheduled := job.Job.Input["scheduleId"].(string); !scheduled && !request.CreateBackup && !confirmedByName(job.Job.Input, request.SkipBackupConfirmation, server) {
 		return nil, apperr.New("CONFIRMATION_REQUIRED", 400, "Type the server name to confirm skipping the backup")
 	}
 	if request.CreateBackup {

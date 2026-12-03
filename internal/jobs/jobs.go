@@ -194,6 +194,7 @@ func (j *Jobs) Register(queue *ops.Runner) {
 		}
 		return withServerAfterRecovery(job, withSave(job, &result)), nil
 	}})
+	runner.Register(ops.KindUpdateCheck, ops.Handler{Run: j.checkScheduledUpdate, Recover: j.recoverUpdateCheck})
 	runner.Register(ops.KindUpdate, ops.Handler{Run: func(ctx context.Context, job *ops.Context) (*ops.Result, error) {
 		result, err := j.runUpdate(ctx, job)
 		return warnedResult(job, result, err)
@@ -297,7 +298,11 @@ func (j *Jobs) actor(ctx context.Context, tx *sql.Tx, job *ops.Context) (*db.Ses
 	}
 	settings, err := schedules.ParseSaved(input)
 	expected, _ := number(job.Job.Input["scheduleRevision"])
-	if err != nil || owner != actor.ID || expected != float64(revision) || !settings.Enabled || settings.Action != job.Job.Kind ||
+	action := job.Job.Kind
+	if action == ops.KindUpdateCheck {
+		action = ops.KindUpdate
+	}
+	if err != nil || owner != actor.ID || expected != float64(revision) || !settings.Enabled || settings.Action != action ||
 		settings.CreateBackup != (job.Job.Input["createBackup"] == true) {
 		return nil, errScheduleRevoked
 	}

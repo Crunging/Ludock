@@ -17,9 +17,6 @@ import (
 // when it acts: the end of a waiting run's wait, or the next run.
 func announcedRun(r *row, data Input, now int64) (string, int64) {
 	if waiting(r) {
-		if data.WaitForEmpty == nil {
-			return "", 0
-		}
 		return r.lastSlot.String, waitEnds(r, data)
 	}
 	next, ok := schedtime.NextRun(data.Clock(), now, r.lastSlot.String)

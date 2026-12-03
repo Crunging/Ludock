@@ -192,6 +192,9 @@ test("a member sees the owner's schedules read-only", async ({ page, session, ow
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
   const form = page.locator("#schedule-form");
+  await form.getByLabel("Action").selectOption("update");
+  await expect(form.getByLabel("Back up before replacing the server")).toBeChecked();
+  await expect(page.locator("#schedule-preview")).toContainText("If the image is current, nothing happens.");
   await form.getByLabel("Time", { exact: true }).fill("03:10");
   await form.getByRole("button", { name: "Add schedule" }).click();
   await expect(page).toHaveURL(/saved=created/);
@@ -204,11 +207,13 @@ test("a member sees the owner's schedules read-only", async ({ page, session, ow
     await expect(member.locator(".overview-facts").first()).not.toContainText("Nothing scheduled");
     await member.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
     const row = member.locator("#schedule-list tbody tr", { hasText: "03:10, every day" });
+    await expect(row).toContainText("Update");
+    await expect(member.locator('#schedule-form option[value="update"]')).toHaveCount(0);
     await expect(row).toContainText("Set up by admin");
     // Usernames show as typed: no style capitalizes them.
     expect(await row.locator(".schedule-owner").innerText()).toBe("Set up by admin");
     // Controls they can't use give way to who can.
-    await expect(row).toContainText("Only admin or an administrator can change this.");
+    await expect(row).toContainText("Only an administrator can change this.");
     await expect(row.getByRole("button")).toHaveCount(0);
     await expect(row.getByRole("link", { name: "Edit" })).toHaveCount(0);
   } finally {

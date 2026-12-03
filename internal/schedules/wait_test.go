@@ -487,7 +487,7 @@ func TestConsiderateDefaults(t *testing.T) {
 					input.Command = "save-all"
 				}
 				input.Considerate(warn, wait)
-				disconnects := action == "restart" || action == "stop" || action == "backup"
+				disconnects := action == "restart" || action == "stop" || action == "backup" || action == "update"
 				if (input.Announcements != nil) != (warn && disconnects) || (input.WaitForEmpty != nil) != (wait && disconnects) {
 					t.Fatal(action, warn, wait, input.Announcements, input.WaitForEmpty)
 				}

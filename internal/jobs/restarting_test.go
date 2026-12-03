@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Crunging/Ludock/internal/console"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 	"github.com/Crunging/Ludock/internal/ops"
+	"github.com/Crunging/Ludock/internal/schedules"
 )
 
 // serverTrace records, in order, what reached the game: its console's
@@ -36,7 +38,11 @@ func (f *fixture) consoleTrace(t *testing.T) *serverTrace {
 	port, err := fakedocker.ServeRCON("rcon-secret", func(command string) string {
 		at := len(trace.requests())
 		trace.mu.Lock()
-		trace.commands = append(trace.commands, tracedCommand{at, strings.Fields(command)[0]})
+		text := strings.Fields(command)[0]
+		if strings.HasSuffix(command, " cancelled.") {
+			text += " cancelled"
+		}
+		trace.commands = append(trace.commands, tracedCommand{at, text})
 		trace.mu.Unlock()
 		return ""
 	})
@@ -101,6 +107,8 @@ func (s *serverTrace) lines() []string {
 		}
 		container, action := path.Base(path.Dir(target)), path.Base(target)
 		switch {
+		case container == "images" && action == "create":
+			add("pull")
 		case container == s.f.game && (action == "stop" || action == "start"):
 			add(action)
 		case renamed[container] && (action == "start" || action == "rename"):
@@ -141,6 +149,8 @@ func TestWorkOnARestartingServer(t *testing.T) {
 		// between restarts; stale: one whose restart Ludock last saw long
 		// before that run, which counts as running normally.
 		running, brief, stale bool
+		scheduled             bool
+		status                string
 		trace                 []string
 	}{
 		{name: "running backup", kind: ops.KindBackup, running: true, trace: []string{"console say", "console save-all", "stop", "work", "start"}},
@@ -163,7 +173,11 @@ func TestWorkOnARestartingServer(t *testing.T) {
 		{name: "update", kind: ops.KindUpdate, input: func(_ *testing.T, f *fixture) map[string]any {
 			f.engine.AddImage("itzg/minecraft-server")
 			return withWarning(map[string]any{"request": map[string]any{"skipBackupConfirmation": "mc", "forceRecreate": true}})
-		}, trace: []string{"stop", "work", "start replacement", "rename replacement"}},
+		}, trace: []string{"pull", "stop", "work", "start replacement", "rename replacement"}},
+		{name: "scheduled newer image", kind: ops.KindUpdate, running: true, scheduled: true, trace: []string{"pull", "console say", "console save-all", "stop", "work", "start replacement", "rename replacement"}},
+		{name: "scheduled current image", kind: ops.KindUpdate, running: true, scheduled: true, status: ops.AlreadyCurrent, trace: []string{"pull"}},
+		{name: "cancelled scheduled update", kind: ops.KindUpdate, running: true, scheduled: true, status: ops.Cancelled, trace: []string{"pull", "console say", "console say cancelled"}},
+		{name: "scheduled update, slow download", kind: ops.KindUpdate, running: true, scheduled: true, status: slowDownload, trace: []string{"pull"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -190,9 +204,23 @@ func TestWorkOnARestartingServer(t *testing.T) {
 				f.engine.CrashLoop(f.game, true)
 			}
 			trace.start()
-			job := f.run(t, c.kind, input)
+			var job *ops.Job
+			if c.scheduled {
+				job = f.runScheduledUpdate(t, c.status)
+			} else {
+				job = f.run(t, c.kind, input)
+			}
 			if got := trace.lines(); !slices.Equal(got, c.trace) {
 				t.Errorf("trace:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(c.trace, "\n"))
+			}
+			if c.status == ops.Cancelled || c.status == slowDownload {
+				return
+			}
+			if c.status == ops.AlreadyCurrent {
+				if job.Status != ops.AlreadyCurrent {
+					t.Fatalf("%+v", job)
+				}
+				return
 			}
 			result := job.Result
 			if job.Status != ops.Succeeded || result.ForceStopped || result.WarnFailedNote != "" {
@@ -235,4 +263,136 @@ func TestWorkOnARestartingServer(t *testing.T) {
 			t.Fatalf("backup: %s %q", job.Status, job.Error)
 		}
 	}
+}
+
+func (f *fixture) scheduler() *schedules.Service {
+	return &schedules.Service{DB: f.jobs.DB, Authz: f.jobs.Authz, Identity: f.jobs.Identity, Servers: f.jobs.Servers,
+		Runner: f.runner, Locks: f.jobs.Locks, Console: console.Broadcaster{Runtime: f.jobs.Console}, Players: schedules.ServerPlayers{Servers: f.jobs.Servers, Players: f.jobs.Players}}
+}
+
+// Ludock restarts while a scheduled update downloads its image. Back within
+// five minutes of the scheduled time, the check runs again and the update
+// counts down; back later, the run is missed and nothing is updated.
+func TestUpdateCheckInterrupted(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprint("late ", late), func(t *testing.T) {
+			f := setup(t)
+			f.withPlayers(1)
+			scheduler := f.scheduler()
+			at := time.Now().UTC().Truncate(time.Minute).Add(2 * time.Minute)
+			item, err := scheduler.Create(ctx, f.admin, f.adminSession, f.serverID, schedules.Input{Kind: "once", Action: "update", Enabled: true,
+				Date: at.Format("2006-01-02"), Time: at.Format("15:04"), Timezone: "UTC", WaitForEmpty: &schedules.WaitForEmpty{Minutes: 5, Then: schedules.WaitRun}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.runner.Stop()
+			scheduler.Run(ctx, at.UnixMilli())
+			var id string
+			if err := f.jobs.DB.QueryRow("SELECT last_operation_id FROM schedules WHERE id=?", item.ID).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.jobs.DB.Exec("UPDATE operations SET status='running',phase='pulling' WHERE id=?", id); err != nil {
+				t.Fatal(err)
+			}
+			if late {
+				if _, err := f.jobs.DB.Exec("UPDATE schedules SET last_run_at=? WHERE id=?", time.Now().Add(-6*time.Minute).UnixMilli(), item.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := f.runner.Start(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+			check := finished(t, f.runner, id)
+			items, err := scheduler.List(ctx, f.admin, f.serverID)
+			if err != nil || len(items) != 1 {
+				t.Fatal(items, err)
+			}
+			if want := map[bool]string{false: ops.Succeeded, true: ops.Interrupted}[late]; check.Status != want || (items[0].WaitingUntil != 0) == late {
+				t.Fatalf("%+v, %+v", check, items[0])
+			}
+		})
+	}
+}
+
+// slowDownload is a scheduled update whose image arrives too late for its
+// first warning.
+const slowDownload = "slow download"
+
+// The check runs before the first warning, even when its lead is longer
+// than the player wait. Advancing the clock drives the real schedule and job.
+// A download that ends too late for that warning moves the run back instead
+// of shortening the countdown.
+func (f *fixture) runScheduledUpdate(t *testing.T, outcome string) *ops.Job {
+	t.Helper()
+	f.jobs.Servers.Looping = nil
+	source := f.withPlayers(1)
+	scheduler := f.scheduler()
+	at := time.Now().UTC().Truncate(time.Minute).Add(time.Hour)
+	if outcome == slowDownload {
+		at = at.Add(2*time.Minute - time.Hour)
+	}
+	input := schedules.Input{Kind: "once", Action: "update", Enabled: true, Date: at.Format("2006-01-02"), Time: at.Format("15:04"), Timezone: "UTC", CreateBackup: true,
+		Announcements: &schedules.Announcements{LeadMinutes: []int{5}}, WaitForEmpty: &schedules.WaitForEmpty{Minutes: 1, Then: schedules.WaitRun}}
+	if outcome == ops.AlreadyCurrent {
+		original := f.engine.Container(f.game)
+		f.engine.PublishImage(original.Config.Image, original.Image)
+	}
+	item, err := scheduler.Create(ctx, f.admin, f.adminSession, f.serverID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lastJob := func() *ops.Job {
+		var id string
+		if err := f.jobs.DB.QueryRow("SELECT last_operation_id FROM schedules WHERE id=?", item.ID).Scan(&id); err != nil {
+			items, _ := scheduler.List(ctx, f.admin, f.serverID)
+			t.Fatalf("expected queued job: %v %+v", err, items)
+		}
+		return finished(t, f.runner, id)
+	}
+	warning := at.Add(-4 * time.Minute).UnixMilli()
+	scheduler.Announce(ctx, warning)
+	scheduler.Wait()
+	scheduler.Run(ctx, warning)
+	check := lastJob()
+	scheduler.Announce(ctx, warning)
+	scheduler.Wait()
+	scheduler.Run(ctx, at.UnixMilli())
+	items, err := scheduler.List(ctx, f.admin, f.serverID)
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
+	if outcome == ops.AlreadyCurrent {
+		if reads, _ := source.counts(); reads != 0 || items[0].WaitingUntil != 0 || len(f.alerts) != 0 {
+			t.Fatal(items, reads, f.alerts)
+		}
+		return check
+	}
+	if check.Status != ops.Succeeded || items[0].WaitingUntil == 0 {
+		t.Fatal(check, items)
+	}
+	if outcome == slowDownload {
+		if late := items[0].WaitingUntil - at.Add(time.Minute).UnixMilli(); late < 2*60_000 {
+			t.Fatal("the countdown was cut short by", -late)
+		}
+		return nil
+	}
+	if outcome == ops.Cancelled {
+		if err := scheduler.CancelWait(ctx, f.admin, f.adminSession, f.serverID, item.ID, items[0].LastSlot); err != nil {
+			t.Fatal(err)
+		}
+		scheduler.Wait()
+	}
+	scheduler.Run(ctx, at.Add(time.Minute).UnixMilli())
+	if outcome == ops.Cancelled {
+		items, err = scheduler.List(ctx, f.admin, f.serverID)
+		if err != nil || len(items) != 1 || !strings.HasPrefix(items[0].LastResult, "Cancelled by admin") || items[0].LastOperation != nil {
+			t.Fatal(items, err)
+		}
+		return nil
+	}
+	job := lastJob()
+	if job.Recovery.BackupID == "" {
+		t.Fatalf("scheduled update did not back up: %+v", job)
+	}
+	return job
 }

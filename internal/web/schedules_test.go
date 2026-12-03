@@ -36,6 +36,10 @@ func TestSchedulesFollowActionGrants(t *testing.T) {
 	if response.StatusCode < 400 || !strings.Contains(readBody(t, response), "schedule-form") {
 		t.Fatal(response.StatusCode)
 	}
+	response = p.action("/servers/"+p.server+"/schedules", operator, scheduleForm(map[string][]string{"action": {"update"}}))
+	if response.StatusCode != http.StatusForbidden {
+		t.Fatal(response.StatusCode)
+	}
 	response = p.action("/servers/"+p.server+"/schedules", operator, scheduleForm(nil))
 	if response.StatusCode != http.StatusOK || !strings.Contains(response.Header.Get("HX-Redirect"), "saved=created") {
 		t.Fatal(response.StatusCode, readBody(t, response))

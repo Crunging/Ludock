@@ -56,6 +56,27 @@ type Input struct {
 	WaitForEmpty  *WaitForEmpty  `json:"waitForEmpty,omitempty"`
 }
 
+func (i Input) needsUpdateCheck() bool {
+	return i.Action == "update" && (i.WaitForEmpty != nil || i.Announcements != nil)
+}
+
+// UpdateHeadStart is how long before its run an update's check must be done
+// for the first warning to go out on time: zero when none comes before the
+// scheduled minute.
+func (i Input) UpdateHeadStart() int64 {
+	if i.Announcements == nil {
+		return 0
+	}
+	lead := slices.Max(i.Announcements.LeadMinutes)
+	if i.WaitForEmpty != nil {
+		lead -= i.WaitForEmpty.Minutes
+	}
+	if lead < 0 {
+		return 0
+	}
+	return int64(lead+1) * 60_000
+}
+
 // Clock returns the time-math view.
 func (i Input) Clock() schedtime.Input {
 	return schedtime.Input{Kind: i.Kind, Enabled: i.Enabled, Time: i.Time, Timezone: i.Timezone, Days: i.Days, Date: i.Date}
@@ -66,7 +87,7 @@ var (
 	datePattern = regexp.MustCompile(`^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$`)
 )
 
-var Actions = []string{"start", "stop", "restart", "backup", "command"}
+var Actions = []string{"start", "stop", "restart", "update", "backup", "command"}
 
 // MaxCommandLength is the longest scheduled console command, in characters.
 const MaxCommandLength = 500
@@ -77,7 +98,7 @@ var DefaultLeadMinutes = []int{5, 1}
 // Disconnects reports whether an action stops a running server, which is
 // what warnings and waiting for an empty server are for.
 func Disconnects(action string) bool {
-	return action == "restart" || action == "stop" || action == "backup"
+	return action == "restart" || action == "stop" || action == "backup" || action == "update"
 }
 
 // Considerate gives a new schedule the polite choices its game allows:
@@ -162,12 +183,12 @@ func (i *Input) Validate() error {
 	if err := i.validateCommand(); err != nil {
 		return err
 	}
-	if i.CreateBackup && i.Action != "restart" {
-		return invalid("Backup before restart is only available for restart schedules")
+	if i.CreateBackup && i.Action != "restart" && i.Action != "update" {
+		return invalid("Back up first is only available for restarts and updates")
 	}
 	if wait := i.WaitForEmpty; wait != nil {
 		if !Disconnects(i.Action) {
-			return invalid("Waiting for an empty server is only available for restarts, stops, and backups")
+			return invalid("Waiting for an empty server is only available for restarts, stops, backups, and updates")
 		}
 		if wait.Minutes < 1 || wait.Minutes > MaxWaitMinutes {
 			return apperr.Newf("INVALID_REQUEST", 400, "Wait between 1 and %d minutes for players to leave", MaxWaitMinutes)
@@ -182,7 +203,7 @@ func (i *Input) Validate() error {
 	}
 	if i.Announcements != nil {
 		if !Disconnects(i.Action) {
-			return invalid("Warnings are only available for restarts, stops, and backups")
+			return invalid("Warnings are only available for restarts, stops, backups, and updates")
 		}
 		if i.Announcements.LeadMinutes == nil {
 			i.Announcements.LeadMinutes = slices.Clone(DefaultLeadMinutes)

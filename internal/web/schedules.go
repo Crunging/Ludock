@@ -17,12 +17,12 @@ import (
 )
 
 var scheduleActionCapabilities = map[string]authz.Capability{"start": authz.ServerStart, "stop": authz.ServerStop,
-	"restart": authz.ServerRestart, "backup": authz.BackupsCreate, "command": authz.ConsoleExecute}
+	"restart": authz.ServerRestart, "update": authz.ServerUpdate, "backup": authz.BackupsCreate, "command": authz.ConsoleExecute}
 
-func scheduleActions(view *servers.View) []string {
+func scheduleActions(view *servers.View, updateAvailable bool) []string {
 	var actions []string
 	for _, action := range schedules.Actions {
-		if (action == "command" && view.Console == nil) || view.Refuses(action) || (action == "backup" && !canBeBackedUp(view)) {
+		if (action == "update" && !updateAvailable) || (action == "command" && view.Console == nil) || view.Refuses(action) || (action == "backup" && !canBeBackedUp(view)) {
 			continue
 		}
 		if can(view, scheduleActionCapabilities[action]) {
@@ -54,12 +54,30 @@ func scheduleRefusal(view *servers.View, input schedules.Input) error {
 	return nil
 }
 
+func (s *Server) checkSchedule(r *http.Request, request *Request, d *views.ServerDetail, input schedules.Input) error {
+	if err := scheduleRefusal(&d.Row.Server, input); err != nil {
+		return err
+	}
+	if input.Action != "update" {
+		return nil
+	}
+	server, _, err := s.resolveFresh(r, request, d.Row.Server.ID, authz.ServerUpdate)
+	if err != nil {
+		return err
+	}
+	if d.UndoBlocked {
+		return apperr.New("UNDO_BLOCKED", 409, "Complete the earlier restore before scheduling an update")
+	}
+	_, err = s.App.Updates.Check(r.Context(), server)
+	return err
+}
+
 // scheduleForm opens on a daily restart, backing up first when this person
 // may and the server can be backed up, and as considerate to players as the
 // game allows.
-func (s *Server) scheduleForm(r *http.Request, d *views.ServerDetail) views.ScheduleForm {
+func (s *Server) scheduleForm(r *http.Request, request *Request, d *views.ServerDetail) views.ScheduleForm {
 	view := &d.Row.Server
-	form := s.scheduleFormBase(d)
+	form := s.scheduleFormBase(r, request, d)
 	input := schedules.Input{Kind: "recurring", Enabled: true, Time: "08:00", Days: []int{0, 1, 2, 3, 4, 5, 6}}
 	if slices.Contains(form.Actions, "restart") {
 		input.Action = "restart"
@@ -79,9 +97,17 @@ func (s *Server) scheduleForm(r *http.Request, d *views.ServerDetail) views.Sche
 }
 
 // scheduleFormBase is the schedule form without its input.
-func (s *Server) scheduleFormBase(d *views.ServerDetail) views.ScheduleForm {
+func (s *Server) scheduleFormBase(r *http.Request, request *Request, d *views.ServerDetail) views.ScheduleForm {
 	view := &d.Row.Server
-	return views.ScheduleForm{ServerID: view.ID, Actions: scheduleActions(view),
+	updateAvailable := false
+	if d.Admin && !d.DiscoveryUnavailable && !d.UndoBlocked && view.BindingStatus == "active" && !view.Refuses("update") {
+		server, err := s.App.Servers.VerifyAuthorized(r.Context(), request.User(), view.ID, authz.ServerUpdate, -1)
+		if err == nil {
+			// Work in progress refuses an update now, not one scheduled for later.
+			updateAvailable = s.App.Updates.Capability(r.Context(), server, func() bool { return false }).Available
+		}
+	}
+	return views.ScheduleForm{ServerID: view.ID, Actions: scheduleActions(view, updateAvailable),
 		CanCreateBackup: canBeBackedUp(view) && can(view, authz.BackupsCreate), UndoBlocked: d.UndoBlocked,
 		CanAnnounce: canWarn(view), CanWait: s.App.Players.Source.Lists(view.Container),
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable}
@@ -118,7 +144,7 @@ func (s *Server) schedulesView(r *http.Request, request *Request, d *views.Serve
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable, Now: db.Now(), CanResume: map[string]bool{}, CanCancelWait: map[string]bool{},
 		Viewer: request.User().ID, Admin: request.User().Role == db.RoleAdmin,
 		ShowReplies: can(view, authz.ConsoleExecute),
-		Form:        s.scheduleForm(r, d)}
+		Form:        s.scheduleForm(r, request, d)}
 	switch query.Get("saved") {
 	case "created":
 		v.Message = "Schedule created."
@@ -135,7 +161,7 @@ func (s *Server) schedulesView(r *http.Request, request *Request, d *views.Serve
 		if item.CompletedAt == 0 && item.NextRunUnavailableReason == "" {
 			v.SameTime[item.ID] = views.SameTimeNote(times, item.Input, item.ID, list)
 		}
-		v.CanResume[item.ID] = canRunSchedule(view, item.Input)
+		v.CanResume[item.ID] = slices.Contains(v.Form.Actions, item.Action) && canRunSchedule(view, item.Input)
 		v.CanCancelWait[item.ID] = item.WaitingUntil != 0 && s.App.Schedules.CanCancelWait(r.Context(), request.User(), &item)
 	}
 	// Someone else's schedule opens as the highlighted row, with who can
@@ -179,8 +205,14 @@ func (s *Server) scheduleList(w http.ResponseWriter, r *http.Request, request *R
 // dropped, as the form hides them.
 func parseSchedule(r *http.Request) (schedules.Input, string, error) {
 	input := schedules.Input{Kind: r.PostFormValue("kind"), Action: r.PostFormValue("action"), Time: r.PostFormValue("time"),
-		Timezone: strings.TrimSpace(r.PostFormValue("timezone")), CreateBackup: r.PostFormValue("createBackup") == "true",
-		Enabled: r.PostFormValue("enabled") != "false"}
+		Timezone: strings.TrimSpace(r.PostFormValue("timezone")),
+		Enabled:  r.PostFormValue("enabled") != "false"}
+	switch input.Action {
+	case "update":
+		input.CreateBackup = r.PostFormValue("updateBackup") == "true"
+	case "restart":
+		input.CreateBackup = r.PostFormValue("createBackup") == "true"
+	}
 	// The draft keeps both the days and the date, so switching kinds and
 	// back loses neither; draftForSave drops the unused one.
 	input.Date = r.PostFormValue("date")
@@ -207,9 +239,6 @@ func parseSchedule(r *http.Request) (schedules.Input, string, error) {
 		}
 	}
 	leads := r.PostFormValue("leadMinutes")
-	if input.Action != "restart" {
-		input.CreateBackup = false
-	}
 	if schedules.Disconnects(input.Action) && r.PostFormValue("announce") == "true" {
 		var minutes []int
 		for _, part := range strings.Split(leads, ",") {
@@ -253,7 +282,7 @@ func (s *Server) saveSchedule(w http.ResponseWriter, r *http.Request, request *R
 		return
 	}
 	serverID := d.Row.Server.ID
-	form := s.scheduleFormBase(d)
+	form := s.scheduleFormBase(r, request, d)
 	form.EditID = scheduleID
 	input, leads, parseErr := parseSchedule(r)
 	form.Input, form.LeadText = input, leads
@@ -295,7 +324,7 @@ func (s *Server) saveSchedule(w http.ResponseWriter, r *http.Request, request *R
 		err = apperr.New("INVALID_REQUEST", 400, "This server's game console doesn't accept commands")
 	}
 	if err == nil {
-		err = scheduleRefusal(&d.Row.Server, input)
+		err = s.checkSchedule(r, request, d, input)
 	}
 	if err == nil {
 		if scheduleID == "" {
@@ -383,7 +412,7 @@ func (s *Server) resumeRefusal(r *http.Request, request *Request) error {
 	}
 	for _, item := range list {
 		if item.ID == r.PathValue("schedule") {
-			return scheduleRefusal(&d.Row.Server, item.Input)
+			return s.checkSchedule(r, request, d, item.Input)
 		}
 	}
 	return nil

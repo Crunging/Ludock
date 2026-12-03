@@ -286,6 +286,18 @@ typed. Any 2xx answer counts as delivered, and redirects aren't followed.
 
 ## Updates
 
+Administrators can schedule **Update** on a server’s **Schedules** tab.
+Ludock pulls its image before waiting for players or warning them. If a warning
+is due before the scheduled time, the download starts ahead of that warning,
+and one that finishes too late for it moves the run back, so players still get
+their whole wait and warning. An unchanged image ends the run as **Already up
+to date**. With a newer image,
+the schedule follows its player and backup choices and uses the update process
+below. If another tool changes the checked image before the update, the run
+fails instead of installing a different image. If Ludock restarts during the
+download, it downloads again once back, unless more than five minutes have
+passed since the scheduled time; then the run is missed.
+
 **Update server** (**Update image** for a game Ludock doesn't know) pulls the
 tag the container was created from and, if the image changed, replaces the
 container:
