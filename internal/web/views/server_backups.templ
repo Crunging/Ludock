@@ -733,6 +733,9 @@ templ BackupFolder(b BackupBrowser) {
 								<small>{ ItemCount(entry.Items) }</small>
 							} else {
 								<span>{ entry.Name }</span>
+								if entry.Type == "symlink" {
+									<small>symbolic link</small>
+								}
 							}
 						</div>
 						<span>{ FormatBytes(entry.Size) }</span>
@@ -813,7 +816,7 @@ templ checkOption(option ConfirmOption) {
 // restoreItem restores one file or folder after the confirmation dialog,
 // which offers a backup of the current data first.
 templ restoreItem(b BackupBrowser, item backups.ArchiveEntry) {
-	{{ kind := map[bool]string{true: "folder", false: "file"}[item.Type == "directory"] }}
+	{{ kind := map[string]string{"directory": "folder", "file": "file", "symlink": "symbolic link"}[item.Type] }}
 	<form
 		hx-post={ "/servers/" + b.ServerID + "/restores" }
 		hx-target="#detail-status"

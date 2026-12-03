@@ -90,12 +90,15 @@ func MappedHeader(header *tarstream.Header, name string) (*tarstream.Header, err
 			pax[record] = text
 		}
 	}
-	return &tarstream.Header{Name: name, Type: header.Type, Size: header.Size, Mode: header.Mode, UID: uid, GID: gid,
+	linkname := ""
+	if header.Type == "symlink" {
+		linkname = header.Linkname
+	}
+	return &tarstream.Header{Name: name, Linkname: linkname, Type: header.Type, Size: header.Size, Mode: header.Mode, UID: uid, GID: gid,
 		MtimeSeconds: mtime, PAX: pax}, nil
 }
 
-// ValidateEntry accepts only regular files and directories inside the
-// recorded roots.
+// ValidateEntry checks the type, metadata and path inside the recorded roots.
 func ValidateEntry(header *tarstream.Header, roots []Root) error {
 	_, err := validEntry(header, roots)
 	return err
@@ -128,8 +131,12 @@ func validEntry(header *tarstream.Header, roots []Root) (entryMeta, error) {
 	if name != "snapshot" && (!strings.HasPrefix(name, "snapshot/") || !slices.ContainsFunc(roots, func(root Root) bool { return parts[1] == root.ID })) {
 		return meta, fail("UNSAFE_ARCHIVE", "The archive has a file outside the server’s data folders.")
 	}
-	if header.Type != "file" && header.Type != "directory" {
-		return meta, fail("UNSAFE_ARCHIVE", "Ludock backs up and restores only ordinary files and folders, and found something else, such as a symbolic link, a hard link, or a device file.")
+	if header.Type == "symlink" {
+		if header.Size != 0 || !tarstream.ValidLinkTarget(header.Linkname) || meta.access != "" || meta.def != "" {
+			return meta, fail("UNSAFE_ARCHIVE", "The archive contains an invalid symbolic link.")
+		}
+	} else if header.Type != "file" && header.Type != "directory" {
+		return meta, fail("UNSAFE_ARCHIVE", "The archive contains an unsupported entry, such as a hard link or a special file.")
 	}
 	// Backups leave Ludock's own folders out, and restores never write them.
 	if slices.ContainsFunc(parts, helper.Reserved) {
@@ -148,12 +155,56 @@ func validEntry(header *tarstream.Header, roots []Root) (entryMeta, error) {
 // Tests lower it.
 var maxEntries = 100000
 
+type archivePaths struct {
+	entries  map[string]string
+	hasLinks bool
+}
+
+func (paths *archivePaths) add(name, kind string) error {
+	if paths.entries == nil {
+		paths.entries = map[string]string{}
+	}
+	if paths.entries[name] != "" || len(paths.entries) >= maxEntries {
+		return fail("UNSAFE_ARCHIVE", "The archive has duplicate paths or too many entries.")
+	}
+	if paths.hasLinks {
+		if err := paths.checkParents(name); err != nil {
+			return err
+		}
+	}
+	paths.entries[name] = kind
+	paths.hasLinks = paths.hasLinks || kind == "symlink"
+	return nil
+}
+
+func (paths *archivePaths) checkParents(name string) error {
+	for i := strings.LastIndexByte(name, '/'); i >= 0; i = strings.LastIndexByte(name, '/') {
+		name = name[:i]
+		if paths.entries[name] == "symlink" {
+			return fail("UNSAFE_ARCHIVE", "An archive path passes through a symbolic link.")
+		}
+	}
+	return nil
+}
+
+// A link can arrive after its descendants, even if every earlier entry was safe.
+func (paths *archivePaths) checkLinks() error {
+	if paths.hasLinks {
+		for name := range paths.entries {
+			if err := paths.checkParents(name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // errGrown is an archive larger than its recorded size.
 var errGrown = fail("INVALID_BACKUP", "The backup archive is larger than when it was made.")
 
 // validateStream is ValidateStream that also shows onEntry each valid entry.
 func validateStream(input io.Reader, roots []Root, maxBytes int64, onChunk func([]byte), onEntry func(*tarstream.Header)) (map[string]int64, error) {
-	names := map[string]bool{}
+	names := archivePaths{}
 	found := map[string]bool{}
 	// staged estimates each root's extracted size in 4 KiB filesystem
 	// blocks, at least one per entry, so a restore that cannot fit is
@@ -165,10 +216,9 @@ func validateStream(input io.Reader, roots []Root, maxBytes int64, onChunk func(
 			return err
 		}
 		name := strings.TrimSuffix(header.Name, "/")
-		if names[name] || len(names) >= maxEntries {
-			return fail("UNSAFE_ARCHIVE", "The archive has duplicate paths or too many entries.")
+		if err := names.add(name, header.Type); err != nil {
+			return err
 		}
-		names[name] = true
 		if onEntry != nil {
 			onEntry(header)
 		}
@@ -199,6 +249,9 @@ func validateStream(input io.Reader, roots []Root, maxBytes int64, onChunk func(
 			return nil, err
 		}
 		return nil, fail("INVALID_BACKUP", "The backup archive is invalid or truncated.")
+	}
+	if err := names.checkLinks(); err != nil {
+		return nil, err
 	}
 	for _, root := range roots {
 		if !found[root.ID] {

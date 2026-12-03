@@ -51,7 +51,14 @@ func (f *fixture) staged() bool {
 // puts the current copy back.
 func TestRestoreItem(t *testing.T) {
 	f := setup(t)
+	link := filepath.Join(f.data, "world", "alias")
+	if err := os.Symlink("../missing", link); err != nil {
+		t.Fatal(err)
+	}
 	backupID, rootID := f.itemBackup(t)
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
 	input := map[string]any{"backupId": backupID, "root": rootID, "item": "world/level.dat"}
 	f.mu.Lock()
 	f.failStep = helper.RestoreMoveNew
@@ -83,6 +90,13 @@ func TestRestoreItem(t *testing.T) {
 	safety, err := f.jobs.Backups.Get(ctx, f.serverID, backedUp.Result.SafetyBackupID)
 	if err != nil || safety.Reason != "restore" || safety.State != "complete" {
 		t.Fatal(safety, err)
+	}
+	input["item"], input["createBackup"] = "world", false
+	if job := f.run(t, "restore", input); job.Status != ops.Succeeded {
+		t.Fatal(job.Error)
+	}
+	if target, err := os.Readlink(link); err != nil || target != "../missing" {
+		t.Fatal("folder restore lost its link")
 	}
 }
 

@@ -1,8 +1,10 @@
 package backups
 
 import (
+	"bytes"
 	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/Crunging/Ludock/internal/apperr"
@@ -46,5 +48,37 @@ func TestEntryACLsFromGNUTarAndBSDTar(t *testing.T) {
 				t.Errorf("%s %s:\n%q\n%q", archive, name, got[name], acls)
 			}
 		}
+	}
+}
+
+// A link is a leaf in either archive order, and only its target text carries data.
+func TestValidateArchiveLinks(t *testing.T) {
+	root := tarstream.Header{Name: "snapshot/root-0/", Type: "directory"}
+	link := tarstream.Header{Name: root.Name + "alias", Type: "symlink", Linkname: "/missing"}
+	child := tarstream.Header{Name: link.Name + "/sub/file", Type: "file"}
+	for scenario, entries := range map[string][]tarstream.Header{
+		"child after link": {link, child}, "child before link": {child, link},
+		"empty":     {{Name: link.Name, Type: "symlink"}},
+		"oversize":  {{Name: link.Name, Type: "symlink", Linkname: strings.Repeat("x", 4096)}},
+		"NUL":       {{Name: link.Name, Type: "symlink", PAX: map[string]string{"linkpath": "abc\x00def"}}},
+		"size":      {{Name: link.Name, Type: "symlink", Size: 1, Linkname: "abc"}},
+		"hard link": {{Name: link.Name, Type: "link", Linkname: "abc"}},
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			var archive bytes.Buffer
+			for _, header := range append([]tarstream.Header{root}, entries...) {
+				block, err := tarstream.EncodeHeader(header)
+				if err != nil {
+					t.Fatal(err)
+				}
+				archive.Write(block)
+				archive.Write(make([]byte, header.Size))
+				archive.Write(tarstream.Padding(header.Size))
+			}
+			archive.Write(tarstream.End())
+			if _, err := validateStream(&archive, []Root{{ID: "root-0"}}, 1<<20, nil, nil); err == nil {
+				t.Fatal("accepted invalid archive")
+			}
+		})
 	}
 }

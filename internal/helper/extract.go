@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/Crunging/Ludock/internal/tarstream"
 	"golang.org/x/sys/unix"
 )
 
@@ -28,6 +29,7 @@ type ExtractRequest struct {
 // extractor refuses one with a missing or null number, except mtime. ACL and
 // DefaultACL are the entry's ACLs in ACLText's form, if it has them.
 type ExtractRecord struct {
+	LinkTarget []byte   `json:"linkTarget,omitempty"`
 	ACL        string   `json:"acl,omitempty"`
 	DefaultACL string   `json:"defaultAcl,omitempty"`
 	GID        *int64   `json:"gid"`
@@ -61,14 +63,17 @@ func (r *ExtractRecord) acls() (entryACLs, bool) {
 
 type entryACLs struct{ access, def []aclEntry }
 
-// checked returns the record's numbers when it is a file or directory with
-// all of them in range.
+// checked validates the entry type and its numeric fields.
 func (r *ExtractRecord) checked() (size, uid, gid, mode int64, ok bool) {
 	size, okSize := inRange(r.Size, 0, 1<<53-1)
 	uid, okUID := inRange(r.UID, 0, 4294967294)
 	gid, okGID := inRange(r.GID, 0, 4294967294)
 	mode, okMode := inRange(r.Mode, -(1<<53 - 1), 1<<53-1)
-	ok = (r.Type == "file" || r.Type == "directory") && okSize && okUID && okGID && okMode
+	validType := r.Type == "file" || r.Type == "directory"
+	if r.Type == "symlink" {
+		validType = size == 0 && tarstream.ValidLinkTarget(string(r.LinkTarget)) && r.ACL == "" && r.DefaultACL == ""
+	}
+	ok = validType && okSize && okUID && okGID && okMode
 	return size, uid, gid, mode, ok
 }
 
@@ -427,6 +432,21 @@ func (x *extractor) run(argument string, stdin io.Reader) error {
 			}
 			x.t.close(directory)
 			directories = append(directories, directoryRecord{names, uid, gid, mode, record.Mtime, acls})
+		} else if record.Type == "symlink" {
+			if err := unix.Symlinkat(string(record.LinkTarget), int(owner), name); err != nil {
+				return err
+			}
+			if err := unix.Fchownat(int(owner), name, int(uid), int(gid), unix.AT_SYMLINK_NOFOLLOW); err != nil {
+				return err
+			}
+			if record.Mtime != nil {
+				sec := math.Floor(*record.Mtime)
+				ts := unix.Timespec{Sec: int64(sec), Nsec: int64((*record.Mtime - sec) * 1e9)}
+				err := unix.UtimesNanoAt(int(owner), name, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW)
+				if err != nil && !errors.Is(err, unix.ENOSYS) && !errors.Is(err, unix.EOPNOTSUPP) {
+					return err
+				}
+			}
 		} else {
 			file, err := x.t.openAt(owner, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 			if err != nil {

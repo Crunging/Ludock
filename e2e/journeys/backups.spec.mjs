@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, asAdmin, serverRow, openServer, expectOperationSucceeded, signIn, createUser, shareServer, fake, restoreServer } from "./fixtures.mjs";
 
@@ -194,6 +194,8 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   mkdirSync(join(folder, "world"), { recursive: true });
   writeFileSync(level, "yesterday's world");
   writeFileSync(notes, "yesterday's notes");
+  const link = join(folder, "current");
+  symlinkSync("private-world-target", link);
   mkdirSync(join(folder, "chunks"));
   for (let index = 1; index <= 501; index++) writeFileSync(join(folder, "chunks", `chunk-${index}.dat`), "");
 
@@ -206,15 +208,30 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   await page.getByRole("link", { name: "Dismiss" }).click();
   writeFileSync(level, "today's world");
   writeFileSync(notes, "today's notes");
+  unlinkSync(link);
+  symlinkSync("changed", link);
 
   // Browsing a backup changes nothing and walks it folder by folder.
   const backupCount = await page.locator("#backup-list tbody tr").count();
   await (await menuItem(page.locator("#backup-list tbody tr").first(), "link", "Browse files")).click();
   await expect(page.getByRole("heading", { name: /^Backup from/ })).toBeVisible();
   const names = page.locator("#backup-folder .file-row__name");
-  await expect(names.filter({ hasText: "restore-one" })).toContainText("505 items");
+  await expect(names.filter({ hasText: "restore-one" })).toContainText("506 items");
   await page.getByRole("link", { name: "restore-one", exact: true }).click();
-  await expect(names).toHaveText(["chunks 501 items", "world 1 item", "notes.txt"]);
+  await expect(names).toHaveText(["chunks 501 items", "world 1 item", "current symbolic link", "notes.txt"]);
+
+  await expect(page.locator("#backup-folder")).not.toContainText("private-world-target");
+  const browseURL = page.url();
+  const linkRow = page.locator("#backup-folder .file-row").filter({ has: page.getByRole("button", { name: "Actions for current" }) });
+  await linkRow.getByRole("button", { name: "Actions for current" }).click();
+  await expect(linkRow.getByRole("link", { name: "Download" })).toHaveCount(0);
+  await linkRow.getByRole("button", { name: "Restore…" }).click();
+  const restoreLink = page.getByRole("dialog", { name: "Restore the symbolic link “current”?" });
+  await restoreLink.getByLabel("Back up first").uncheck();
+  await restoreLink.getByRole("button", { name: "Restore symbolic link" }).click();
+  await expectOperationSucceeded(page);
+  expect(readlinkSync(link)).toBe("private-world-target");
+  await page.goto(browseURL);
 
   // Items past the first page can be restored too.
   await page.getByRole("link", { name: "chunks", exact: true }).click();

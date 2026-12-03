@@ -144,8 +144,7 @@ var Integrations = []Integration{
 			PasswordEnvCandidates: []string{"RUST_RCON_PASSWORD", "RCON_PASSWORD"}}},
 	{GameType: "7-days-to-die", StopTimeoutSeconds: 180, Name: "7 Days to Die", GamePort: &Port{26900, "tcp"},
 		Repositories: []string{"vinanrra/7dtd-server"}, Aliases: []string{"7dtd"},
-		// LinuxGSM's download in serverfiles also holds the game's config;
-		// its log folder holds a link, which stops every backup.
+		// LinuxGSM's download in serverfiles also holds the game's config.
 		ServerFiles: []string{"/home/sdtdserver/serverfiles", "/home/sdtdserver/lgsm/backup", "/home/sdtdserver/log"},
 		// The image leaves TelnetPassword empty, so the game takes Telnet
 		// without one, inside its container only.

@@ -111,6 +111,7 @@ func TestPlanRefusesNestedAndOverlappingRoots(t *testing.T) {
 	}
 }
 
+// Snapshot metadata and link targets survive validation and staging on a real filesystem.
 func TestSnapshotValidateAndStageRoundTrip(t *testing.T) {
 	engine, client := startHelpers(t)
 	base := t.TempDir()
@@ -118,6 +119,22 @@ func TestSnapshotValidateAndStageRoundTrip(t *testing.T) {
 	os.MkdirAll(filepath.Join(data, "world"), 0o755)
 	os.WriteFile(filepath.Join(data, "world", "level.dat"), []byte("level"), 0o644)
 	os.WriteFile(filepath.Join(data, "server.properties"), []byte("motd=hi"), 0o640)
+	outside := filepath.Join(base, "outside")
+	if err := os.WriteFile(outside, []byte("untouched"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	links := map[string]string{"relative": "world/../server.properties", "absolute": outside, "dangling": "missing",
+		"world/to-folder": "../world", "long": strings.Repeat("a", 200), "raw": "\xff", "long-raw": strings.Repeat("a", 100) + "\xff"}
+	for name, target := range links {
+		path := filepath.Join(data, name)
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		ts := unix.Timespec{Sec: 1234567890, Nsec: 500000000}
+		if err := unix.UtimesNanoAt(unix.AT_FDCWD, path, []unix.Timespec{ts, ts}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// whitelist.json's ACL lets user 4242 read, holds the owning group's
 	// rw- to read by its mask, and shuts out group 4343, which others may
 	// read: its mode shows 0644. world's default ACL is what files made in
@@ -255,6 +272,33 @@ func TestSnapshotValidateAndStageRoundTrip(t *testing.T) {
 	if info, _ := os.Stat(filepath.Join(data, stage, "new", "server.properties")); info == nil || info.Mode().Perm() != 0o640 {
 		t.Fatal("mode not restored")
 	}
+	for _, step := range []string{helper.RestoreMoveOld, helper.RestoreMoveNew} {
+		request := helper.RestoreRequest{Root: rootPath, Base: helperBase(roots[0]), Stage: stage, Operation: step}
+		if _, err := helpers.Exec(ctx, writer.Container, helper.Command("restore", request), nil); err != nil {
+			t.Fatal(step, err)
+		}
+	}
+	for name, target := range links {
+		path := filepath.Join(data, name)
+		if got, err := os.Readlink(path); err != nil || got != target {
+			t.Errorf("%s: link target changed", name)
+		}
+		var original, restored unix.Stat_t
+		if unix.Lstat(filepath.Join(data, stage, "old", name), &original) != nil || unix.Lstat(path, &restored) != nil ||
+			restored.Uid != original.Uid || restored.Gid != original.Gid || restored.Mtim != original.Mtim {
+			t.Errorf("%s: link metadata changed", name)
+		}
+	}
+	if contents, err := os.ReadFile(outside); err != nil || string(contents) != "untouched" {
+		t.Fatal("outside file changed")
+	}
+	if info, err := os.Stat(outside); err != nil || info.ModTime().Unix() == 1234567890 {
+		t.Fatal("outside timestamp changed")
+	}
+	request := helper.RestoreRequest{Root: rootPath, Base: helperBase(roots[0]), Stage: stage, Operation: helper.RestoreCleanup}
+	if _, err := helpers.Exec(ctx, writer.Container, helper.Command("restore", request), nil); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := helpers.ExtractToStage(ctx, destination, id, writer.Container, []StageTarget{{Root: roots[0], Path: rootPath}}, ".ludock-restore-1f9619ff-8b86-4011-b42d-00c04fc964ff", roots, 1<<30, 0, strings.Repeat("1", 64), nil); err == nil {
 		t.Fatal("changed checksum accepted")
 	}
@@ -346,12 +390,18 @@ func TestSnapshotValidateAndStageRoundTrip(t *testing.T) {
 
 }
 
-func TestSnapshotRejectsSymlinksInData(t *testing.T) {
+// A regular file with another name prevents publication of the backup.
+func TestSnapshotRejectsHardLinksInData(t *testing.T) {
 	_, client := startHelpers(t)
 	base := t.TempDir()
 	data := filepath.Join(base, "game")
 	os.MkdirAll(data, 0o755)
-	os.Symlink("/etc/passwd", filepath.Join(data, "escape"))
+	if err := os.WriteFile(filepath.Join(base, "outside"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(base, "outside"), filepath.Join(data, "second")); err != nil {
+		t.Fatal(err)
+	}
 	destination := filepath.Join(base, "backups")
 	os.MkdirAll(destination, 0o755)
 	storage := &Storage{Roots: []string{destination}, Own: self.New(nil, "")}

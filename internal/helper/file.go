@@ -361,6 +361,10 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 		return errors.New("the archive has too many entries or directories")
 	}
 	file, err := h.t.openAt(parent, name, fileFlags, 0)
+	link := errors.Is(err, unix.ELOOP) && h.request.Operation == "backup"
+	if link {
+		file, err = h.t.openAt(parent, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	}
 	if err != nil {
 		return err
 	}
@@ -376,6 +380,10 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 		} else if !same {
 			return errMounted
 		}
+	}
+	if link {
+		defer h.t.close(file)
+		return h.archiveLink(file, relative, info)
 	}
 	if isDir(info) {
 		if err := h.header(relative+"/", file, info, true); err != nil {
@@ -395,7 +403,7 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 		}
 	} else {
 		if !isRegular(info) || info.Nlink != 1 {
-			return errors.New("archive cannot include symbolic links, hard links, or special files")
+			return errors.New("archive cannot include hard links or special files")
 		}
 		if err := h.header(relative, file, info, false); err != nil {
 			return err
@@ -409,6 +417,25 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 	}
 	h.t.close(file)
 	return nil
+}
+
+// An empty readlinkat path reads the pinned link even if its name changes.
+func (h *fileHelper) archiveLink(file fd, relative string, info *unix.Stat_t) error {
+	if !isSymlink(info) {
+		return errUnsafe
+	}
+	var target [tarstream.MaxLinkTarget + 1]byte
+	n, err := unix.Readlinkat(int(file), "", target[:])
+	if err != nil || n == 0 || n == len(target) {
+		return errUnsafe
+	}
+	header, err := tarstream.EncodeHeader(tarstream.Header{Name: relative, Type: "symlink", Linkname: string(target[:n]),
+		Mode: int64(info.Mode & 0o777), UID: int64(info.Uid), GID: int64(info.Gid), MtimeSeconds: float64(info.Mtim.Sec) + float64(info.Mtim.Nsec)/1e9})
+	if err != nil {
+		return err
+	}
+	_, err = h.out.Write(header)
+	return err
 }
 
 func (h *fileHelper) removeEntry(parent fd, name string, depth int) error {

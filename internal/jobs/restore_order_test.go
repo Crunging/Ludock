@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/Crunging/Ludock/internal/backups"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/db/dbtest"
@@ -861,18 +863,37 @@ func TestUndoAfterInterruptedMove(t *testing.T) {
 				os.WriteFile(filepath.Join(f.data, "server.properties"), []byte("new run"), 0o644)
 				os.Link(filepath.Join(f.data, "server.properties"), filepath.Join(f.data, "linked"))
 			}, refusal: backups.ErrUndoClashUnsafe.Message, afterStop: true},
-		// A staged original that is a link is refused before the stop, and
+		// A staged original that is a special file is refused before the stop, and
 		// before players are warned.
-		{name: "staged link", state: &restoreRecovery{Status: "replacing", Roots: []journal{{Phase: "moving_old"}}},
+		{name: "staged special file", state: &restoreRecovery{Status: "replacing", Roots: []journal{{Phase: "moving_old"}}},
 			arrange: func(t *testing.T, f *fixture, stage, _ string) {
 				relocate(t, filepath.Join(f.data, "server.properties"), filepath.Join(stage, "old", "server.properties"))
-				os.Symlink("server.properties", filepath.Join(stage, "old", "latest"))
+				if err := unix.Mkfifo(filepath.Join(stage, "old", "pipe"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}, refusal: backups.ErrUndoEntryUnsafe.Message},
-		{name: "staged link, warned first", state: &restoreRecovery{Status: "replacing", Roots: []journal{{Phase: "moving_old"}}},
+		{name: "staged special file, warned first", state: &restoreRecovery{Status: "replacing", Roots: []journal{{Phase: "moving_old"}}},
 			arrange: func(t *testing.T, f *fixture, stage, _ string) {
 				relocate(t, filepath.Join(f.data, "server.properties"), filepath.Join(stage, "old", "server.properties"))
-				os.Symlink("server.properties", filepath.Join(stage, "old", "latest"))
+				if err := unix.Mkfifo(filepath.Join(stage, "old", "pipe"), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}, refusal: backups.ErrUndoEntryUnsafe.Message, warn: true},
+		{name: "staged symbolic link returned", state: &restoreRecovery{Status: "replacing", Roots: []journal{{Phase: "moving_old"}}},
+			arrange: func(t *testing.T, f *fixture, stage, _ string) {
+				relocate(t, filepath.Join(f.data, "world"), filepath.Join(stage, "old", "world"))
+				if err := os.Symlink("missing", filepath.Join(stage, "old", "latest")); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if target, err := os.Readlink(filepath.Join(f.data, "latest")); err != nil || target != "missing" {
+						t.Error("undo did not return the original link")
+					}
+				})
+			}, aside: map[string]string{"world/level.dat": "new run"},
+			trace: []string{"stageExists game: replacing moving_old unsafe", "checkReturn game: replacing moving_old unsafe",
+				"stageExists game: replacing moving_old unsafe", "checkReturn game: replacing moving_old unsafe", "rollbackOld game: rolling_back rolling_back unsafe",
+				"cleanup game: rolling_back rolled_back unsafe"}},
 		{name: "hard-linked until the game stops", state: &restoreRecovery{Status: "replacing", Roots: []journal{{Phase: "moving_old"}}},
 			arrange: func(t *testing.T, f *fixture, stage, _ string) {
 				relocate(t, filepath.Join(f.data, "server.properties"), filepath.Join(stage, "old", "server.properties"))
