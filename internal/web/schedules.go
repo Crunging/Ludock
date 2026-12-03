@@ -103,7 +103,8 @@ func (s *Server) scheduleFormBase(r *http.Request, request *Request, d *views.Se
 	if d.Admin && !d.DiscoveryUnavailable && !d.UndoBlocked && view.BindingStatus == "active" && !view.Refuses("update") {
 		server, err := s.App.Servers.VerifyAuthorized(r.Context(), request.User(), view.ID, authz.ServerUpdate, -1)
 		if err == nil {
-			updateAvailable = s.App.Updates.Capability(r.Context(), server, func() bool { return view.ActiveOperation != nil || s.App.Locks.ServerBusy(view.ID) }).Available
+			// Work in progress refuses an update now, not one scheduled for later.
+			updateAvailable = s.App.Updates.Capability(r.Context(), server, func() bool { return false }).Available
 		}
 	}
 	return views.ScheduleForm{ServerID: view.ID, Actions: scheduleActions(view, updateAvailable),
