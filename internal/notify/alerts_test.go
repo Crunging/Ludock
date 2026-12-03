@@ -1,17 +1,19 @@
 package notify
 
 import (
+	"database/sql"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 // A destination saved before alert types existed, with no choice in its
-// JSON, gets every type except newer images; saving the default keeps no
+// JSON, gets the three default types; saving the default keeps no
 // choice, and a saved choice is what it gets.
 func TestAlertTypesDefaultWithoutChoice(t *testing.T) {
 	s := &Service{DB: adminDB(t)}
@@ -38,7 +40,7 @@ func TestAlertTypesDefaultWithoutChoice(t *testing.T) {
 		}
 		return got
 	}
-	if got := queued(); len(got) != 3 || got["images"] {
+	if got := queued(); len(got) != 3 || got["images"] || got["players"] {
 		t.Fatalf("default queued %v", got)
 	}
 	if err := s.Configure(ctx, "admin", adminSession, Discord, Config{Enabled: true, Alerts: DefaultAlerts}, false); err != nil {
@@ -60,11 +62,61 @@ func TestAlertTypesDefaultWithoutChoice(t *testing.T) {
 	}
 }
 
+// A second destination starts at its own baseline. A stalled receiver keeps
+// its pending retries while new readings continue reaching the other one.
+func TestPlayerAlertDestinations(t *testing.T) {
+	s := &Service{DB: adminDB(t)}
+	if _, err := s.DB.Exec("INSERT INTO settings(key,value_json) VALUES('notifications',?)",
+		`{"discord":{"enabled":true,"alerts":["players"],"url":"`+webhook+`","playersSince":1}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Configure(ctx, "admin", adminSession, Webhook, Config{Enabled: true, Alerts: PlayerChanges, URL: "https://example.com/in"}, false); err != nil {
+		t.Fatal(err)
+	}
+	since := s.Configuration(ctx, Webhook).Config.PlayersSince
+	send := func(key int, baseline int64) {
+		t.Helper()
+		if err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+			_, err := s.QueuePlayerChangeIn(ctx, tx, strconv.Itoa(key), "Survival: Alex joined. 1 online.", baseline)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(d Destination, want int) {
+		t.Helper()
+		var n int
+		if err := s.DB.QueryRow("SELECT COUNT(*) FROM notification_deliveries WHERE destination=?", d).Scan(&n); err != nil || n != want {
+			t.Fatalf("%s has %d deliveries, want %d (%v)", d, n, want, err)
+		}
+	}
+	send(0, since-1)
+	count(Webhook, 0)
+	count(Discord, 1)
+	for i := 1; i < 55; i++ {
+		send(i, since+int64(i))
+		if _, err := s.DB.Exec("UPDATE notification_deliveries SET state='delivered' WHERE destination='discord'"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count(Webhook, 50)
+	count(Discord, 55)
+	if _, err := s.DB.Exec("UPDATE notification_deliveries SET state='failed',retry_attempts=5 WHERE destination='webhook'"); err != nil {
+		t.Fatal(err)
+	}
+	send(55, since+55)
+	count(Webhook, 50)
+	var n int
+	if err := s.DB.QueryRow("SELECT COUNT(*) FROM notification_deliveries WHERE destination='webhook' AND state='queued'").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("queued %d after failures: %v", n, err)
+	}
+}
+
 // Every alert raised anywhere in Ludock names one of the alert types, either
 // directly or by passing on its caller's: a zero or made-up type would reach
 // no destination.
 func TestEverySenderNamesAnAlertType(t *testing.T) {
-	known := map[string]bool{"ServerProblems": true, "FailedWork": true, "Results": true, "NewerImages": true}
+	known := map[string]bool{"ServerProblems": true, "FailedWork": true, "Results": true, "NewerImages": true, "PlayerChanges": true}
 	if len(known) != len(AlertTypes) {
 		t.Fatal("known names are out of date")
 	}

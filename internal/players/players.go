@@ -54,8 +54,11 @@ type Reading struct {
 	Failed bool
 	// QueryOnline is the status reply’s own count, even when the console
 	// supplies the player list. A reply can answer without a count.
-	QueryOnline *int
-	emptySince  int64
+	QueryOnline   *int
+	emptySince    int64
+	queryNames    []string // complete, redacted names from a status-only reading
+	ambiguousTime bool
+	lastSuccess   *Reading // retained across failures in the same run
 	// Via is how the players were read.
 	Via       Via
 	CheckedAt int64 // Unix ms
@@ -256,8 +259,11 @@ type Service struct {
 	// time, until one ends within PassWait.
 	PassWait time.Duration
 
-	mu       sync.Mutex
-	readings map[string]*Reading
+	// PlayerChange receives changes in publication order, outside the cache lock.
+	PlayerChange func(serverID string, reading *Reading, baseline int64, message string)
+	publish      sync.Mutex
+	mu           sync.Mutex
+	readings     map[string]*Reading
 	// reading holds the servers with a reading in flight, and whether it
 	// asks for the players.
 	reading map[string]bool
@@ -701,8 +707,18 @@ type rerun struct {
 }
 
 func (s *Service) store(serverID string, reading *Reading) {
+	s.publish.Lock()
+	defer s.publish.Unlock()
 	s.mu.Lock()
 	previous := s.readings[serverID]
+	if previous != nil {
+		if reading.CheckedAt < previous.CheckedAt {
+			s.forgetEmptyLocked(serverID)
+			s.mu.Unlock()
+			return
+		}
+		reading.ambiguousTime = previous.CheckedAt == reading.CheckedAt
+	}
 	if reading.QueryOnline != nil && *reading.QueryOnline == 0 && !reading.Failed && reading.Online == 0 && reading.Answer == Answered &&
 		reading.StartedAt > 0 && reading.CheckedAt >= reading.StartedAt {
 		reading.emptySince = reading.CheckedAt
@@ -713,16 +729,26 @@ func (s *Service) store(serverID string, reading *Reading) {
 			reading.CheckedAt-previous.CheckedAt <= answerFresh.Milliseconds() {
 			reading.emptySince = previous.emptySince
 		}
-		if reading.CheckedAt < previous.CheckedAt {
-			reading.emptySince = 0
-		}
 		if reading.Answer == NotAsked {
 			reading.Answer, reading.AnswerAt = previous.Answer, previous.AnswerAt
 		}
 		reading.AnsweredAt = max(reading.AnsweredAt, previous.AnsweredAt)
 	}
+	baseline := previous
+	if baseline != nil && baseline.Failed {
+		baseline = baseline.lastSuccess
+	}
+	if reading.Failed && !reading.ambiguousTime && baseline != nil && !baseline.ambiguousTime &&
+		baseline.ContainerID == reading.ContainerID && baseline.StartedAt == reading.StartedAt {
+		reading.lastSuccess = baseline
+	}
 	s.readings[serverID] = reading
 	s.mu.Unlock()
+	if s.PlayerChange != nil {
+		if message := changeMessage(baseline, reading); message != "" {
+			s.PlayerChange(serverID, reading, baseline.CheckedAt, message)
+		}
+	}
 	if !reading.same(previous) && s.Changed != nil {
 		s.Changed(serverID)
 	}

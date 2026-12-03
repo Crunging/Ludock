@@ -277,7 +277,7 @@ The **Webhook** destination sends each alert as a JSON `POST`:
 | `source` | Always `ludock` |
 | `id` | One per alert and destination; a retry repeats it |
 | `kind` | `event` for an alert, `test` for **Send test notification** |
-| `alert` | The alert type: `problems`, `failures`, `results`, or `images`, in the order **Alert types** lists them. A test has none |
+| `alert` | The alert type: `problems`, `failures`, `results`, `images`, or `players`, in the order **Alert types** lists them. A test has none |
 | `message` | The alert as people read it. Its wording can change between versions, so scripts should go by `alert` |
 | `createdAt` | When the alert was raised, in UTC |
 

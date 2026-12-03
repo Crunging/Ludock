@@ -156,26 +156,33 @@ func TestDestinationValidation(t *testing.T) {
 // requests are checked here, along with every HTTP destination's secrets.
 func TestHTTPDestinationRequests(t *testing.T) {
 	telegram := "123456:" + strings.Repeat("T", 35)
+	const player = "Survival: @everyone ```🙂 joined. 1 online."
 	for _, c := range []struct {
-		d       Destination
-		config  Config
-		url     string
-		headers map[string]string
-		body    map[string]any
+		alert, message string
+		d              Destination
+		config         Config
+		url            string
+		headers        map[string]string
+		body           map[string]any
 	}{
-		{Discord, Config{URL: webhook}, webhook + "?wait=true", nil,
+		{"problems", "Survival is unavailable.", Discord, Config{URL: webhook}, webhook + "?wait=true", nil,
 			map[string]any{"content": "Survival is unavailable.", "allowed_mentions": map[string]any{"parse": []any{}}}},
-		{Telegram, Config{Token: telegram, ChatID: "-100123"}, "https://api.telegram.org/bot" + telegram + "/sendMessage", nil,
+		{"problems", "Survival is unavailable.", Telegram, Config{Token: telegram, ChatID: "-100123"}, "https://api.telegram.org/bot" + telegram + "/sendMessage", nil,
 			map[string]any{"chat_id": "-100123", "text": "Survival is unavailable.", "link_preview_options": map[string]any{"is_disabled": true}}},
-		{Ntfy, Config{URL: "https://ntfy.example/base", Topic: "alerts", Token: "tk_secret"}, "https://ntfy.example/base",
+		{"problems", "Survival is unavailable.", Ntfy, Config{URL: "https://ntfy.example/base", Topic: "alerts", Token: "tk_secret"}, "https://ntfy.example/base",
 			map[string]string{"Authorization": "Bearer tk_secret"},
 			map[string]any{"topic": "alerts", "title": "Ludock", "message": "Survival is unavailable."}},
-		{Gotify, Config{URL: "http://gotify.lan:8080", Token: "Asecret"}, "http://gotify.lan:8080/message",
+		{"problems", "Survival is unavailable.", Gotify, Config{URL: "http://gotify.lan:8080", Token: "Asecret"}, "http://gotify.lan:8080/message",
 			map[string]string{"X-Gotify-Key": "Asecret"},
 			map[string]any{"title": "Ludock", "message": "Survival is unavailable.", "priority": float64(5)}},
-		{Webhook, Config{URL: "https://hooks.example/in?token=x", Token: "Basic abc"}, "https://hooks.example/in?token=x",
+		{"problems", "Survival is unavailable.", Webhook, Config{URL: "https://hooks.example/in?token=x", Token: "Basic abc"}, "https://hooks.example/in?token=x",
 			map[string]string{"Authorization": "Basic abc"},
 			map[string]any{"source": "ludock", "id": "d1", "kind": "event", "alert": "problems", "message": "Survival is unavailable.", "createdAt": "2026-01-02T03:04:05Z"}},
+		{"players", player, Discord, Config{URL: webhook}, webhook + "?wait=true", nil,
+			map[string]any{"content": "```\nSurvival: @everyone `\u200b`\u200b`\u200b🙂 joined. 1 online.\n```", "allowed_mentions": map[string]any{"parse": []any{}}}},
+		{"players", player, Telegram, Config{Token: telegram, ChatID: "-100123"}, "https://api.telegram.org/bot" + telegram + "/sendMessage", nil,
+			map[string]any{"chat_id": "-100123", "text": player, "link_preview_options": map[string]any{"is_disabled": true},
+				"entities": []any{map[string]any{"type": "code", "offset": float64(0), "length": float64(len([]rune(player)) + 1)}}}},
 	} {
 		var got *http.Request
 		var body map[string]any
@@ -189,7 +196,7 @@ func TestHTTPDestinationRequests(t *testing.T) {
 			t.Fatal(c.d, err)
 		}
 		if _, err := s.DB.Exec(`INSERT INTO notification_deliveries(id,event_key,destination,message,kind,next_attempt_at,created_at)
-			VALUES('d1','problems:k',?,'Survival is unavailable.','event',0,1767323045000)`, string(c.d)); err != nil {
+			VALUES('d1',?,?,?,'event',0,1767323045000)`, c.alert+":k", string(c.d), c.message); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Deliver(ctx); err != nil {

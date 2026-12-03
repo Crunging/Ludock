@@ -88,8 +88,7 @@ type Delivery struct {
 	Destination Destination
 	Kind        string // event or test
 	Alert       Alert  // an event's type
-	// Message is the line as sent. Alerts are built from server names and
-	// fixed wording, so it holds nothing the destination didn't get.
+	// Message is the line as sent. Player names in alerts are redacted at the source.
 	Message       string
 	State         string // queued, delivered, failed
 	Attempts      int
@@ -230,6 +229,12 @@ func (s *Service) Configure(ctx context.Context, adminID, tokenHash string, d De
 		}
 		if next, err = d.normalize(next); err != nil {
 			return err
+		}
+		if d.ready(next) && next.Alerts.Includes(PlayerChanges) {
+			next.PlayersSince = saved.PlayersSince
+			if !d.ready(saved) || !saved.Alerts.Includes(PlayerChanges) {
+				next.PlayersSince = db.Now()
+			}
 		}
 		all[d] = next
 		return s.DB.SetSetting(ctx, tx, settingKey, all)
@@ -398,6 +403,14 @@ func (s *Service) queueEvent(alert Alert, key, message string) error {
 // commit without its alert. It reports whether anything was queued; call
 // Poke once tx commits.
 func (s *Service) QueueIn(ctx context.Context, tx *sql.Tx, alert Alert, key, message string) (bool, error) {
+	return s.queueIn(ctx, tx, alert, key, message, 0)
+}
+
+func (s *Service) QueuePlayerChangeIn(ctx context.Context, tx *sql.Tx, key, message string, baseline int64) (bool, error) {
+	return s.queueIn(ctx, tx, PlayerChanges, key, message, baseline)
+}
+
+func (s *Service) queueIn(ctx context.Context, tx *sql.Tx, alert Alert, key, message string, baseline int64) (bool, error) {
 	all, err := savedIn(ctx, tx)
 	if err != nil {
 		return false, err
@@ -407,6 +420,18 @@ func (s *Service) QueueIn(ctx context.Context, tx *sql.Tx, alert Alert, key, mes
 		if !all[d].Alerts.Includes(alert) {
 			continue
 		}
+		if alert == PlayerChanges {
+			if baseline != 0 && baseline <= all[d].PlayersSince {
+				continue
+			}
+			room, err := playerAlertRoom(ctx, tx, d)
+			if err != nil {
+				return false, err
+			}
+			if !room {
+				continue
+			}
+		}
 		// The key carries the alert type, which Recent deliveries shows.
 		if _, err := enqueue(ctx, tx, alert.Name()+":"+key, d, message, "event"); err != nil {
 			return false, err
@@ -414,6 +439,29 @@ func (s *Service) QueueIn(ctx context.Context, tx *sql.Tx, alert Alert, key, mes
 		queued = true
 	}
 	return queued, nil
+}
+
+// Keep at most a Recent deliveries page of undelivered player alerts per
+// destination. Outstanding retries keep their places when the queue fills.
+func playerAlertRoom(ctx context.Context, tx *sql.Tx, d Destination) (bool, error) {
+	const undelivered = " FROM notification_deliveries WHERE destination=? AND event_key GLOB 'players:*' AND state!='delivered'"
+	var count, failed int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*), COUNT(*) FILTER (WHERE state='failed')"+undelivered, d).Scan(&count, &failed); err != nil {
+		return false, err
+	}
+	if count < 50 {
+		return true, nil
+	}
+	// Keep the latest failure as evidence for the destination’s health.
+	if failed < 2 {
+		return false, nil
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM notification_deliveries WHERE id=(SELECT id"+undelivered+" AND state='failed' ORDER BY last_attempt_at, rowid LIMIT 1)", d)
+	if err != nil {
+		return false, err
+	}
+	removed, err := result.RowsAffected()
+	return removed > 0, err
 }
 
 // Poke sends queued notifications now.
