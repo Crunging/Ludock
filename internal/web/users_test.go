@@ -49,7 +49,7 @@ func TestSharingRefusesForgedRequests(t *testing.T) {
 	member := p.user("u-member", "member", db.RoleMember)
 	other := p.user("u-other", "other", db.RoleMember)
 	p.grant(member, authz.LevelFull.Capabilities()...)
-	for _, target := range []string{"/servers/" + p.server + "/sharing", "/servers/" + p.server + "/sharing/" + other.User.ID} {
+	for _, target := range []string{"/servers/" + p.server + "/sharing", "/servers/" + p.server + "/sharing/" + other.User.ID, "/servers/" + p.server + "/player-note"} {
 		form := url.Values{"_csrf": {CSRFToken(member.Token)}, "person": {other.User.ID}, "level": {"full"}}
 		if response := p.do("POST", target, member, strings.NewReader(form.Encode()), map[string]string{"HX-Request": "true"}); response.Code != http.StatusForbidden {
 			t.Fatal(target, response.Code)

@@ -251,6 +251,10 @@ var Migrations = []Migration{
 		SQL: `CREATE INDEX operations_failed_restore_idx ON operations(server_id, created_at DESC, id DESC)
 			WHERE kind='restore' AND status IN ('failed','interrupted');`,
 	},
+	{
+		Version: 3,
+		SQL:     `ALTER TABLE logical_servers ADD COLUMN player_note TEXT NOT NULL DEFAULT '';`,
+	},
 }
 
 func LatestVersion() int { return Migrations[len(Migrations)-1].Version }

@@ -54,6 +54,7 @@
       },
       htmx_before_morph_node: function (elt, detail) {
         var incoming = detail.newNode;
+        if (elt.matches?.("details[data-keep-draft][open]") && elt.id === incoming.id) return false;
         if (elt.tagName === "TIME" && elt.getAttribute("datetime") === incoming.getAttribute("datetime") &&
           elt.getAttribute("data-relative") === incoming.getAttribute("data-relative")) return false;
       },

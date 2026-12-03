@@ -97,6 +97,10 @@ uses the address you opened Ludock at; when that only works on your computer
 or your home network, such as `127.0.0.1`, Ludock says so beside the link, so
 open Ludock at an address your friend can reach and make a new one.
 
+On the server’s **Overview**, choose **Add a note for players** to leave a join
+password or mod pack link beside the address. Everyone you share the server with
+can read the note.
+
 | Access | What they can do |
 | --- | --- |
 | Can see it | See whether it's running, who is online, and the address to join |

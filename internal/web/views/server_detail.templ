@@ -20,6 +20,7 @@ import (
 type DetailTab struct{ ID, Label string }
 
 type ServerDetail struct {
+	PlayerNote           string
 	StoppedEmpty         bool
 	Row                  ServerRow
 	Stats                *servers.Stats
@@ -437,6 +438,29 @@ templ OverviewLive(d ServerDetail) {
 						No public port
 					}
 				</dd>
+				if d.PlayerNote != "" {
+					<dt>Note for players</dt>
+					<dd class="player-note">{ d.PlayerNote }</dd>
+				}
+				if d.Admin {
+					<dd>
+						<details id={ "player-note-editor-" + server.ID } data-keep-draft>
+							<summary class="text-link">
+								if d.PlayerNote == "" {
+									Add a note for players
+								} else {
+									Edit note for players
+								}
+							</summary>
+							<form class="stack-form" method="post" hx-post={ "/servers/" + server.ID + "/player-note" } hx-target="#player-note-result">
+								<label>Note for players<textarea name="note" rows="3" aria-describedby="player-note-help">{ "\n" + d.PlayerNote }</textarea></label>
+								<p id="player-note-help" class="muted">Everyone this server is shared with can see this note. Up to 500 characters. Leave blank to clear.</p>
+								<button class="secondary-btn" type="submit">Save note</button>
+								<div id="player-note-result" aria-live="polite"></div>
+							</form>
+						</details>
+					</dd>
+				}
 			</div>
 			// The header says why a server that refuses backups has none, and
 			// the Disk line why one with no data folders has none.

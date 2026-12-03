@@ -27,6 +27,19 @@ test("sharing a server with someone new by invite link, and what they can see", 
   await expect(result.getByRole("button", { name: "Copy link" })).toBeVisible();
   await expect(shareRow(sharing, "pal").getByLabel("Access for pal")).toHaveValue("see");
 
+  await admin.locator(".section-tabs").getByRole("link", { name: "Overview" }).click();
+  await admin.getByText("Add a note for players", { exact: true }).click();
+  const note = 'Join world "<script>"\nBring a pickaxe.';
+  const editor = admin.getByRole("textbox", { name: "Note for players" });
+  await editor.fill(note);
+  await admin.evaluate(() => new Promise(resolve => {
+    document.querySelector("#overview-live").addEventListener("htmx:after:settle", () => resolve(), { once: true });
+    document.body.dispatchEvent(new Event("availability-changed", { bubbles: true }));
+  }));
+  await expect(editor).toHaveValue(note);
+  await admin.getByRole("button", { name: "Save note" }).click();
+  await expect(admin.getByText("Edit note for players", { exact: true })).toBeVisible();
+
   // The friend chooses a password and finds only that server.
   const pal = await session();
   await pal.goto(link);
@@ -40,6 +53,13 @@ test("sharing a server with someone new by invite link, and what they can see", 
   await expect(row.getByRole("link", { name: "Console" })).toHaveCount(0);
   await pal.getByRole("link", { name: "Survival", exact: true }).click();
   await expect(pal.locator(".section-tabs").getByRole("link")).toHaveText(["Overview", "Activity"]);
+  await expect(pal.locator(".player-note")).toHaveText(note, { useInnerText: true });
+  await expect(pal.locator("[name=note], [data-keep-draft]")).toHaveCount(0);
+  await admin.getByText("Edit note for players", { exact: true }).click();
+  await expect(editor).toHaveValue(note);
+  await editor.fill("");
+  await admin.getByRole("button", { name: "Save note" }).click();
+  await expect(admin.getByText("Add a note for players", { exact: true })).toBeVisible();
   await expect(pal.locator(".detail-actions")).toHaveCount(0);
   // Their menu and the server's page hold only what they can use: no
   // Docker details, and nothing that says to ask an administrator.
