@@ -137,9 +137,9 @@ test("a new schedule opens on a daily restart that backs up first", async ({ pag
   // and can still be saved beside it.
   const preview = page.locator("#schedule-preview");
   await form.getByRole("button", { name: "Weekends" }).click();
-  await expect(preview).toContainText("Same time: Sometimes runs at the same time as “Backup, 08:00, every day”. One waits for the other to finish");
+  await expect(preview).toContainText("Same time: Would sometimes run at the same time as “Backup, 08:00, every day”. One waits for the other to finish");
   await form.getByRole("button", { name: "Every day" }).click();
-  await expect(preview).toContainText(`Same time: Runs at the same time as “Backup, 08:00, every day”. The restart already backs up first`);
+  await expect(preview).toContainText(`Same time: Would run at the same time as “Backup, 08:00, every day”. The restart already backs up first`);
   await form.getByLabel("Back up first").uncheck();
   await expect(preview).toContainText("To back up and restart with one stop, use Back up first on the restart instead.");
   await form.getByLabel("Back up first").check();
