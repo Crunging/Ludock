@@ -62,7 +62,8 @@ label to `"false"` where the container is defined and recreate it.
 
 Renaming a container or its Compose service makes it a new server, and the old
 one shows as missing. Open the missing one and choose **Move to** the new one to
-bring its backups, schedules, and sharing along.
+bring its backups, schedules, and sharing along, and its note for players if
+the new one has none.
 
 Ludock never offers itself, its helpers, or Compose one-off containers.
 
