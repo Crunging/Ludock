@@ -62,7 +62,8 @@ label to `"false"` where the container is defined and recreate it.
 
 Renaming a container or its Compose service makes it a new server, and the old
 one shows as missing. Open the missing one and choose **Move to** the new one to
-bring its backups, schedules, and sharing along.
+bring its backups, schedules, and sharing along, and its note for players if
+the new one has none.
 
 Ludock never offers itself, its helpers, or Compose one-off containers.
 
@@ -96,6 +97,10 @@ servers shared with them. The link works once and expires after 24 hours. It
 uses the address you opened Ludock at; when that only works on your computer
 or your home network, such as `127.0.0.1`, Ludock says so beside the link, so
 open Ludock at an address your friend can reach and make a new one.
+
+On the server's **Overview**, choose **Add a note for players** to leave a join
+password or mod pack link beside the address. Everyone you share the server with
+can read the note.
 
 | Access | What they can do |
 | --- | --- |

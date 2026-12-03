@@ -2,11 +2,14 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
 
@@ -108,6 +111,9 @@ func (s *Server) undoBlocked(ctx context.Context, id string) bool {
 func (s *Server) overview(r *http.Request, request *Request, d *views.ServerDetail) error {
 	ctx := r.Context()
 	id := d.Row.Server.ID
+	if err := s.App.DB.QueryRowContext(ctx, "SELECT player_note FROM logical_servers WHERE id=?", id).Scan(&d.PlayerNote); err != nil {
+		return err
+	}
 	monitoring, err := s.App.Monitor.Overview(ctx, id)
 	if err != nil {
 		return err
@@ -418,6 +424,37 @@ func (s *Server) configureAvailability(w http.ResponseWriter, r *http.Request, r
 	s.audit(r, request, "availability.configured", id, nil)
 	w.Header().Set("HX-Trigger", "availability-changed")
 	render(w, r, http.StatusOK, views.Alert("success", "Monitoring settings saved."))
+}
+
+func (s *Server) savePlayerNote(w http.ResponseWriter, r *http.Request, request *Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	note := strings.ReplaceAll(r.PostFormValue("note"), "\r\n", "\n")
+	if !utf8.ValidString(note) || strings.ContainsRune(note, '\x00') || utf8.RuneCountInString(note) > 500 {
+		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Enter a note of up to 500 characters."))
+		return
+	}
+	err := s.App.DB.AdminMutation(ctx, request.User().ID, request.Principal.TokenHash, db.Now(), func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, "UPDATE logical_servers SET player_note=? WHERE id=?", note, id)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return apperr.New("NOT_FOUND", 404, "Server not found")
+		}
+		return s.App.DB.WriteAudit(ctx, tx, db.AuditEntry{UserID: request.User().ID, Action: "server.note.changed",
+			TargetType: "server", TargetID: id, IPAddress: request.Client.IP})
+	})
+	if err != nil {
+		s.fail(w, r, request, authz.AdminMutationError(err))
+		return
+	}
+	w.Header().Set("HX-Refresh", "true")
+	w.WriteHeader(http.StatusOK)
 }
 
 // confirmChange gives back shared access that a change to the server's game

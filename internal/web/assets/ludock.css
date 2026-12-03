@@ -743,6 +743,7 @@ td > .cancel-form { display: block; margin-top: 6px; }
 .overview-facts dt { color: var(--ink-3); font-size: 13px; font-weight: 700; }
 .overview-facts dd { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 15px; }
 .overview-facts dd > code { overflow-wrap: anywhere; font-size: 13.5px; }
+.overview-facts .player-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .overview-facts .text-link { font-size: 14px; }
 .overview-since, .overview-facts dd > .muted { font-size: 14px; }
 .overview-figure { font-family: var(--display); font-size: 28px; font-weight: 600; line-height: 1.1; }

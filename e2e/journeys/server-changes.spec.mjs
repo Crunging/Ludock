@@ -145,12 +145,17 @@ test("a new game pauses shared access until an administrator confirms it", async
   }
 });
 
-test("a renamed server takes over its old backups, schedules, and sharing", async ({ session, ownServer }) => {
+test("a renamed server takes over its old backups, schedules, sharing, and note", async ({ session, ownServer }) => {
   const adminPage = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
   await createUser(adminPage, "mover", "mover password one");
   try {
     await shareServer(adminPage, ownServer.name, "mover", "Can run it");
     const tabs = adminPage.locator(".section-tabs");
+    await tabs.getByRole("link", { name: "Overview" }).click();
+    await adminPage.getByText("Add a note for players", { exact: true }).click();
+    await adminPage.getByRole("textbox", { name: "Note for players" }).fill("Password: friends");
+    await adminPage.getByRole("button", { name: "Save note" }).click();
+    await expect(adminPage.locator(".player-note")).toHaveText("Password: friends");
     await tabs.getByRole("link", { name: "Backups" }).click();
     await adminPage.getByRole("button", { name: "Create backup" }).click();
     await adminPage.getByRole("dialog", { name: `Back up ${ownServer.name}?` }).getByRole("button", { name: "Create backup" }).click();
@@ -177,6 +182,7 @@ test("a renamed server takes over its old backups, schedules, and sharing", asyn
     await expect(result).toContainText(`Moved ${ownServer.name} to ${renamed}: 1 backup, 1 schedule, and sharing with 1 person.`);
     await result.getByRole("link", { name: `Open ${renamed}` }).click();
     await expect(adminPage.getByRole("heading", { level: 1, name: renamed })).toBeVisible();
+    await expect(adminPage.locator(".player-note")).toHaveText("Password: friends");
     ownServer.id = adminPage.url().match(/\/servers\/([^/?]+)/)[1];
     await tabs.getByRole("link", { name: "Backups" }).click();
     await expect(adminPage.locator("#backup-list tbody tr")).toHaveCount(1);
