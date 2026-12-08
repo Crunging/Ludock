@@ -3,16 +3,21 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, asAdmin, admin, openServer, expectOperationSucceeded, expectOffline } from "../journeys/fixtures.mjs";
-import { docker, gameImage, ludock, game, stack, gameContainer, healthy, ludockImage, nextImage, unhealthyImage } from "../docker-setup.mjs";
+import { test, expect, admin, openServer, serverRow, expectOperationSucceeded, expectOffline } from "../journeys/fixtures.mjs";
+import { asContainerAdmin, docker, gameImage, ludock, game, stack, gameContainer, healthy, ludockImage, nextImage, unhealthyImage } from "../docker-setup.mjs";
 
-asAdmin();
+asContainerAdmin();
 
-test("the shell runs commands and logs follow the container", async ({ page }) => {
+test("the shell runs commands and logs follow the container", async ({ page, baseURL }) => {
   await openServer(page, "Test Game");
   await page.locator(".detail-actions").getByRole("link", { name: /^(Console|Logs)$/ }).click();
   await page.getByRole("navigation", { name: "Console mode" }).getByRole("link", { name: "Logs", exact: true }).click();
   await expect(page.locator(".xterm-rows")).toContainText("tick ");
+  if (new URL(baseURL).protocol === "https:") {
+    const marker = `following-${Date.now()}`;
+    docker("exec", gameContainer(), "sh", "-c", 'echo "$1" > /proc/1/fd/1', "sh", marker);
+    await expect(page.locator(".xterm-rows")).toContainText(marker);
+  }
   await page.getByRole("navigation", { name: "Console mode" }).getByRole("link", { name: "Shell", exact: true }).click();
   await expect(page.locator("[data-console-status]")).toHaveText("Connected");
   await page.getByLabel("Shell command").fill("cat /data/server.properties");
@@ -122,7 +127,8 @@ test("Ludock updates itself, and puts itself back when the new version fails", a
     ...["create", "start", "die", "kill", "stop", "destroy", "rename", "health_status"].flatMap((event) => ["--filter", `event=${event}`]),
     "--format", "{{.TimeNano}} {{.Action}} {{.Actor.ID}} {{.Actor.Attributes.name}} {{.Actor.Attributes.image}} exit={{.Actor.Attributes.exitCode}}"],
   { stdio: ["ignore", eventsOut, eventsOut] });
-  docker("run", "--detach", "--name", "ludocktest-registry", "--publish", "127.0.0.1:5000:5000", "registry:2");
+  docker("run", "--detach", "--name", "ludocktest-registry", "--publish", "127.0.0.1:5000:5000",
+    "registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373");
   try {
     await expect.poll(async () => (await fetch("http://127.0.0.1:5000/v2/").catch(() => ({ ok: false }))).ok, { timeout: 30_000 }).toBe(true);
     for (const [local, tag] of [[ludockImage, "e2e"], [nextImage, "next"]]) {
@@ -246,7 +252,7 @@ test("a file helper left by an interrupted run is removed when Ludock starts", a
 
 // The documented procedure: stop Ludock, run the recovery command, start it.
 // Recovery signs every session out, so this journey runs last.
-test("an administrator password can be recovered from the console", async ({ page }) => {
+test("an administrator password can be recovered from the console", async ({ page, baseURL }) => {
   docker(...ludock(), "stop", "ludock");
   docker(...ludock(), "run", "--rm", "--no-deps", "-e", "LUDOCK_RECOVERY_PASSWORD=recovered long password", "ludock", "recover", "admin");
   docker(...ludock(), "start", "ludock");
@@ -256,6 +262,23 @@ test("an administrator password can be recovered from the console", async ({ pag
   await page.goto("/login");
   await page.getByLabel("Username").fill("admin");
   await page.getByLabel("Password", { exact: true }).fill("recovered long password");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  const [stream] = await Promise.all([
+    new URL(baseURL).protocol === "https:" ? page.waitForResponse("**/events") : null,
+    page.getByRole("button", { name: "Sign in" }).click(),
+  ]);
   await expect(page.getByRole("heading", { name: "Servers", exact: true })).toBeVisible();
+  if (stream) {
+    const session = (await page.context().cookies(baseURL)).find((cookie) => cookie.name === "ludock_session");
+    expect(session?.secure).toBe(true);
+    expect(stream.headers()["content-type"]).toContain("text/event-stream");
+    const row = serverRow(page, "Test Game");
+    await expect(row).toContainText("Running");
+    // Only the event stream tells the open dashboard about an outside stop
+    // before its one-minute fallback poll. Start it again with the signed-in form.
+    docker("stop", gameContainer());
+    const start = row.getByRole("button", { name: "Start", exact: true });
+    await expect(start).toBeVisible({ timeout: 15_000 });
+    await start.click();
+    await expect(row).toContainText("Running");
+  }
 });
