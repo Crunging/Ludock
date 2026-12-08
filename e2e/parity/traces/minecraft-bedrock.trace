@@ -9,9 +9,9 @@ game status: Answering | Its image’s health check passed
 ports: 19132/tcp, 19132/udp
 data folders: /data
 shortcuts: list | say
-console: list → "There are 0/10 players online:"
+console: list → "[<time> INFO] There are 0/10 players online:"
 kick absent player: kick RigAbsent → "Command sent to the server process"
-  game reply: []
+  game reply: ["[<time> ERROR] No targets matched selector","Could not find player RigAbsent"]
 say: say Ludock parity message → "Command sent to the server process"
   game reply: []
 Restart: Succeeded | warning requested
@@ -21,5 +21,5 @@ Restart: Succeeded | warning requested
 Stop: Succeeded | warning off
   result: The game saves its world when it stops.
   exit: exited code=0 oom=false
-  game log: save
+  game log: shutdown
 recording: complete

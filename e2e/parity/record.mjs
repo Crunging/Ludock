@@ -16,7 +16,7 @@ const plain = text => stripVTControlCharacters(text).replaceAll("\r", "");
 const normalize = text => plain(text).trim()
   .replace(/\b(?:\d{1,3}\.){3}\d{1,3}:\d+\b/g, "<address>")
   .replace(/\b\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[.:]\d+)?Z?\b/g, "<time>")
-  .replace(/\b\d\d\.\d\d\.\d{4} \d\d:\d\d:\d\d/g, "<time>")
+  .replace(/\b\d{1,2}\.\d{1,2}\.\d{4} \d{1,2}:\d\d:\d\d/g, "<time>")
   .replace(/\b(?:v|version )?\d+\.\d+\.\d+(?:\.\d+)?\b/gi, "<version>");
 const fact = (root, label) => root.locator("dt").filter({ hasText: new RegExp("^" + label + "$") }).locator("xpath=following-sibling::dd[1]");
 const texts = async loc => (await loc.allTextContents()).map(compact);
