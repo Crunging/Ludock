@@ -2,16 +2,43 @@ import AxeBuilder from "@axe-core/playwright";
 import { test, expect, asAdmin, openServer } from "./fixtures.mjs";
 
 asAdmin();
-// Without motion, colors are final as soon as the scheme changes.
-test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+test.use({
+  context: async ({ playwright, baseURL, storageState, launchOptions }, use) => {
+    // Only full Chromium evaluates installability, and a private profile cannot install apps.
+    const context = await playwright.chromium.launchPersistentContext("", {
+      ...launchOptions, channel: process.env.GITHUB_ACTIONS ? "chrome" : "chromium", baseURL,
+      viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, reducedMotion: "reduce",
+    });
+    try {
+      await context.setStorageState(storageState);
+      await use(context);
+    } finally {
+      await context.close();
+    }
+  },
+});
 
 // An administrator opens every main page on a narrow phone: each fits the
 // screen without scrolling sideways, and has no accessibility problem axe can
 // find, in the light and dark schemes.
-test("the main pages fit a phone and pass an accessibility check", async ({ page }) => {
+test("Ludock is installable and its main pages fit a phone and pass an accessibility check", async ({ page }) => {
   // The servers come first; the setup list folds to one line that opens in
   // place.
   await page.goto("/");
+  const cdp = await page.context().newCDPSession(page);
+  const { manifest, errors } = await cdp.send("Page.getAppManifest");
+  expect(errors).toEqual([]);
+  expect(manifest.name).toBe("Ludock");
+  expect((await cdp.send("Page.getInstallabilityErrors")).installabilityErrors).toEqual([]);
+  expect((await cdp.send("Page.getManifestIcons")).primaryIcon).toBeTruthy();
+  const dimensions = await page.evaluate((icons) => Promise.all(icons.map(async ({ url }) => {
+    const icon = new Image();
+    icon.src = url;
+    await icon.decode();
+    return [icon.naturalWidth, icon.naturalHeight];
+  })), manifest.icons);
+  expect(dimensions).toEqual(expect.arrayContaining([[192, 192], [512, 512]]));
+
   const checklist = page.getByRole("region", { name: "Finish setting up" });
   await expect(checklist.locator("li").first()).toBeAttached();
   await expect(page.locator(".server-row").first()).toBeInViewport();
