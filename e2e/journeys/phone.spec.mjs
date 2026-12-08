@@ -22,6 +22,9 @@ test.use({
 // screen without scrolling sideways, and has no accessibility problem axe can
 // find, in the light and dark schemes.
 test("Ludock is installable and its main pages fit a phone and pass an accessibility check", async ({ page }) => {
+  // Every main page is checked twice, which takes 45 seconds on a CI runner
+  // and has passed a minute on a slow one.
+  test.slow();
   // The servers come first; the setup list folds to one line that opens in
   // place.
   await page.goto("/");
