@@ -785,7 +785,11 @@ its database in `/data` and backups in `/backups`, in separate volumes.
 - **Docker:** Ludock uses the mounted Unix socket and needs Docker Engine 25 or
   later (Engine API 1.44). Remote Docker connections aren't supported. For
   [rootless Docker](https://docs.docker.com/engine/security/rootless/tips/),
-  mount its socket at `/var/run/docker.sock`.
+  change the socket mount's `source` in `compose.yaml` to
+  `/run/user/<uid>/docker.sock`, using the Docker user's numeric ID
+  (`id -u`). Keep the read-only mount at `/var/run/docker.sock` inside
+  Ludock. On a bind mount, files owned by root inside the container belong
+  to the Docker user on the host. Use a backup folder that user can write to.
 - **Setup code:** until the first administrator exists, anyone who can open
   the setup page can create that account for the first 10 minutes after
   Ludock starts. After that, the page asks for the one-time code Ludock prints
@@ -803,11 +807,37 @@ trusted network only through an HTTPS reverse proxy, and keep port 3000 itself
 reachable only from the proxy or your own network: the example `compose.yaml`
 publishes it on every interface. Give Ludock a host name of its own: it can't
 be served under a path such as `/ludock/`. The proxy must keep the public host
-name, forward the original protocol, pass WebSocket upgrades and
-server-sent events without buffering, overwrite any client-supplied
+name and port in `Host` or forward them in `X-Forwarded-Host` and
+`X-Forwarded-Port`. It must forward the original protocol, pass WebSocket
+upgrades and server-sent events without buffering, overwrite any client-supplied
 `X-Forwarded-Host`, `X-Forwarded-Proto`, and `X-Forwarded-Port` headers, and
 add the visitor's address at the end of `X-Forwarded-For`, on the same line
 or a line of its own.
+
+For nginx running on the Docker host, publish Ludock's port as
+`127.0.0.1:3000:3000` in Compose. Put this location in the HTTPS `server`
+block for Ludock's host name. nginx sends the upstream address as `Host`
+and gives Ludock the browser's address in the forwarded headers. If the
+public port differs from nginx's listening port, use the public port in
+`X-Forwarded-Port`.
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $proxy_host;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Port $server_port;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+    client_max_body_size 0;
+    proxy_request_buffering off;
+}
+```
 
 Then trust the proxy in **Settings → Advanced → Reverse proxy**, so sign-in
 limits and the session list see each visitor's own address. When you open
