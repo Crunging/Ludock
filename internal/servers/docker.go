@@ -653,13 +653,23 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 	labels := info.Config.Labels
 	gameType := games.TypeFor(info.Config.Image, labels)
 	var bindings []binding
-	for containerPort, published := range info.NetworkSettings.Ports {
+	ports := info.NetworkSettings.Ports
+	// Docker releases the live mappings on stop. A fixed host port still identifies the address players will use.
+	configured := len(ports) == 0 && !IsRunning(info)
+	if configured {
+		ports = info.Host.PortBindings
+	}
+	for containerPort, published := range ports {
 		port, kind, _ := strings.Cut(containerPort, "/")
 		if kind == "" {
 			kind = "tcp"
 		}
 		for _, entry := range published {
-			bindings = append(bindings, binding{Port{parseLeadingInt(port), parseLeadingInt(entry.HostPort), kind}, entry.HostIP})
+			public, err := strconv.Atoi(entry.HostPort)
+			if configured && (err != nil || public <= 0) {
+				continue
+			}
+			bindings = append(bindings, binding{Port{parseLeadingInt(port), public, kind}, entry.HostIP})
 		}
 	}
 	// Go maps are unordered; Docker's JSON object order is by port key.
