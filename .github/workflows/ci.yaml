@@ -2,9 +2,6 @@ name: CI
 
 on:
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - LICENSE
   # Verify main after each merge, which can combine separately tested changes.
   push:
     branches:
@@ -65,7 +62,23 @@ jobs:
       - run: go vet ./...
       - run: go tool staticcheck ./...
       # -count=1 runs every test, never results cached for an unchanged package.
-      - run: go test -race -count=1 ./...
+      - id: go-tests
+        run: go test -race -count=1 ./...
+      - name: Compare the disposable Docker engine with the recorded trace
+        id: parity
+        if: ${{ !cancelled() && steps.go-tests.outcome != 'skipped' }}
+        env:
+          LUDOCK_DOCKER_E2E: disposable-daemon
+          LUDOCK_DOCKER_TRACE: ${{ runner.temp }}/docker.trace
+        run: go test -count=1 -timeout=3m -run '^TestMatchesRealDocker$/^real$' ./internal/docker/fakedocker
+      - name: Upload the observed Docker trace
+        if: failure() && steps.parity.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docker-engine-trace
+          path: ${{ runner.temp }}/docker.trace
+          if-no-files-found: error
+          retention-days: 7
       - name: Lint workflows
         run: scripts/background.sh wait actionlint
       - name: Check vendored browser libraries
