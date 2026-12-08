@@ -155,7 +155,9 @@ cd e2e && LUDOCK_DOCKER_E2E=disposable-daemon npx playwright test -c docker.conf
 
 [`e2e/real/rig.mjs`](../e2e/real/rig.mjs) brings up the local image beside
 one real game server, as an owner would, for trying changes by hand. It never
-runs in CI. Use a disposable daemon: it publishes Ludock on `127.0.0.1:3000`
+runs in CI. Use it when adding or changing a game, since only a real game
+shows what it answers; a release needs no run of it, because
+`TestMatchesRealDocker` checks what Docker does. Use a disposable daemon: it publishes Ludock on `127.0.0.1:3000`
 and the game on loopback only, and `remove` and `down` take apart only the
 containers, volumes, networks, and files of its Compose projects, named
 `ludocktest-…`.

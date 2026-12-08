@@ -65,7 +65,7 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("OK"))
 		return
 	case "/version":
-		writeJSON(w, 200, map[string]string{"ApiVersion": e.APIVersion, "MinAPIVersion": "1.24"})
+		writeJSON(w, 200, map[string]string{"ApiVersion": e.APIVersion, "MinAPIVersion": e.MinAPIVersion})
 		return
 	}
 	match := versioned.FindStringSubmatch(path)
