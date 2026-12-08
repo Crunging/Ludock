@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 )
 
@@ -20,6 +19,7 @@ import (
 type fakeGame struct {
 	mu                     sync.Mutex
 	online                 []string
+	maxPlayers             int
 	outageUntil, hungUntil time.Time
 	// allowed and banned are the game's lists, and seen everyone who joined.
 	allowed, banned, seen []string
@@ -35,33 +35,21 @@ type fakeGame struct {
 	looping func() bool
 }
 
-func (g *fakeGame) status() (int, int, bool) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return len(g.online), 10, !time.Now().Before(g.hungUntil) && (g.looping == nil || !g.looping())
-}
-
 // sample is the status with Minecraft's player sample, which a console
 // outage also hides, as hide-online-players does.
 func (g *fakeGame) sample() ([]string, int, int, bool) {
-	online, capacity, ok := g.status()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if time.Now().Before(g.outageUntil) {
-		return nil, online, capacity, ok
+	ok := !time.Now().Before(g.hungUntil) && (g.looping == nil || !g.looping())
+	var names []string
+	if !time.Now().Before(g.outageUntil) {
+		names = slices.Clone(g.online)
 	}
-	return slices.Clone(g.online), online, capacity, ok
+	return names, len(g.online), g.maxPlayers, ok
 }
 
 // rcon serves an RCON console that answers the game's list command with
 // format, and the game's own commands with commands, and returns its port.
-// "say MESSAGE" answers with the message as players see it. Besides those,
-// it takes commands only the fake has: "fake-said" lists what "say" sent,
-// "fake-join NAME" and "fake-leave
-// NAME" change who is online, "fake-outage SECONDS" makes the list fail, and
-// hides Minecraft's player sample, for that long, and "fake-hang SECONDS"
-// also silences the status query, as a game that hangs while its container
-// runs.
 func (g *fakeGame) rcon(password, list string, format func(online []string) string,
 	commands func(verb, argument string) (string, bool)) string {
 	serve := fakedocker.ServeRCON
@@ -83,11 +71,6 @@ func (g *fakeGame) rcon(password, list string, format func(online []string) stri
 				return "An unexpected error occurred trying to execute that command"
 			}
 			return format(g.online)
-		case "say":
-			g.said = append(g.said, argument)
-			return "[Server] " + argument
-		case "save-all":
-			return "Saving the game (this may take a moment!)Saved the game"
 		case "fake-said":
 			return "Said: " + strings.Join(g.said, " | ")
 		case "fake-join":
@@ -122,16 +105,26 @@ func (g *fakeGame) rcon(password, list string, format func(online []string) stri
 // returns the game and their ports. Its console kicks, bans, and keeps an
 // allowlist with the vanilla server's replies, and writes both lists where
 // the itzg image keeps them once the game's publish is set.
-func minecraftGame(password string, online ...string) (*fakeGame, string, string) {
-	game := &fakeGame{online: online}
+func minecraftGame(engine *fakedocker.Engine, server, password string, maxPlayers int, onSay func([]string, string), online ...string) (*fakeGame, string, string) {
+	game := &fakeGame{online: online, maxPlayers: maxPlayers}
 	member := func(list []string, name string) bool { return slices.Contains(list, name) }
 	remove := func(list []string, name string) []string {
 		return slices.DeleteFunc(list, func(listed string) bool { return listed == name })
 	}
 	rcon := game.rcon(password, "list", func(online []string) string {
-		return fmt.Sprintf("There are %d of a max of 10 players online: %s", len(online), strings.Join(online, ", "))
+		return fmt.Sprintf("There are %d of a max of %d players online: %s", len(online), maxPlayers, strings.Join(online, ", "))
 	}, func(verb, name string) (string, bool) {
 		switch verb {
+		case "say":
+			game.said = append(game.said, name)
+			if onSay != nil {
+				onSay(game.online, name)
+			}
+			logGame(engine, server, "[Server thread/INFO]: [Not Secure] [Rcon] "+name)
+			return "", true
+		case "save-all":
+			logGame(engine, server, "[Server thread/INFO]: [Rcon: Saved the game]")
+			return "Saving the game (this may take a moment!)Saved the game", true
 		case "list":
 			if name != "uuids" || time.Now().Before(game.outageUntil) {
 				return "", false
@@ -140,7 +133,7 @@ func minecraftGame(password string, online ...string) (*fakeGame, string, string
 			for _, player := range game.online {
 				accounts = append(accounts, fmt.Sprintf("%s (00000000-0000-4000-8000-%012x)", player, len(player)))
 			}
-			return fmt.Sprintf("There are %d of a max of 10 players online: %s", len(accounts), strings.Join(accounts, ", ")), true
+			return fmt.Sprintf("There are %d of a max of %d players online: %s", len(accounts), maxPlayers, strings.Join(accounts, ", ")), true
 		case "kick":
 			if !member(game.online, name) {
 				return "No player was found", true
@@ -180,6 +173,7 @@ func minecraftGame(password string, online ...string) (*fakeGame, string, string
 		game.publishLists()
 		return map[string]string{"ban": "Banned " + name + ": Banned by an operator", "pardon": "Unbanned " + name}[verb], true
 	})
+	game.onRCONStop(engine, rcon, "[Server thread/INFO]: Stopping server", "[Server thread/INFO]: Saving worlds")
 	query, err := fakedocker.ServeMinecraftPlayers(game.sample)
 	if err != nil {
 		panic(err)
@@ -272,22 +266,26 @@ func palworldGame(password string) (string, string) {
 // to its log. Like the real image, it never gets Docker's stop signal and
 // quits only on exit. fake-join NAME and fake-leave NAME change who is
 // online, as players connecting would.
-func terrariaGame(engine *fakedocker.Engine, dir, name string) (string, func(string)) {
-	data := gameData(dir, name, map[string]string{"world.wld": "terraria world"})
-	id := engine.AddContainer(fakedocker.GameOptions{Name: name, Image: "hexlo/terraria-server-docker:latest", Running: true,
-		OpenStdin: true, Mounts: []docker.MountPoint{{Type: "bind", Source: data, Destination: data, RW: true}},
-		Ports: map[string][]docker.PortBinding{"7777/tcp": {{HostIP: "0.0.0.0", HostPort: "7777"}}}})
+func terrariaGame(engine *fakedocker.Engine, options fakedocker.GameOptions, onSay func([]string, string)) (string, func(string)) {
+	gameData(options.Mounts[0].Source, map[string]string{"world.wld": "terraria world"})
+	id := engine.AddContainer(options)
 	engine.Update(id, func(c *fakedocker.Container) {
 		c.IgnoresStop = true
 		c.Logs = []string{"Terraria Server v1.4.5.8", "", "Listening on port 7777", "Type 'help' for a list of commands.", "",
-			"\x1b]0;Terraria Server: " + name + "\x07: \x1b[6nServer started"}
+			"\x1b]0;Terraria Server: " + options.Name + "\x07: \x1b[6nServer started"}
 	})
 	var mu sync.Mutex
 	var online []string
+	var run uint64
+	gameStops.Store(id, func(string) {
+		mu.Lock()
+		run++
+		online = nil
+		mu.Unlock()
+	})
 	address := func(player string) string { return fmt.Sprintf("172.18.0.1:%d", 40000+len(player)) }
 	return id, func(line string) {
 		mu.Lock()
-		defer mu.Unlock()
 		verb, player, _ := strings.Cut(line, " ")
 		// The real server's replies, behind its prompt and cursor query.
 		var reply []string
@@ -304,9 +302,13 @@ func terrariaGame(engine *fakedocker.Engine, dir, name string) (string, func(str
 			reason := map[string]string{"kick": "Kicked from server.", "ban": "Banned from server."}[verb]
 			reply = []string{address(player) + " was booted: " + reason}
 			// Like the real server, it lists the player until they have left.
+			kickedRun := run
 			time.AfterFunc(time.Second, func() {
 				mu.Lock()
 				defer mu.Unlock()
+				if run != kickedRun {
+					return
+				}
 				online = slices.DeleteFunc(online, func(listed string) bool { return listed == player })
 				engine.Update(id, func(c *fakedocker.Container) { c.Logs = append(c.Logs, ": \x1b[6n"+player+" has left.") })
 			})
@@ -317,6 +319,9 @@ func terrariaGame(engine *fakedocker.Engine, dir, name string) (string, func(str
 			online = slices.DeleteFunc(online, func(listed string) bool { return listed == player })
 			reply = []string{player + " has left."}
 		case verb == "say":
+			if onSay != nil {
+				onSay(online, player)
+			}
 			reply = []string{"<Server> " + player}
 		case line == "save":
 			reply = []string{"Saving world data: 100%", "Validating world save: 100%", "Backing up world file"}
@@ -328,6 +333,7 @@ func terrariaGame(engine *fakedocker.Engine, dir, name string) (string, func(str
 		engine.Update(id, func(c *fakedocker.Container) {
 			c.Logs = append(c.Logs, append([]string{": \x1b[6n" + line}, reply...)...)
 		})
+		mu.Unlock()
 		if line == "exit" {
 			engine.Exit(id, 0)
 		}
@@ -338,8 +344,8 @@ func terrariaGame(engine *fakedocker.Engine, dir, name string) (string, func(str
 // whose RCON password is only in the file the image generates. Its console
 // answers with Factorio 2's replies, and text that isn't a command is chat,
 // which fake-said lists.
-func factorioGame(engine *fakedocker.Engine, dir, name string) {
-	data := gameData(dir, name, map[string]string{"saves/_autosave1.zip": "factorio save", "config/rconpw": "dev-factorio-secret\n"})
+func factorioGame(engine *fakedocker.Engine, options fakedocker.GameOptions) {
+	gameData(options.Mounts[0].Source, map[string]string{"saves/_autosave1.zip": "factorio save", "config/rconpw": "dev-factorio-secret\n"})
 	game := &fakeGame{}
 	member := func(list []string, name string) bool {
 		return slices.ContainsFunc(list, func(listed string) bool { return strings.EqualFold(listed, name) })
@@ -356,6 +362,7 @@ func factorioGame(engine *fakedocker.Engine, dir, name string) {
 			}
 			return list, true
 		case verb == "/server-save":
+			logGame(engine, options.Name, "Info AppManagerStates.cpp:2131: Saving finished")
 			return "Saving the map\n", true
 		case verb == "/kick" && !member(game.online, name):
 			return "Player " + name + " doesn't exist.\n", true
@@ -374,14 +381,88 @@ func factorioGame(engine *fakedocker.Engine, dir, name string) {
 		}
 		return "", false
 	})
-	id := engine.AddContainer(fakedocker.GameOptions{Name: name, Image: "factoriotools/factorio:stable", Running: true,
-		Env:    []string{"PORT=34197", "RCON_PORT=" + rcon, "CONFIG=/factorio/config"},
-		Mounts: []docker.MountPoint{{Type: "bind", Source: data, Destination: data, RW: true}},
-		Ports: map[string][]docker.PortBinding{"27015/tcp": {{HostIP: "0.0.0.0", HostPort: "27015"}},
-			"34197/udp": {{HostIP: "0.0.0.0", HostPort: "34197"}}}})
+	game.onRCONStop(engine, rcon, "Received SIGTERM, shutting down", "Info MainLoop.cpp:447: Saving map as /factorio/saves/_autosave1.zip")
+	options.Env = append(options.Env, "PORT=34197", "RCON_PORT="+rcon, "CONFIG=/factorio/config")
+	id := engine.AddContainer(options)
 	engine.Update(id, func(c *fakedocker.Container) {
 		c.Files = map[string]string{"/factorio/config/rconpw": "dev-factorio-secret\n"}
 		// Like the real image's, its health check asks the game over RCON.
 		c.ExtraConfig = map[string]any{"Healthcheck": map[string]any{"Test": []any{"CMD-SHELL", "rcon-health"}}}
 	})
+}
+
+// Bedrock writes milliseconds after a colon in its log prefix.
+func bedrockPrefix(level string) string {
+	stamp := strings.Replace(time.Now().Format("2006-01-02 15:04:05.000"), ".", ":", 1)
+	return "[" + stamp + " " + level + "] "
+}
+
+func vintageLog(level, message string) string {
+	return time.Now().Format("2.1.2006 15:04:05") + " [Server " + level + "] " + message
+}
+
+func stdinServer(engine *fakedocker.Engine, options fakedocker.GameOptions, onSay func([]string, string)) (string, func(string)) {
+	name := options.Name
+	id := engine.AddContainer(options)
+	kick, say := "kick", "say"
+	if name == "vintage-story" {
+		kick, say = "/kick", "/announce"
+	}
+	var mu sync.Mutex
+	var online []string
+	command := func(command string) {
+		mu.Lock()
+		defer mu.Unlock()
+		verb, argument, _ := strings.Cut(command, " ")
+		reply := []string{command}
+		switch {
+		case verb == "fake-join" && !slices.Contains(online, argument):
+			online = append(online, argument)
+		case name == "minecraft-bedrock" && verb == kick && !slices.Contains(online, argument):
+			reply = append(reply, bedrockPrefix("ERROR")+"No targets matched selector", "Could not find player "+argument)
+		case name == "vintage-story" && verb == kick && !slices.Contains(online, argument):
+			reply = append(reply, vintageLog("Notification", "Error in argument 1 (player name): No player with name or uid '"+argument+"' exists"))
+		case verb == "fake-leave" || verb == kick:
+			online = slices.DeleteFunc(online, func(who string) bool { return who == argument })
+		case verb == say:
+			onSay(online, argument)
+			if name == "vintage-story" {
+				reply = append(reply, vintageLog("Event", "Console Admin announced: "+argument+"."),
+					vintageLog("Notification", `Message to all in group 0: <strong><font color="orange">`+argument+"</font></strong>"))
+			}
+		case name == "minecraft-bedrock" && command == "list":
+			reply = append(reply, bedrockPrefix("INFO")+fmt.Sprintf("There are %d/10 players online:", len(online)), strings.Join(online, ", "))
+		case name == "vintage-story" && command == "/list clients":
+			reply = []string{vintageLog("Notification", "List of online Players")}
+			for i, who := range online {
+				reply = append(reply, fmt.Sprintf(" [%d] %s 127.0.0.1:%d (0ms) (0s inactive)", i+1, who, 45000+i))
+			}
+			reply = append(reply, "")
+		case name == "vintage-story" && command == "/autosavenow":
+			reply = append(reply, vintageLog("Event", "World saved! Saved 0 chunks, 0 mapchunks, 16 mapregions."))
+		}
+		engine.Update(id, func(c *fakedocker.Container) { c.Logs = append(c.Logs, reply...) })
+	}
+	engine.Update(id, func(c *fakedocker.Container) {
+		c.ExtraConfig = map[string]any{"Healthcheck": map[string]any{"Test": []any{"CMD", "true"}}}
+	})
+	gameStops.Store(id, func(stopped string) {
+		mu.Lock()
+		online = nil
+		mu.Unlock()
+		engine.Update(stopped, func(c *fakedocker.Container) {
+			if c.State.ExitCode != 0 {
+				return
+			}
+			if name == "minecraft-bedrock" {
+				c.Logs = append(c.Logs, bedrockPrefix("INFO")+"Stopping server...")
+				return
+			}
+			c.Logs = append(c.Logs,
+				vintageLog("Notification", "Server termination event SIGTERM received. Shutting down server"),
+				vintageLog("Event", "World saved! Saved 9 chunks, 0 mapchunks, 16 mapregions."),
+				vintageLog("Event", "Shutting down 10 server threads..."))
+		})
+	})
+	return id, command
 }

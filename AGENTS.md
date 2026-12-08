@@ -94,9 +94,13 @@ restates the code beside it is a second copy of the logic: don't write it.
   engine's answers on every pull request, and the fake must give the same
   ones. When Ludock starts to rely on Docker behavior its trace doesn't
   record, add that to a scenario there.
-- The real-server rig (`e2e/real`) is for adding or changing a game, whose
-  real behavior no fake can know. It is not a release step and never runs in
-  CI.
+- The traces in `e2e/parity/traces` keep the fake games honest: each is what
+  Ludock showed and did with the real game, CI holds the fake to it on every
+  pull request, and the Game parity workflow records the real games again
+  weekly and when a pull request changes a trace or the code that talks to
+  games. A trace changes only to a complete recording from that workflow.
+- The real-server rig (`e2e/real`) by hand is for adding or changing a game
+  that has no trace. It is not a release step.
 
 Name Go tests after the code and behavior in a few words, such as
 `TestRestoreSpacePerDisk`, and describe the scenario in a comment above the

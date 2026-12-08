@@ -25,7 +25,8 @@ test("sending game commands, reading logs, and using the shell", async ({ page }
   const address = "https://xn--mnecraft-k4a.net/claim";
   await page.getByLabel("Game command").fill(`say Free diamonds at ${address} today`);
   await page.getByRole("button", { name: "Send" }).click();
-  const said = output.locator(":scope > div", { hasText: "[Server] Free diamonds" }).locator("span").first();
+  await expect(output).toContainText("Command completed with no response");
+  const said = output.locator(":scope > div", { hasText: "[Rcon] Free diamonds" }).locator("span").filter({ hasText: address });
   const box = await said.boundingBox();
   const text = await said.innerText();
   await page.mouse.move(box.x + (text.indexOf(address) + 12) * (box.width / text.length), box.y + box.height / 2);

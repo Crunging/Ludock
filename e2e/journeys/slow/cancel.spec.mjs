@@ -92,8 +92,11 @@ test("a backup and a restore warn the players online first", async ({ page, ownS
   await backup.getByRole("button", { name: "Create backup" }).click();
   await expectOperationSucceeded(page);
 
-  // Once the server is back up, it reads who is online again.
+  // The backup disconnected Ada, which Ludock reads once the server is back
+  // up. She rejoins before the restore.
   await openServer(page, server);
+  await expect(page.locator(".overview-players .overview-figure")).toHaveText("0", { timeout: 30_000 });
+  await gameCommand(console, "fake-join Ada", server);
   await expect(page.locator(".overview-players").getByRole("list", { name: "Online players" }).locator(".player-name"))
     .toHaveText(["Ada"], { timeout: 30_000 });
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();

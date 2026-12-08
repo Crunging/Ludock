@@ -83,13 +83,19 @@ function start(command, args, env, log, file) {
 // /backups-copy. With open, Ludock has no setup code of its own and no
 // administrator yet: the journey creates it on the setup page and saves its
 // session where env.LUDOCK_E2E_ADMIN_STATE says.
-async function startStack(bin, dir, port, { found = false, open = false, children = [] } = {}) {
+async function startStack(bin, dir, port, { found = false, open = false, game, children = [] } = {}) {
   const dockerDir = join(dir, "docker");
   // Backups go to the first root; the backups journey chooses the second
   // for second copies.
   const backups = join(dir, "backups") + ":" + join(dir, "copies");
   const mounted = found ? backups + ":" + join(dir, "found") : backups;
-  const fake = start(join(bin, "fakedocker"), ["-dir", dockerDir, "-backups", mounted, "-data", join(dir, "data")], {}, "fakedocker");
+  const fixture = [];
+  if (game) {
+    const path = join(dir, "fixture.json");
+    writeFileSync(path, JSON.stringify(game));
+    fixture.push("-game-fixture", path);
+  }
+  const fake = start(join(bin, "fakedocker"), [...fixture, "-dir", dockerDir, "-backups", mounted, "-data", join(dir, "data")], {}, "fakedocker");
   children.push(fake);
   const socket = join(dockerDir, "docker.sock");
   await waitFor(() => existsSync(socket), "the fake Docker socket", fake);
@@ -182,7 +188,7 @@ export default async function setup(config) {
   const dir = mkdtempSync(join(scratch(), "ludock-e2e-"));
   const bin = join(dir, "bin");
   const env = { ...process.env, CGO_ENABLED: "0" };
-  execFileSync("go", ["build", "-o", bin + "/", "./cmd/ludock", "./cmd/fakedocker"], { cwd: root, env, stdio: "inherit" });
+  execFileSync("go", ["build", "-o", bin + "/", "./cmd/ludock", "./cmd/fakedocker", "./e2e/parity/commands"], { cwd: root, env, stdio: "inherit" });
 
   const started = Array.from({ length: config.workers }, () => ({ children: [] }));
   const teardown = async () => {

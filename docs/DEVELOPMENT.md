@@ -97,7 +97,12 @@ The fake daemon is `internal/docker/fakedocker`, one file per part of Docker:
 changing containers from Go, and `faults.go` for failures and outages.
 Journey controls are all in `control.go`, and `helpers.go` runs Ludock's
 helpers in-process for both the binary and Go tests. `cmd/fakedocker` seeds the
-servers (`seed.go`) and the fake games' consoles (`games.go`).
+servers (`seed.go`) and the fake games' consoles (`games.go`). The
+`game-parity` Playwright project starts a fresh daemon with one game per
+recording. The same [recorder](../e2e/parity/record.mjs) drives Ludock with
+the fake and real games. A plain `cd e2e && npx playwright test` includes
+these comparisons. To run just one, use
+`npx playwright test --project game-parity --grep 'terraria$'` from `e2e`.
 
 `TestMatchesRealDocker` runs Ludock's Docker client against the fake and
 compares its trace with `internal/docker/fakedocker/testdata/docker.trace`.
@@ -171,14 +176,39 @@ proxy, sign in, watch the open dashboard change and use the shell and logs.
 
 ### Real game servers
 
-[`e2e/real/rig.mjs`](../e2e/real/rig.mjs) brings up the local image beside
-one real game server, as an owner would, for trying changes by hand. It never
-runs in CI. Use it when adding or changing a game, since only a real game
-shows what it answers; a release needs no run of it, because
-`TestMatchesRealDocker` checks what Docker does. Use a disposable daemon: it publishes Ludock on `127.0.0.1:3000`
-and the game on loopback only, and `remove` and `down` take apart only the
-containers, volumes, networks, and files of its Compose projects, named
-`ludocktest-…`.
+[`e2e/real/rig.mjs`](../e2e/real/rig.mjs) brings up Ludock's image beside
+one real game server on a disposable daemon. The **Game parity** workflow
+runs Minecraft Java, Minecraft Bedrock, Terraria, Factorio and Vintage Story
+on separate GitHub-hosted runners and compares each with its stored trace.
+It runs every Monday at 04:17 UTC, on manual dispatch, and for pull requests
+that could change what a real game answers: a change to one stored trace,
+bot or game entry runs its game, and a change to the recorder, the rig or
+the code that talks to games ([`matrix.mjs`](../e2e/real/matrix.mjs) has
+the list) runs all five. CI compares the fake games with the same traces on
+every pull request, so a change that alters what Ludock shows for a game
+has to change its trace, which runs the real game. The `parity` field in
+[the rig's game table](../e2e/real/games.mjs) opts a game into both
+comparisons. The other games in that table are checked by hand with the rig
+when they are added or changed.
+
+The recorder checks discovery, connection details and data folders, setup
+guidance, status, player lists, game console replies and lifecycle operations.
+Minecraft Java and Terraria each get two headless players for chat delivery,
+moderation and a restart warning. The other games run empty. Each job logs
+the pulled image digest, its size and the time until the game is ready.
+
+The initial [game traces](../e2e/parity/traces) are provisional recordings
+from the fake games. On a mismatch, CI prints the observed trace and the
+Ludock and game logs. Download the `real-game-<game>` artifact, check that
+`<game>.trace` ends in `recording: complete`, and review the diff. Replace
+`e2e/parity/traces/<game>.trace` with that complete real recording, rerun
+the fake comparison and correct the fake where it differs. A partial trace
+shows where recording stopped. Fix that step and rerun the real job to
+obtain a complete recording.
+
+For manual checks the rig publishes Ludock on `127.0.0.1:3000` and the game
+on loopback only. Its `remove` and `down` commands take apart the containers,
+volumes, networks and files of its own `ludocktest-…` Compose projects.
 
 ```sh
 docker build -t ludock:test .
@@ -277,7 +307,8 @@ inside helper containers), and `version`.
 - **CI** runs on PRs and pushes to `main` that change `docs/REFERENCE.md`
   or a file other than Markdown and the license. It checks formatting, vet,
   generated templates and pins, runs race-enabled Go tests and the journeys
-  (each of their two projects in two jobs), and scans the image. The container
+  (the quick and slow ones in two jobs each, the fake games in one), and
+  scans the image. The container
   journeys run on AMD64 and ARM64, one job per file, and both run on rootless
   AMD64 through nginx. Runs reuse the Go build cache and image layers from
   `main`'s latest run, except the runtime stage, so `apk upgrade` picks up

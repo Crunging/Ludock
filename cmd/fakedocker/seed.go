@@ -21,12 +21,50 @@ import (
 	"github.com/Crunging/Ludock/internal/selfupdate/fake"
 )
 
+// RCON ports follow a game through a container replacement. Stdin games
+// are attached to a single container by ID.
+var gameStops sync.Map
+
+func (g *fakeGame) onRCONStop(engine *fakedocker.Engine, port string, shutdown ...string) {
+	gameStops.Store("RCON_PORT="+port, func(id string) {
+		g.mu.Lock()
+		g.online = nil
+		g.mu.Unlock()
+		engine.Update(id, func(c *fakedocker.Container) {
+			if c.State.ExitCode == 0 {
+				c.Logs = append(c.Logs, shutdown...)
+			}
+		})
+	})
+}
+
+func logGame(engine *fakedocker.Engine, name, line string) {
+	if c := engine.Container(name); c != nil {
+		engine.Update(c.ID, func(c *fakedocker.Container) { c.Logs = append(c.Logs, line) })
+	}
+}
+
 // seed adds a few game servers whose data lives under dir.
-func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool) {
+func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool, fixture string) {
 	helper.HostRoot = "/"
 	image := "ghcr.io/crunging/ludock@sha256:" + strings.Repeat("ab", 32)
 	engine.AddImage(image)
-	if demo {
+	engine.OnStop = func(c *fakedocker.Container) {
+		key := c.ID
+		for _, env := range c.Config.Env {
+			if strings.HasPrefix(env, "RCON_PORT=") {
+				key = env
+				break
+			}
+		}
+		if stop, ok := gameStops.Load(key); ok {
+			stop.(func(string))(c.ID)
+		}
+	}
+	var stdinGames sync.Map
+	if fixture != "" {
+		seedFixture(engine, dir, fixture, &stdinGames)
+	} else if demo {
 		seedDemo(engine, dir)
 	} else {
 		seedDev(engine, dir)
@@ -54,7 +92,6 @@ func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool)
 	fake.Run(engine, fake.Dev())
 	// Console helpers run for real, so commands reach the fake game consoles
 	// on 127.0.0.1. A game with a stdin console reads its commands.
-	var stdinGames sync.Map
 	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
 		if c.CreateRequest.Labels[launch.InternalLabel] == launch.ConsoleHelper {
 			helper.RunNetworkConsole(stdin, writer(stdout))
@@ -77,24 +114,27 @@ func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool)
 		}
 		switch game {
 		case "terraria":
-			id, command := terrariaGame(engine, dir, name)
+			options := devGame(dir, name, "hexlo/terraria-server-docker:latest", "7777/tcp")
+			options.OpenStdin = true
+			id, command := terrariaGame(engine, options, nil)
 			stdinGames.Store(id, command)
 		case "factorio":
-			factorioGame(engine, dir, name)
-		case "minecraft":
-			// Like Survival, its name in Ludock isn't its container's. A tag
-			// of its own keeps its image updates apart from Survival's.
-			minecraftServer(engine, dir, name, "itzg/minecraft-server:"+name, map[string]string{"ludock.name": "Realm " + name}, nil, nil)
-		case "minecraft-compose":
-			// Named as Compose names a service's first container,
-			// <project>-<service>-1, with Compose's labels and no name of its own.
-			project, rest, _ := strings.Cut(name, "-")
-			service, number, found := cutLast(rest, "-")
-			if !found || service == "" {
-				return false
+			factorioGame(engine, devGame(dir, name, "factoriotools/factorio:stable", "27015/tcp", "34197/udp"))
+		case "minecraft", "minecraft-compose":
+			// A tag of its own keeps the game's updates apart from Survival's.
+			options := devGame(dir, name, "itzg/minecraft-server:"+name, "25565/tcp")
+			options.Env = []string{"EULA=TRUE"}
+			options.Labels = map[string]string{"ludock.name": "Realm " + name}
+			if game == "minecraft-compose" {
+				project, rest, _ := strings.Cut(name, "-")
+				service, number, found := cutLast(rest, "-")
+				if !found || service == "" {
+					return false
+				}
+				options.Labels = map[string]string{"com.docker.compose.project": project,
+					"com.docker.compose.service": service, "com.docker.compose.container-number": number}
 			}
-			minecraftServer(engine, dir, name, "itzg/minecraft-server:"+name, map[string]string{"com.docker.compose.project": project,
-				"com.docker.compose.service": service, "com.docker.compose.container-number": number}, nil, nil)
+			minecraftServer(engine, options, 10, nil)
 		default:
 			return false
 		}
@@ -144,41 +184,41 @@ func (w writer) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-// gameData makes a fake game's data folder under dir.
-func gameData(dir, name string, files map[string]string) string {
-	path := filepath.Join(dir, "data", name)
+func devGame(dir, name, image string, ports ...string) fakedocker.GameOptions {
+	data := filepath.Join(dir, "data", name)
+	options := fakedocker.GameOptions{Name: name, Image: image, Running: true,
+		Mounts: []docker.MountPoint{{Type: "bind", Source: data, Destination: data, RW: true}},
+		Ports:  map[string][]docker.PortBinding{}}
+	for _, port := range ports {
+		number, _, _ := strings.Cut(port, "/")
+		options.Ports[port] = []docker.PortBinding{{HostIP: "0.0.0.0", HostPort: number}}
+	}
+	return options
+}
+
+func gameData(path string, files map[string]string) {
 	for file, content := range files {
 		os.MkdirAll(filepath.Dir(filepath.Join(path, file)), 0o755)
 		os.WriteFile(filepath.Join(path, file), []byte(content), 0o644)
 	}
-	return path
 }
 
-// devData makes a dev server's data folder under dir, with a world and
-// server.properties.
-func devData(dir, name string) string {
-	path := filepath.Join(dir, "data", name)
-	os.MkdirAll(filepath.Join(path, "world"), 0o755)
-	os.WriteFile(filepath.Join(path, "server.properties"), []byte("motd=Hello from "+name+"\nmax-players=10\n"), 0o644)
-	os.WriteFile(filepath.Join(path, "world", "level.dat"), []byte{0x1f, 0x8b, 0, 1, 2, 3}, 0o644)
-	return path
+func devData(path, name string, maxPlayers int) {
+	gameData(path, map[string]string{
+		"server.properties": fmt.Sprintf("motd=Hello from %s\nmax-players=%d\n", name, maxPlayers),
+		"world/level.dat":   string([]byte{0x1f, 0x8b, 0, 1, 2, 3}),
+	})
 }
 
-// minecraftServer adds a running Minecraft server like the dev Survival,
-// with its own console, status query, and data folder, and returns its ID.
-// env and logs add to its own.
-func minecraftServer(engine *fakedocker.Engine, dir, name, image string, labels map[string]string, env, logs []string) string {
-	mc := devData(dir, name)
-	game, rcon, query := minecraftGame("dev-rcon-secret")
-	labels = maps.Clone(labels)
-	if labels == nil {
-		labels = map[string]string{}
+func minecraftServer(engine *fakedocker.Engine, options fakedocker.GameOptions, maxPlayers int, onSay func([]string, string), logs ...string) {
+	devData(options.Mounts[0].Source, options.Name, maxPlayers)
+	game, rcon, query := minecraftGame(engine, options.Name, "dev-rcon-secret", maxPlayers, onSay)
+	if options.Labels == nil {
+		options.Labels = map[string]string{}
 	}
-	labels["ludock.query.port"] = query
-	id := engine.AddContainer(fakedocker.GameOptions{Name: name, Image: image, Running: true,
-		Labels: labels, Env: append([]string{"RCON_PORT=" + rcon, "EULA=TRUE"}, env...),
-		Mounts: []docker.MountPoint{{Type: "bind", Source: mc, Destination: mc, RW: true}},
-		Ports:  map[string][]docker.PortBinding{"25565/tcp": {{HostIP: "0.0.0.0", HostPort: "25565"}}}})
+	options.Labels["ludock.query.port"] = query
+	options.Env = append(options.Env, "RCON_PORT="+rcon)
+	id := engine.AddContainer(options)
 	// Both versions of the Minecraft image probe the game.
 	healthcheck := map[string]any{"Healthcheck": map[string]any{"Test": []any{"CMD-SHELL", "mc-health"}}}
 	for _, version := range []string{"0", "1"} {
@@ -198,22 +238,23 @@ func minecraftServer(engine *fakedocker.Engine, dir, name, image string, labels 
 			engine.Update(id, func(c *fakedocker.Container) { maps.Copy(c.Files, files) })
 		}
 		game.looping = func() bool {
-			c := engine.Container(name)
+			c := engine.Container(options.Name)
 			return c != nil && (c.State.Restarting || c.RestartCount > 0 && c.State.Health != nil && c.State.Health.Status == "starting")
 		}
 		c.Logs = append(append([]string{"[Server thread/INFO]: Starting minecraft server version 1.21"}, logs...),
 			"[Server thread/INFO]: Done (3.2s)! For help, type \"help\"")
 	})
-	return id
 }
 
 // seedDev adds the servers the journeys and local development use.
 func seedDev(engine *fakedocker.Engine, dir string) {
-	minecraftServer(engine, dir, "minecraft", "itzg/minecraft-server:java21", map[string]string{"ludock.name": "Survival", "com.docker.compose.project": "games",
-		"com.docker.compose.service": "minecraft", "com.docker.compose.container-number": "1"},
-		[]string{"DB_PASS=dev-db-secret", "STATS_URL=postgres://stats:dev-url-secret@db/stats"},
-		[]string{"[Server thread/INFO]: Stats plugin using dev-db-secret for postgres://stats:dev-url-secret@db/stats"})
-	valheim := devData(dir, "valheim")
+	options := devGame(dir, "minecraft", "itzg/minecraft-server:java21", "25565/tcp")
+	options.Labels = map[string]string{"ludock.name": "Survival", "com.docker.compose.project": "games",
+		"com.docker.compose.service": "minecraft", "com.docker.compose.container-number": "1"}
+	options.Env = []string{"EULA=TRUE", "DB_PASS=dev-db-secret", "STATS_URL=postgres://stats:dev-url-secret@db/stats"}
+	minecraftServer(engine, options, 10, nil, "[Server thread/INFO]: Stats plugin using dev-db-secret for postgres://stats:dev-url-secret@db/stats")
+	valheim := filepath.Join(dir, "data", "valheim")
+	devData(valheim, "valheim", 10)
 	// Valheim has no console; its status query says two of ten are online,
 	// and goes silent while a file named fake-silent is in its data folder.
 	// A file named fake-hang silences it only until the container starts
@@ -236,7 +277,8 @@ func seedDev(engine *fakedocker.Engine, dir string) {
 		panic(err)
 	}
 	// Like the image's README, the server it downloads is mounted too.
-	valheimServer := gameData(dir, "valheim-server", map[string]string{"valheim_server.x86_64": "server"})
+	valheimServer := filepath.Join(dir, "data", "valheim-server")
+	gameData(valheimServer, map[string]string{"valheim_server.x86_64": "server"})
 	valheimContainer := engine.AddContainer(fakedocker.GameOptions{Name: "valheim", Image: "lloesche/valheim-server", Running: false,
 		Labels: map[string]string{"ludock.query.port": fmt.Sprint(valheimQuery)},
 		Mounts: []docker.MountPoint{{Type: "bind", Source: valheim, Destination: valheim, RW: true},
@@ -278,7 +320,7 @@ func seedExtra(engine *fakedocker.Engine, dir string, index int) {
 	os.MkdirAll(filepath.Join(path, "world"), 0o755)
 	os.WriteFile(filepath.Join(path, "server.properties"), []byte("motd=Hello from "+name+"\n"), 0o644)
 	os.WriteFile(filepath.Join(path, "world", "level.dat"), []byte{0x1f, 0x8b, 0, 1, 2, 3}, 0o644)
-	game, rcon, query := minecraftGame("extra-rcon-secret")
+	game, rcon, query := minecraftGame(engine, name, "extra-rcon-secret", 10, nil)
 	id := engine.AddContainer(fakedocker.GameOptions{Name: name, Image: "itzg/minecraft-server:java21", Running: true,
 		Labels: map[string]string{"ludock.name": fmt.Sprintf("World %d", index), "ludock.query.port": query},
 		Env:    []string{"RCON_PORT=" + rcon, "RCON_PASSWORD=extra-rcon-secret", "EULA=TRUE"},
@@ -331,7 +373,7 @@ func seedDemo(engine *fakedocker.Engine, dir string) {
 
 	id, minecraft := server("minecraft", "Friends\u2019 survival world", "itzg/minecraft-server:java21", "25565/tcp", true, 3*time.Hour)
 	engine.Update(id, func(c *fakedocker.Container) {
-		game, rcon, query := minecraftGame("demo-rcon-secret", "Mara", "Theo")
+		game, rcon, query := minecraftGame(engine, "minecraft", "demo-rcon-secret", 10, nil, "Mara", "Theo")
 		game.allowed, game.allowlistOn, c.Files = []string{"Mara", "Theo", "Juno", "Rafi"}, true, map[string]string{}
 		game.publish = func(files map[string]string) {
 			engine.Update(id, func(c *fakedocker.Container) { maps.Copy(c.Files, files) })

@@ -1,0 +1,81 @@
+name: Game parity
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths-ignore: ["**.md", LICENSE]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: game-parity-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  affected:
+    runs-on: ubuntu-latest
+    outputs:
+      games: ${{ steps.select.outputs.games }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          games=$(node e2e/real/matrix.mjs "$BASE")
+          echo "games=$games" >> "$GITHUB_OUTPUT"
+
+  game:
+    needs: affected
+    if: needs.affected.outputs.games != '[]'
+    name: Real game (${{ matrix.game }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJSON(needs.affected.outputs.games) }}
+    env:
+      GAME: ${{ matrix.game }}
+      LUDOCK_TEST_IMAGE: ludock:game-parity
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build Ludock and the command lookup
+        run: |
+          go build -o "$RUNNER_TEMP/game-commands" ./e2e/parity/commands
+          docker build -t "$LUDOCK_TEST_IMAGE" .
+      - name: Install recorder
+        working-directory: e2e
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --only-shell chromium
+      - name: Record the real game
+        id: record
+        working-directory: e2e
+        env:
+          LUDOCK_DOCKER_E2E: disposable-daemon
+          MINECRAFT_EULA: "TRUE"
+          LUDOCK_RIG_DIR: ${{ runner.temp }}/ludocktest-game
+        run: |
+          df -h /var/lib/docker
+          node real/record.mjs "$GAME" "$RUNNER_TEMP/$GAME.trace" "$RUNNER_TEMP/game-commands"
+      - name: Upload observed trace
+        if: failure() && steps.record.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: real-game-${{ matrix.game }}
+          path: ${{ runner.temp }}/${{ matrix.game }}.trace
+          if-no-files-found: error
+          retention-days: 14

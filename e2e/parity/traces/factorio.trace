@@ -1,0 +1,25 @@
+[factorio]
+detected: Factorio
+connect: no public port
+setup: Back up your servers — <server> has no scheduled backup.
+setup: Restart servers that stop answering — <server> waits for someone to restart it if its game stops answering while it runs.
+integration: Factorio RCON | The image’s health check | Names | Kick, ban | warn Yes | updates on restart —
+players on startup: 0 online | names []
+game status: Answering | Its image’s health check passed
+ports: 27015/tcp, 34197/udp
+data folders: /factorio
+shortcuts: /players online | /server-save
+console: /players online → "Online players (0):"
+save: /server-save → "Saving the map"
+kick absent player: /kick RigAbsent Kicked by an admin → "Player RigAbsent doesn't exist."
+ban absent player: /ban RigAbsent Banned by an admin → "Added RigAbsent to the banlist."
+say: Ludock parity message → "Command completed with no response"
+Restart: Succeeded | warning requested
+  result: Save command sent before stopping.
+  result: Nobody was online, so players weren’t warned.
+  process: running, new run
+Stop: Succeeded | warning off
+  result: Save command sent before stopping.
+  exit: exited code=0 oom=false
+  game log: save → shutdown → save
+recording: complete

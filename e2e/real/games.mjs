@@ -6,6 +6,8 @@
 // to accept the game's terms for the test servers.
 export const games = {
   minecraft: {
+    parity: true,
+    bot: "bot.mjs",
     licence: { env: "MINECRAFT_EULA", terms: "https://aka.ms/MinecraftEULA" },
     data: "/data",
     ready: "healthy",
@@ -22,6 +24,8 @@ export const games = {
     },
   },
   terraria: {
+    parity: true,
+    bot: "terraria-bot.mjs",
     data: "/root/.local/share/Terraria/Worlds",
     ready: /Server started/,
     service: {
@@ -34,6 +38,7 @@ export const games = {
     },
   },
   factorio: {
+    parity: true,
     data: "/factorio",
     ready: "healthy",
     service: {
@@ -56,6 +61,7 @@ export const games = {
     },
   },
   "vintage-story": {
+    parity: true,
     data: "/vintagestory/data",
     ready: /Dedicated Server now running/,
     service: {
@@ -67,6 +73,7 @@ export const games = {
     },
   },
   "minecraft-bedrock": {
+    parity: true,
     licence: { env: "MINECRAFT_EULA", terms: "https://aka.ms/MinecraftEULA" },
     data: "/data",
     ready: "healthy",
@@ -174,3 +181,5 @@ export const games = {
     },
   },
 };
+
+export const parityGames = Object.fromEntries(Object.entries(games).filter(([, game]) => game.parity));
