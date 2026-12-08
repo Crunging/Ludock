@@ -2,16 +2,20 @@ name: CI
 
 on:
   pull_request:
-    paths-ignore:
-      - "**.md"
-      - LICENSE
+    paths:
+      - "**"
+      - "!**.md"
+      - "!LICENSE"
+      - docs/REFERENCE.md
   # Verify main after each merge, which can combine separately tested changes.
   push:
     branches:
       - main
-    paths-ignore:
-      - "**.md"
-      - LICENSE
+    paths:
+      - "**"
+      - "!**.md"
+      - "!LICENSE"
+      - docs/REFERENCE.md
 
 permissions:
   contents: read
@@ -181,6 +185,9 @@ jobs:
           - platform: linux/amd64
             runner: ubuntu-latest
             part: scan
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+            part: rootless
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
@@ -222,7 +229,7 @@ jobs:
       # Ludock updating itself needs a build that reports another version.
       # Only its last layers differ, so it reuses the build above.
       - name: Build a second image
-        if: matrix.part == 'lifecycle'
+        if: matrix.part == 'lifecycle' || matrix.part == 'rootless'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           DOCKER_BUILD_SUMMARY: false
@@ -236,13 +243,16 @@ jobs:
       # And one whose health check never passes. The default builder sees
       # the image just loaded into Docker.
       - name: Build a second image that never reports healthy
-        if: matrix.part == 'lifecycle'
+        if: matrix.part == 'lifecycle' || matrix.part == 'rootless'
         run: |
           docker buildx build --builder default --load --build-arg BASE="$LUDOCK_TEST_NEXT_IMAGE" --tag "$LUDOCK_TEST_UNHEALTHY_IMAGE" - <<'EOF'
           ARG BASE
           FROM ${BASE}
           HEALTHCHECK --interval=1s --timeout=2s --retries=1 CMD ["/bin/false"]
           EOF
+      - name: Set up rootless Docker and the documented HTTPS proxy
+        if: matrix.part == 'rootless'
+        run: e2e/docker-rootless.sh
       - name: Run container journeys
         if: matrix.part != 'scan'
         working-directory: e2e
@@ -253,12 +263,34 @@ jobs:
           files=(docker/*.spec.mjs)
           [[ "${files[*]}" == "docker/container.spec.mjs docker/lifecycle.spec.mjs" ]]
           ../scripts/background.sh wait install
-          npx playwright test -c docker.config.mjs "docker/$JOURNEYS.spec.mjs"
+          if [[ "$JOURNEYS" != rootless ]]; then files=("docker/$JOURNEYS.spec.mjs"); fi
+          # Recovery changes the admin password. Give each file a fresh install.
+          status=0
+          for file in "${files[@]}"; do
+            npx playwright test -c docker.config.mjs --output="test-results/${file%.spec.mjs}" "$file" || {
+              status=1
+              # Setup can fail before a journey gets to print Ludock's logs.
+              docker ps -aq --filter label=com.docker.compose.service=ludock | xargs -r -n1 docker logs || true
+            }
+          done
+          exit "$status"
       - name: Scan image for vulnerabilities
         if: matrix.part == 'scan'
         run: |
           scripts/background.sh wait prepare
           scripts/scan-image.sh "$LUDOCK_TEST_IMAGE"
+      - name: Print daemon and proxy logs on failure
+        if: failure() && matrix.part != 'scan'
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          sudo journalctl -b -u docker.service --no-pager -n 300
+          if [[ "$PART" == rootless ]]; then
+            sudo journalctl -b _SYSTEMD_USER_UNIT=docker.service --no-pager
+            sudo journalctl -b -u nginx.service --no-pager -n 50
+            sudo cat /var/log/nginx/{error,access}.log || true
+          fi
+          docker info --format 'Engine {{.ServerVersion}} cgroups={{.CgroupVersion}}/{{.CgroupDriver}} storage={{.Driver}} security={{json .SecurityOptions}}'
       - if: failure() && matrix.part != 'scan'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
