@@ -31,7 +31,6 @@ func lifecycle(p *parity) {
 	}
 	p.state("created", id)
 	p.start(id)
-	p.programFiles(id, map[string]string{"/tmp/ready": ""})
 	p.ready(id)
 	p.state("started", id)
 	c := p.inspect(id)
@@ -192,9 +191,6 @@ func helpers(p *parity) {
 	c := p.inspect(auto)
 	p.line("automatic removal configured=%t", c.Host.AutoRemove)
 	p.start(auto)
-	if p.fake != nil {
-		p.fake.Exit(auto, 12)
-	}
 	until(p.ctx, 4*time.Second, func() bool { _, err = p.c.Inspect(p.ctx, auto); return docker.IsNotFound(err) })
 	p.line("inspect after process exits: %s", outcome(err))
 	for _, m := range c.Mounts {
@@ -255,10 +251,9 @@ func signals(p *parity) {
 		name, trap string
 		exit       int
 	}{{"ignores", "", 137}, {"handles", "exit 42", 42}} {
-		id := p.create(x.name, map[string]any{"Cmd": []string{"sh", "-c", "trap '" + x.trap + "' TERM; touch /tmp/ready; while :; do sleep 60 & wait; done"}})
+		id := p.create(x.name, map[string]any{"Cmd": []string{"sh", "-c", "trap '" + x.trap + "' TERM; echo ready; while :; do sleep 60 & wait; done"}})
 		if p.fake != nil {
 			p.fake.Update(id, func(c *fakedocker.Container) {
-				c.Files = map[string]string{"/tmp/ready": ""}
 				c.IgnoresStop = x.name == "ignores"
 				c.StopExitCode = x.exit
 			})
@@ -287,10 +282,20 @@ func (p *parity) crash(policy string) {
 	p.must(os.WriteFile(path, nil, 0644))
 	id := p.create("crasher", map[string]any{"Cmd": []string{"sh", "-c", "if [ -e /gate/armed ]; then exit 23; fi; " + idle},
 		"HostConfig": map[string]any{"Binds": []string{dir + ":/gate:ro"}, "RestartPolicy": map[string]any{"Name": policy}}})
-	p.start(id)
 	if p.fake != nil {
-		p.fake.Exit(id, 23)
+		idleStart := p.fake.OnStart
+		p.fake.OnStart = func(c *fakedocker.Container) {
+			if c.ID == id {
+				if _, err := os.Stat(path); err == nil {
+					p.fake.Exit(c.ID, 23)
+					return
+				}
+			}
+			idleStart(c)
+		}
+		defer func() { p.fake.OnStart = idleStart }()
 	}
+	p.start(id)
 	var seen *docker.ContainerInspect
 	until(p.ctx, 6*time.Second, func() bool {
 		c := p.inspect(id)
@@ -305,7 +310,6 @@ func (p *parity) crash(policy string) {
 	p.line("wait: %s exit=%d", outcome(err), exit)
 	p.must(os.Remove(path))
 	p.start(id)
-	p.programFiles(id, map[string]string{"/tmp/ready": ""})
 	p.ready(id)
 	p.state("manual start", id)
 }
@@ -315,6 +319,19 @@ func health(p *parity) {
 	p.must(os.Chmod(dir, 0755))
 	id := p.create("health", map[string]any{"HostConfig": map[string]any{"Binds": []string{dir + ":/gate:ro"}},
 		"Healthcheck": map[string]any{"Test": []string{"CMD-SHELL", "while [ ! -e /gate/check ]; do sleep 0.1; done; test -e /gate/pass"}, "Interval": int64(time.Second), "Timeout": int64(10 * time.Second), "Retries": 1}})
+	if p.fake != nil {
+		p.fake.Update(id, func(c *fakedocker.Container) {
+			c.Probe = func(ctx context.Context) int {
+				if !until(ctx, 10*time.Second, func() bool { _, err := os.Stat(filepath.Join(dir, "check")); return err == nil }) {
+					return 1
+				}
+				if _, err := os.Stat(filepath.Join(dir, "pass")); err != nil {
+					return 1
+				}
+				return 0
+			}
+		})
+	}
 	p.start(id)
 	observe := func(label, want string) {
 		c := p.inspect(id)
@@ -346,9 +363,10 @@ func health(p *parity) {
 }
 
 type event struct {
-	Type, Action, ID string
-	Time             int64
-	Actor            struct {
+	Type, Action string
+	ID           *string `json:"id"`
+	Time         int64
+	Actor        struct {
 		ID         string
 		Attributes map[string]string
 	}
@@ -372,8 +390,8 @@ func (p *parity) events(stream <-chan event) {
 			p.t.Fatal("event marker missing before deadline")
 		}
 		id := e.Actor.ID
-		if id == "" {
-			id = e.ID
+		if id == "" && e.ID != nil {
+			id = *e.ID
 		}
 		if id == marker && e.Action == "create" {
 			break
@@ -402,10 +420,11 @@ func (p *parity) events(stream <-chan event) {
 		if e.Actor.ID != id {
 			action += "!actor-id"
 		}
-		if e.ID == "" {
-			action += "(no legacy id)"
-		} else if e.ID != id {
-			action += "!legacy-id"
+		if e.ID != nil {
+			*p.legacyID = true
+			if *e.ID != id {
+				action += "!legacy-id"
+			}
 		}
 		if e.Time <= 0 || e.Time < last[role] {
 			action += "!timestamp"
@@ -434,6 +453,9 @@ func (p *parity) events(stream <-chan event) {
 		if role == "crasher" {
 			seq = foldRestarts(seq)
 		}
+		if role == "health" {
+			seq = probeTransitions(seq)
+		}
 		p.line("events %s: %s", role, strings.Join(seq, " > "))
 	}
 }
@@ -453,4 +475,37 @@ func foldRestarts(seq []string) []string {
 		seq = seq[1:]
 	}
 	return result
+}
+
+// Keep the probe that caused each transition. Identical probes may finish again
+// before inspect observes healthy, or start again after it observes unhealthy.
+func probeTransitions(seq []string) []string {
+	healthy := slices.Index(seq, "health_status: healthy")
+	if healthy < 3 || !isProbe(seq[healthy-3:healthy], "0") {
+		return seq
+	}
+	probe := seq[healthy-3 : healthy]
+	rest := seq[healthy+1:]
+	for len(rest) >= 3 && slices.Equal(rest[:3], probe) {
+		rest = rest[3:]
+	}
+	result := append(slices.Clone(seq[:healthy+1]), rest...)
+	unhealthy := slices.Index(result, "health_status: unhealthy")
+	if unhealthy < 3 || !isProbe(result[unhealthy-3:unhealthy], "1") {
+		return result
+	}
+	probe = result[unhealthy-3 : unhealthy]
+	rest = result[unhealthy+1:]
+	for len(rest) >= 3 && slices.Equal(rest[:3], probe) {
+		rest = rest[3:]
+	}
+	if len(rest) < 3 && slices.Equal(rest, probe[:len(rest)]) {
+		return result[:unhealthy+1]
+	}
+	return result
+}
+
+func isProbe(seq []string, code string) bool {
+	cmd, ok := strings.CutPrefix(seq[0], "exec_create: ")
+	return ok && seq[1] == "exec_start: "+cmd && seq[2] == "exec_die("+code+")"
 }

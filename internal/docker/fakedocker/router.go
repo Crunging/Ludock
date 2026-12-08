@@ -94,26 +94,9 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 		json.NewDecoder(r.Body).Decode(&body)
 		writeJSON(w, 201, e.addVolume(body.Name))
 	case path == "/images/create" && r.Method == "POST":
-		reference := r.URL.Query().Get("fromImage")
-		e.mu.Lock()
-		hook := e.OnPull
-		e.mu.Unlock()
-		if hook != nil {
-			hook(reference)
-		}
-		e.mu.Lock()
-		pulled, ok := e.registry[reference]
-		if !ok {
-			pulled = "sha256:" + strings.Repeat("1", 64)
-		}
-		e.images[reference] = pulled
-		repository, _, _ := strings.Cut(reference, "@")
-		if slash, colon := strings.LastIndex(repository, "/"), strings.LastIndex(repository, ":"); colon > slash {
-			repository = repository[:colon]
-		}
-		e.images[repository+"@"+ManifestDigest(pulled)] = pulled
-		e.mu.Unlock()
-		w.Write([]byte(`{"status":"Pulled"}` + "\n" + `{"status":"Digest: ` + ManifestDigest(pulled) + `"}` + "\n"))
+		e.pull(w, r)
+	case path == "/commit" && r.Method == "POST":
+		e.commit(w, r)
 	case container.MatchString(path):
 		parts := container.FindStringSubmatch(path)
 		e.containerRequest(w, r, parts[1], parts[2])
@@ -125,6 +108,11 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
 		info, ok := e.volumes[name]
 		if ok && r.Method == "DELETE" {
+			if e.volumeUsedLocked(name) {
+				e.mu.Unlock()
+				fail(w, 409)
+				return
+			}
 			delete(e.volumes, name)
 		}
 		e.mu.Unlock()
@@ -139,9 +127,6 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 		reference, query := imageTag.FindStringSubmatch(path)[1], r.URL.Query()
 		e.mu.Lock()
 		id, ok := e.images[reference]
-		if !ok && strings.HasPrefix(reference, "sha256:") {
-			id, ok = reference, true
-		}
 		if ok {
 			e.images[query.Get("repo")+":"+query.Get("tag")] = id
 		}
@@ -152,41 +137,25 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(201)
 		}
 	case image.MatchString(path):
-		reference := image.FindStringSubmatch(path)[1]
-		e.mu.Lock()
-		id, ok := e.images[reference]
-		// Every image ID a container reports exists.
-		if !ok && strings.HasPrefix(reference, "sha256:") {
-			id, ok = reference, true
-		}
-		config := e.imageConfigs[id]
-		if variant, ok := e.imageConfigs[id+" "+r.URL.Query().Get("platform")]; ok {
-			config = variant
-		}
-		answer := map[string]any{"Id": id, "Config": config, "RepoDigests": e.repoDigestsLocked(id)}
-		e.mu.Unlock()
-		if !ok {
-			fail(w, 404)
-		} else {
-			writeJSON(w, 200, answer)
-		}
+		e.inspectImage(w, r, image.FindStringSubmatch(path)[1])
 	case distribution.MatchString(path):
 		reference := distribution.FindStringSubmatch(path)[1]
 		e.mu.Lock()
 		e.RegistryAuth = append(e.RegistryAuth, r.Header.Get("X-Registry-Auth"))
-		status, id := e.registryFail[reference], e.tagLocked(reference)
+		status, id := e.registryFail[reference], e.registry[reference]
+		digest := e.digestLocked(reference, id)
+		platforms := e.platformsLocked(id)
 		e.mu.Unlock()
 		if status == 0 && id == "" {
-			// Docker answers 401 both for refused credentials and unknown tags.
-			status = 401
+			status = 404
 		}
 		if status != 0 {
 			fail(w, status)
 			return
 		}
 		writeJSON(w, 200, map[string]any{
-			"Descriptor": map[string]any{"mediaType": "application/vnd.oci.image.index.v1+json", "digest": ManifestDigest(id)},
-			"Platforms":  []docker.Platform{{OS: "linux", Architecture: "amd64"}, {OS: "linux", Architecture: "arm64"}}})
+			"Descriptor": map[string]any{"mediaType": "application/vnd.oci.image.index.v1+json", "digest": digest},
+			"Platforms":  platforms})
 	default:
 		fail(w, 404)
 	}

@@ -55,7 +55,7 @@ func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool)
 	// Console helpers run for real, so commands reach the fake game consoles
 	// on 127.0.0.1. A game with a stdin console reads its commands.
 	var stdinGames sync.Map
-	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout func([]byte)) {
+	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
 		if c.CreateRequest.Labels[launch.InternalLabel] == launch.ConsoleHelper {
 			helper.RunNetworkConsole(stdin, writer(stdout))
 		}
@@ -127,8 +127,13 @@ func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool)
 				status, _ := strconv.Atoi(code)
 				return status, true
 			}
+			return 0, true
 		}
-		return 0, true
+		switch strings.Join(cmd, " ") {
+		case "/bin/sh -c mc-health", "/bin/sh -c rcon-health", "/usr/local/bin/ludock healthcheck":
+			return 0, true
+		}
+		return 0, false
 	})
 }
 
@@ -174,15 +179,13 @@ func minecraftServer(engine *fakedocker.Engine, dir, name, image string, labels 
 		Labels: labels, Env: append([]string{"RCON_PORT=" + rcon, "EULA=TRUE"}, env...),
 		Mounts: []docker.MountPoint{{Type: "bind", Source: mc, Destination: mc, RW: true}},
 		Ports:  map[string][]docker.PortBinding{"25565/tcp": {{HostIP: "0.0.0.0", HostPort: "25565"}}}})
-	// Like the real image, every version of the fake one has a healthcheck,
-	// and pulling it yields a newer version.
+	// Both versions of the Minecraft image probe the game.
 	healthcheck := map[string]any{"Healthcheck": map[string]any{"Test": []any{"CMD-SHELL", "mc-health"}}}
 	for _, version := range []string{"0", "1"} {
 		engine.SetImageConfig("sha256:"+strings.Repeat(version, 64), healthcheck)
 	}
 	engine.Update(id, func(c *fakedocker.Container) {
 		c.ExtraConfig = healthcheck
-		c.State.Health = &docker.HealthState{Status: "healthy"}
 		// A quarter of one core of four, and 1.5 GiB of a 4 GiB limit once
 		// 0.5 GiB of reclaimable file cache is left out.
 		c.Stats.CPUStats.CPUUsage.TotalUsage, c.Stats.CPUStats.SystemCPUUsage, c.Stats.CPUStats.OnlineCPUs = 125e6, 2e9, 4
@@ -195,8 +198,8 @@ func minecraftServer(engine *fakedocker.Engine, dir, name, image string, labels 
 			engine.Update(id, func(c *fakedocker.Container) { maps.Copy(c.Files, files) })
 		}
 		game.looping = func() bool {
-			c := engine.Container(id)
-			return c != nil && c.RestartCount > 0
+			c := engine.Container(name)
+			return c != nil && (c.State.Restarting || c.RestartCount > 0 && c.State.Health != nil && c.State.Health.Status == "starting")
 		}
 		c.Logs = append(append([]string{"[Server thread/INFO]: Starting minecraft server version 1.21"}, logs...),
 			"[Server thread/INFO]: Done (3.2s)! For help, type \"help\"")

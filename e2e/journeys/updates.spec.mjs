@@ -50,9 +50,10 @@ async function update(page, server) {
   await expectOperationSucceeded(page);
 }
 
-// The fake daemon offers a newer image on the first pull. Updating needs no
+// The registry has a newer image when the owner first pulls. Updating needs no
 // setup: Ludock recreates the container through Docker alone.
 test("updating a server's image, then finding it current", async ({ page, ownServer }) => {
+  await registry(ownServer.image, { id: "sha256:" + "1".repeat(64) });
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Update" }).click();
   // Not checked yet, nothing says an update is waiting.

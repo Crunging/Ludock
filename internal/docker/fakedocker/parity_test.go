@@ -1,6 +1,7 @@
 package fakedocker_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -22,7 +23,7 @@ import (
 
 const golden = "testdata/docker.trace"
 const runLabel = "ludock.parity"
-const idle = "trap 'rm -f /tmp/ready; exit 0' TERM; touch /tmp/ready; while :; do sleep 60 & wait; done"
+const idle = "trap 'exit 0' TERM; echo ready; while :; do sleep 60 & wait; done"
 const alpinePath = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 type scenario struct {
@@ -38,6 +39,8 @@ type parity struct {
 	fake              *fakedocker.Engine
 	suffix, base, api string
 	ids               map[string]string
+	runs              map[string]int
+	legacyID          *bool
 	trace             *strings.Builder
 }
 
@@ -74,11 +77,18 @@ func TestMatchesRealDocker(t *testing.T) {
 				}
 				t.Cleanup(func() { e.Close() })
 				p.fake, p.c = e, docker.New(e.Socket)
+				e.OnStart = func(c *fakedocker.Container) {
+					if strings.Contains(strings.Join(c.CreateRequest.Cmd, " "), "echo ready;") {
+						e.Update(c.ID, func(c *fakedocker.Container) { c.Logs = append(c.Logs, "ready") })
+					}
+				}
 				id := "sha256:" + strings.Repeat("1", 64)
 				e.PublishImage(p.base, id)
 				e.SetImageConfig(id, map[string]any{"Cmd": []string{"/bin/sh"}, "Env": []string{alpinePath}})
 			}
 			var trace strings.Builder
+			var legacyID bool
+			p.legacyID = &legacyID
 			p.trace = &trace
 			p.ctx = t.Context()
 			// Even a failed prerequisite leaves a diagnostic and the other independent scenarios in the artifact.
@@ -148,6 +158,7 @@ func TestMatchesRealDocker(t *testing.T) {
 					q := p
 					q.t = t
 					q.ids = map[string]string{}
+					q.runs = map[string]int{}
 					limit := 25 * time.Second
 					if sc.name == "engine and images" {
 						limit = time.Minute
@@ -170,6 +181,7 @@ func TestMatchesRealDocker(t *testing.T) {
 					q.events(events)
 				})
 			}
+			p.line("\ncontainer events with legacy id: %t", legacyID)
 		})
 	}
 }
@@ -264,7 +276,10 @@ func until(ctx context.Context, limit time.Duration, observed func() bool) bool 
 func (p *parity) start(id string) { p.t.Helper(); p.must(p.c.Start(p.ctx, id)) }
 func (p *parity) ready(id string) {
 	p.t.Helper()
-	if !until(p.ctx, 4*time.Second, func() bool { _, err := p.c.ReadFile(p.ctx, id, "/tmp/ready", 32); return err == nil }) {
+	p.runs[id]++
+	if !until(p.ctx, 4*time.Second, func() bool {
+		return bytes.Count(p.readLogs(id, docker.LogsOptions{Stdout: true, Tail: -1}), []byte("ready\n")) >= p.runs[id]
+	}) {
 		p.t.Fatal("process did not signal readiness")
 	}
 }
@@ -365,16 +380,21 @@ func images(p *parity) {
 	}
 	p.line("image: ID valid=%t OS=%q architecture matches runner=%t variant=%q cmd=%s env=%s", sha.MatchString(img.ID), img.OS, img.Architecture == runtime.GOARCH, img.Variant, img.Config["Cmd"], img.Config["Env"])
 	p.line("repo digests: present=%t includes pin=%t", len(img.RepoDigests) > 0, slices.ContainsFunc(img.RepoDigests, func(ref string) bool { return strings.HasSuffix(ref, "@"+strings.Split(p.base, "@")[1]) }))
-	var manifests []string
+	valid, runnerReady, otherUnavailable := true, false, false
 	for _, m := range img.Manifests {
-		platform := "absent"
-		if m.ImageData != nil {
-			platform = fmt.Sprintf("%s/%s/%s", m.ImageData.Platform.OS, m.ImageData.Platform.Architecture, m.ImageData.Platform.Variant)
+		if m.Kind == "attestation" {
+			continue
 		}
-		manifests = append(manifests, fmt.Sprintf("%s valid=%t available=%t platform=%s", m.Kind, sha.MatchString(m.ID), m.Available, platform))
+		if m.Kind != "image" || !sha.MatchString(m.ID) || m.ImageData == nil || m.ImageData.Platform.OS == "" || m.ImageData.Platform.Architecture == "" {
+			valid = false
+			continue
+		}
+		platform := m.ImageData.Platform
+		runner := platform.OS == "linux" && platform.Architecture == runtime.GOARCH
+		runnerReady = runnerReady || runner && m.Available
+		otherUnavailable = otherUnavailable || !runner && !m.Available
 	}
-	slices.Sort(manifests)
-	p.line("manifests: %v", manifests)
+	p.line("image manifests: valid digests and platforms=%t runner available=%t another platform unavailable=%t", valid, runnerReady, otherUnavailable)
 	variant, err := p.c.InspectImageVariant(p.ctx, p.base, docker.Platform{OS: "linux", Architecture: runtime.GOARCH})
 	p.line("inspect runner variant: %s ID valid=%t cmd=%s", outcome(err), sha.MatchString(variant.ID), variant.Config["Cmd"])
 	_, err = p.c.InspectImageVariant(p.ctx, p.base, docker.Platform{OS: "windows", Architecture: "amd64"})
@@ -391,12 +411,10 @@ func images(p *parity) {
 			p.line("distribution %s: %s", x.label, outcome(err))
 			continue
 		}
-		var platforms []string
-		for _, plat := range d.Platforms {
-			platforms = append(platforms, strings.TrimSuffix(plat.OS+"/"+plat.Architecture+"/"+plat.Variant, "/"))
+		listed := func(arch string) bool {
+			return slices.ContainsFunc(d.Platforms, func(p docker.Platform) bool { return p.OS == "linux" && p.Architecture == arch })
 		}
-		slices.Sort(platforms)
-		p.line("distribution %s: digest valid=%t matches pin=%t platforms=%v", x.label, sha.MatchString(d.Descriptor.Digest), strings.HasSuffix(p.base, "@"+d.Descriptor.Digest), platforms)
+		p.line("distribution %s: digest valid=%t matches pin=%t linux/amd64=%t linux/arm64=%t", x.label, sha.MatchString(d.Descriptor.Digest), strings.HasSuffix(p.base, "@"+d.Descriptor.Digest), listed("amd64"), listed("arm64"))
 	}
 }
 
@@ -407,21 +425,16 @@ func defaults(p *parity) {
 	fields := map[string]any{"Entrypoint": []string{"/bin/sh", "-c"}, "Cmd": []string{"exit 17"}, "Labels": map[string]any{"from-image": "yes", "override": "old"}, "Env": []string{alpinePath, "INHERIT=yes", "OVERRIDE=old"}, "Volumes": map[string]any{"/image-data": map[string]any{}}, "Healthcheck": map[string]any{"Test": []string{"CMD", "true"}, "Interval": int64(time.Second)}, "StopSignal": "SIGUSR1"}
 	ref := p.name("defaults") + ":fixture"
 	donor := p.create("donor", nil)
-	if p.fake != nil {
-		p.fake.AddImage(ref)
-		id, err := p.c.InspectImage(p.ctx, ref)
-		p.must(err)
-		p.fake.SetImageConfig(id, fields)
-	} else {
-		_, err := p.c.InspectImage(p.ctx, ref)
-		if !docker.IsNotFound(err) {
-			p.t.Fatalf("new fixture tag already used or unavailable: %v", err)
-		}
-		res, err := p.c.Request(p.ctx, "POST", p.api+"/commit?"+url.Values{"container": {donor}, "repo": {p.name("defaults")}, "tag": {"fixture"}}.Encode(), fields)
-		p.must(err)
-		res.Body.Close()
-		p.delImage(p.t, ref)
+
+	_, err := p.c.InspectImage(p.ctx, ref)
+	if !docker.IsNotFound(err) {
+		p.t.Fatalf("new fixture tag already used or unavailable: %v", err)
 	}
+	res, err := p.c.Request(p.ctx, "POST", p.api+"/commit?"+url.Values{"container": {donor}, "repo": {p.name("defaults")}, "tag": {"fixture"}}.Encode(), fields)
+	p.must(err)
+	res.Body.Close()
+	p.delImage(p.t, ref)
+
 	id := p.create("inherited", map[string]any{"Image": ref, "Env": []string{"OVERRIDE=new", "OWN=yes"}, "Labels": map[string]string{"override": "new"}, "Volumes": map[string]any{"/own-data": map[string]any{}}})
 	spec, err := p.c.InspectSpec(p.ctx, id)
 	p.must(err)

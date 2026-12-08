@@ -197,7 +197,7 @@ func TestExecStreams(t *testing.T) {
 		stderr([]byte("warn"))
 		return 3
 	}
-	execID, err := client.CreateExec(ctx, id, docker.ExecCreate{Cmd: []string{"rcon-cli", "list"}, AttachStdin: true, AttachStdout: true})
+	execID, err := client.CreateExec(ctx, id, docker.ExecCreate{Cmd: []string{"rcon-cli", "list"}, AttachStdin: true, AttachStdout: true, AttachStderr: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,6 +317,7 @@ func TestRemoveHelperStopsWriter(t *testing.T) {
 	}
 	// A missing pinned image is pulled once.
 	pinned := "ghcr.io/crunging/ludock@sha256:" + strings.Repeat("b", 64)
+	e.PublishImage(pinned, "sha256:"+strings.Repeat("3", 64))
 	if _, err := client.CreateHelper(ctx, docker.ContainerCreate{Image: pinned}); err != nil {
 		t.Fatal(err)
 	}

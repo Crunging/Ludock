@@ -383,7 +383,5 @@ func factorioGame(engine *fakedocker.Engine, dir, name string) {
 		c.Files = map[string]string{"/factorio/config/rconpw": "dev-factorio-secret\n"}
 		// Like the real image's, its health check asks the game over RCON.
 		c.ExtraConfig = map[string]any{"Healthcheck": map[string]any{"Test": []any{"CMD-SHELL", "rcon-health"}}}
-		c.State.Health = &docker.HealthState{Status: "healthy",
-			Log: []docker.HealthResult{{End: time.Now().UTC().Format(time.RFC3339Nano)}}}
 	})
 }

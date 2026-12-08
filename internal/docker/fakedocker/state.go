@@ -3,8 +3,7 @@ package fakedocker
 import (
 	"maps"
 	"net/url"
-	"path"
-	"regexp"
+
 	"slices"
 	"sort"
 	"strings"
@@ -27,9 +26,21 @@ type GameOptions struct {
 func (e *Engine) AddContainer(options GameOptions) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	image := e.images[options.Image]
+	if image == "" {
+		image = "sha256:" + strings.Repeat("0", 64)
+	}
+	e.seedImageLocked(options.Image, image)
+	return e.addLocked(options, image)
+}
+
+func (e *Engine) addLocked(options GameOptions, image string) string {
 	id := options.ID
 	if id == "" {
 		id = newID()
+	}
+	if options.Name == "" {
+		options.Name = "container_" + id[max(0, len(id)-12):]
 	}
 	status := "exited"
 	if options.Running {
@@ -41,12 +52,21 @@ func (e *Engine) AddContainer(options GameOptions) string {
 		labels = map[string]string{}
 	}
 	container := &Container{ContainerInspect: docker.ContainerInspect{
-		ID: id, Image: "sha256:" + strings.Repeat("0", 64), Name: "/" + options.Name, Created: now,
+		ID: id, Image: image, Name: "/" + options.Name, Created: now,
 		Config: docker.ContainerConfig{Image: options.Image, Labels: labels, Env: options.Env, OpenStdin: options.OpenStdin},
 		State: docker.ContainerState{Status: status, Running: options.Running, StartedAt: now,
 			FinishedAt: "0001-01-01T00:00:00Z"},
 		Mounts: options.Mounts, NetworkSettings: docker.NetworkSettings{Ports: options.Ports},
 	}}
+	container.Host.PortBindings = options.Ports
+	container.Networks = map[string]docker.EndpointSettings{"bridge": {}}
+	container.ImageManifestDescriptor = descriptor(container.Image, nativePlatform)
+	if options.Running {
+		container.runEnded = &processRun{done: make(chan struct{})}
+		container.connectNetwork()
+	} else {
+		container.NetworkSettings.Ports = nil
+	}
 	e.containers[id] = container
 	e.order = append(e.order, id)
 	e.emitLocked("create", id)
@@ -58,15 +78,40 @@ func (e *Engine) Update(id string, change func(*Container)) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if container := e.containers[id]; container != nil {
+		health := container.State.Health
+		image := container.Image
 		change(container)
+		container.dateLogs()
+		if container.State.Running && !container.State.Restarting && container.runEnded == nil {
+			container.runEnded = &processRun{done: make(chan struct{})}
+		}
+		if !container.State.Running || container.State.Restarting {
+			container.endRun()
+			if container.cancelProbe != nil {
+				container.cancelProbe()
+				container.cancelProbe = nil
+			}
+		}
+		if image != container.Image {
+			e.seedImageLocked(container.Config.Image, container.Image)
+		}
+		if image != container.Image && container.ImageManifestDescriptor != nil && container.ImageManifestDescriptor.Digest == descriptor(image, nativePlatform).Digest {
+			container.ImageManifestDescriptor = descriptor(container.Image, nativePlatform)
+		}
+		if container.State.Running && !container.State.Restarting && container.State.Health == nil && container.ExtraConfig["Healthcheck"] != nil && container.cancelProbe == nil {
+			e.startHealthLocked(container)
+		} else if health != container.State.Health && container.cancelProbe != nil {
+			container.cancelProbe()
+			container.cancelProbe = nil
+		}
 	}
 }
 
 // Container returns a copy of a container's inspection.
-func (e *Engine) Container(id string) *docker.ContainerInspect {
+func (e *Engine) Container(reference string) *docker.ContainerInspect {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if container := e.containers[id]; container != nil {
+	if container := e.find(reference); container != nil {
 		copy := container.ContainerInspect
 		return &copy
 	}
@@ -84,11 +129,15 @@ func (e *Engine) RemoveContainer(id string) {
 func (e *Engine) Exit(id string, code int) {
 	e.mu.Lock()
 	c := e.containers[id]
-	if c == nil || !c.State.Running {
+	if c == nil || !c.State.Running || c.State.Restarting {
 		e.mu.Unlock()
 		return
 	}
-	hook := e.exitLocked(c, code)
+	cause := processExit
+	if c.stopping {
+		cause = manualStop
+	}
+	hook := e.exitLocked(c, code, cause)
 	e.mu.Unlock()
 	if hook != nil {
 		hook(c)
@@ -103,63 +152,46 @@ func (e *Engine) CrashLoop(id string, run bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if c := e.containers[id]; c != nil {
-		c.RestartCount++
 		if run {
-			c.State.Status, c.State.Running, c.State.Restarting = "running", true, false
-			c.State.StartedAt = time.Now().UTC().Format(time.RFC3339Nano)
-			// Docker checks a new run's health afresh.
-			if c.State.Health != nil {
-				c.State.Health = &docker.HealthState{Status: "starting"}
+			if c.RestartCount == 0 {
+				c.RestartCount++
 			}
-			e.emitLocked("start", c.ID)
-			return
+			e.startLocked(c, false)
+			// Hold this run before its first probe, as the control holds the gap between runs.
+			c.cancelTimers()
+		} else {
+			e.exitLocked(c, 1, heldRestart)
 		}
-		c.State.Status, c.State.Running, c.State.Restarting, c.State.ExitCode = "restarting", true, true, 1
-		c.State.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		e.emitLocked("die", c.ID)
 	}
 }
 
-// exitLocked returns OnStop, to run once the lock is released.
-func (e *Engine) exitLocked(c *Container, code int) func(*Container) {
-	c.State.Status, c.State.Running, c.State.Restarting, c.State.ExitCode = "exited", false, false, code
-	c.State.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
-	// Docker releases a stopped container's addresses.
-	for name, endpoint := range c.Networks {
-		endpoint.IPAddress, endpoint.MacAddress = "", ""
-		c.Networks[name] = endpoint
-	}
-	e.emitLocked("stop", c.ID)
-	e.emitLocked("die", c.ID)
-	// Docker removes an AutoRemove container once it stops.
-	if autoRemove, _ := c.HostConfig["AutoRemove"].(bool); autoRemove {
-		e.autoRemoveLocked(c.ID)
-	}
-	return e.OnStop
-}
-
-var anonymousVolume = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
-// autoRemoveLocked removes a --rm container as Docker does once it stops:
-// its unnamed volumes go with it.
-func (e *Engine) autoRemoveLocked(id string) {
-	if c := e.containers[id]; c != nil {
-		for _, mount := range c.Mounts {
-			name := mount.Name
-			if name == "" {
-				name = path.Base(path.Dir(mount.Source))
-			}
-			if mount.Type == "volume" && anonymousVolume.MatchString(name) {
-				delete(e.volumes, name)
+func (e *Engine) volumeUsedLocked(name string) bool {
+	for _, c := range e.containers {
+		for _, m := range c.Mounts {
+			if m.Type == "volume" && (m.Name == name || c.anonymous[name] && m.Source == e.volumes[name].Mountpoint) {
+				return true
 			}
 		}
 	}
-	e.removeLocked(id)
+	return false
+}
+
+func (e *Engine) removeVolumesLocked(c *Container) {
+	e.removeLocked(c.ID)
+	for name := range c.anonymous {
+		if !e.volumeUsedLocked(name) {
+			delete(e.volumes, name)
+		}
+	}
 }
 
 func (e *Engine) removeLocked(id string) {
 	// The event carries the labels, so it is built before the container goes;
 	// subscribers act on it only after the lock is released.
+	if c := e.containers[id]; c != nil {
+		c.cancelTimers()
+		c.endRun()
+	}
 	e.emitLocked("destroy", id)
 	delete(e.containers, id)
 	for index, existing := range e.order {
@@ -214,6 +246,7 @@ func (e *Engine) recreateLocked(c *Container, image string, env, labels, mounts 
 	}
 	if image != "" {
 		replacement.Config.Image = image
+		e.seedImageLocked(image, replacement.Image)
 	}
 	replacement.Config.Env = slices.Clone(c.Config.Env)
 	for _, entry := range env {
@@ -233,7 +266,14 @@ func (e *Engine) recreateLocked(c *Container, image string, env, labels, mounts 
 	}
 	index := slices.Index(e.order, c.ID)
 	e.removeLocked(c.ID)
+	replacement.retry, replacement.cancelProbe, replacement.runEnded = nil, nil, nil
+	if replacement.State.Running {
+		replacement.runEnded = &processRun{done: make(chan struct{})}
+	}
 	e.containers[replacement.ID] = &replacement
+	if c.State.Running && !c.State.Restarting && replacement.ExtraConfig["Healthcheck"] != nil {
+		e.startHealthLocked(&replacement)
+	}
 	e.order = slices.Insert(e.order, index, replacement.ID)
 	e.emitLocked("create", replacement.ID)
 	return replacement.ID

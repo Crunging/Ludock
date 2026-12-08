@@ -9,11 +9,11 @@ inspect ID: ok same ID=true
 inspect missing: HTTP 404 same ID=false
 image: ID valid=true OS="linux" architecture matches runner=true variant="" cmd=["/bin/sh"] env=["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]
 repo digests: present=true includes pin=true
-manifests: [attestation valid=true available=false platform=absent attestation valid=true available=false platform=absent attestation valid=true available=false platform=absent attestation valid=true available=false platform=absent attestation valid=true available=false platform=absent attestation valid=true available=false platform=absent attestation valid=true available=false platform=absent attestation valid=true available=true platform=absent image valid=true available=false platform=linux/386/ image valid=true available=false platform=linux/arm/v6 image valid=true available=false platform=linux/arm/v7 image valid=true available=false platform=linux/arm64/v8 image valid=true available=false platform=linux/ppc64le/ image valid=true available=false platform=linux/riscv64/ image valid=true available=false platform=linux/s390x/ image valid=true available=true platform=linux/amd64/]
+image manifests: valid digests and platforms=true runner available=true another platform unavailable=true
 inspect runner variant: ok ID valid=true cmd=["/bin/sh"]
 inspect absent variant: HTTP 404
 tag missing image: HTTP 404
-distribution pin: digest valid=true matches pin=true platforms=[linux/386 linux/amd64 linux/arm/v6 linux/arm/v7 linux/arm64/v8 linux/ppc64le linux/riscv64 linux/s390x unknown/unknown unknown/unknown unknown/unknown unknown/unknown unknown/unknown unknown/unknown unknown/unknown unknown/unknown]
+distribution pin: digest valid=true matches pin=true linux/amd64=true linux/arm64=true
 distribution missing tag: HTTP 404
 container events: none
 
@@ -27,8 +27,8 @@ Volumes = {"/image-data":{},"/own-data":{}}
 Healthcheck = {"Interval":1000000000,"Test":["CMD","true"]}
 StopSignal = "SIGUSR1"
 anonymous mounts: [/image-data volume rw=true name=true source=absolute path /own-data volume rw=true name=true source=absolute path]
-events donor: create(no legacy id) > commit(no legacy id)
-events inherited: create(no legacy id)
+events donor: create > commit
+events inherited: create
 
 [container lifecycle]
 unnamed: generated name present=true
@@ -76,8 +76,8 @@ logs removed: HTTP 404
 attach removed: HTTP 404
 inspect missing exec: HTTP 404
 start missing exec: HTTP 404
-events server: create{console-helper}(no legacy id) > start{console-helper}(no legacy id) > archive-path{console-helper}(no legacy id) > kill(signal 15){console-helper}(no legacy id) > stop{console-helper}(no legacy id) > die(0){console-helper}(no legacy id) > start{console-helper}(no legacy id) > restart{console-helper}(no legacy id) > archive-path{console-helper}(no legacy id) > kill(signal 15){console-helper}(no legacy id) > stop{console-helper}(no legacy id) > die(0){console-helper}(no legacy id) > start{console-helper}(no legacy id) > restart{console-helper}(no legacy id) > archive-path{console-helper}(no legacy id) > update{console-helper}(no legacy id) > rename{console-helper}(no legacy id) > kill(signal 9){console-helper}(no legacy id) > die(137){console-helper}(no legacy id) > destroy{console-helper}(no legacy id)
-events unnamed: create(no legacy id) > destroy(no legacy id)
+events server: create{console-helper} > start{console-helper} > kill(signal 15){console-helper} > stop{console-helper} > die(0){console-helper} > start{console-helper} > restart{console-helper} > kill(signal 15){console-helper} > stop{console-helper} > die(0){console-helper} > start{console-helper} > restart{console-helper} > update{console-helper} > rename{console-helper} > kill(signal 9){console-helper} > die(137){console-helper} > destroy{console-helper}
+events unnamed: create > destroy
 
 [helper containers]
 helper health check: [NONE]
@@ -88,9 +88,9 @@ inspect removed operation helper: HTTP 404
 automatic removal configured=true
 inspect after process exits: HTTP 404
 inspect anonymous after automatic removal: HTTP 404
-events auto-remove: create(no legacy id) > start(no legacy id) > die(12)(no legacy id) > destroy(no legacy id)
-events helper: create{mount-validator}(no legacy id) > start{mount-validator}(no legacy id) > kill(signal 9){mount-validator}(no legacy id) > die(137){mount-validator}(no legacy id) > destroy{mount-validator}(no legacy id)
-events operation: create{mount-validator}(no legacy id) > destroy{mount-validator}(no legacy id)
+events auto-remove: create > start > die(12) > destroy
+events helper: create{mount-validator} > start{mount-validator} > kill(signal 9){mount-validator} > die(137){mount-validator} > destroy{mount-validator}
+events operation: create{mount-validator} > destroy{mount-validator}
 
 [volumes]
 inspect missing: HTTP 404
@@ -105,7 +105,7 @@ remove container with volumes: ok
 inspect anonymous after remove: HTTP 404
 remove named: ok
 remove missing: HTTP 404
-events mounted: create(no legacy id) > destroy(no legacy id)
+events mounted: create > destroy
 
 [stop signal]
 ignores TERM: stop=ok
@@ -114,8 +114,8 @@ after stop: exited running=false restarting=false paused=false OOM=false exit=13
 handles TERM: stop=ok
 wait: ok exit=42
 after stop: exited running=false restarting=false paused=false OOM=false exit=42 restarts=0 created=valid start=valid finish=valid ordered=true
-events handles: create(no legacy id) > start(no legacy id) > archive-path(no legacy id) > kill(signal 15)(no legacy id) > stop(no legacy id) > die(42)(no legacy id)
-events ignores: create(no legacy id) > start(no legacy id) > archive-path(no legacy id) > kill(signal 15)(no legacy id) > kill(signal 9)(no legacy id) > stop(no legacy id) > die(137)(no legacy id)
+events handles: create > start > kill(signal 15) > stop > die(42)
+events ignores: create > start > kill(signal 15) > kill(signal 9) > stop > die(137)
 
 [exit without restart]
 after spontaneous exit: exited running=false restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
@@ -123,7 +123,7 @@ stop: HTTP 304
 manually stopped: exited running=false restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
 wait: ok exit=23
 manual start: running running=true restarting=false paused=false OOM=false exit=0 restarts=0 created=valid start=valid finish=valid ordered=true
-events crasher: create(no legacy id) > start(no legacy id) > die(23)(no legacy id) > start(no legacy id) > archive-path(no legacy id)
+events crasher: create > start > die(23) > start
 
 [exit under always]
 after spontaneous exit: restarting running=true restarting=true paused=false OOM=false exit=23 restarts=>0 created=valid start=valid finish=valid ordered=true
@@ -131,7 +131,7 @@ stop: ok
 manually stopped: exited running=false restarting=false paused=false OOM=false exit=23 restarts=>0 created=valid start=valid finish=valid ordered=true
 wait: ok exit=23
 manual start: running running=true restarting=false paused=false OOM=false exit=0 restarts=0 created=valid start=valid finish=valid ordered=true
-events crasher: create(no legacy id) > start(no legacy id) > die(23)(no legacy id) [repeated] > stop(no legacy id) > start(no legacy id) > archive-path(no legacy id)
+events crasher: create > start > die(23) [repeated] > stop > start
 
 [exit under unless-stopped]
 after spontaneous exit: restarting running=true restarting=true paused=false OOM=false exit=23 restarts=>0 created=valid start=valid finish=valid ordered=true
@@ -139,7 +139,7 @@ stop: ok
 manually stopped: exited running=false restarting=false paused=false OOM=false exit=23 restarts=>0 created=valid start=valid finish=valid ordered=true
 wait: ok exit=23
 manual start: running running=true restarting=false paused=false OOM=false exit=0 restarts=0 created=valid start=valid finish=valid ordered=true
-events crasher: create(no legacy id) > start(no legacy id) > die(23)(no legacy id) [repeated] > stop(no legacy id) > start(no legacy id) > archive-path(no legacy id)
+events crasher: create > start > die(23) [repeated] > stop > start
 
 [exit under on-failure]
 after spontaneous exit: restarting running=true restarting=true paused=false OOM=false exit=23 restarts=>0 created=valid start=valid finish=valid ordered=true
@@ -147,13 +147,13 @@ stop: ok
 manually stopped: exited running=false restarting=false paused=false OOM=false exit=23 restarts=>0 created=valid start=valid finish=valid ordered=true
 wait: ok exit=23
 manual start: running running=true restarting=false paused=false OOM=false exit=0 restarts=0 created=valid start=valid finish=valid ordered=true
-events crasher: create(no legacy id) > start(no legacy id) > die(23)(no legacy id) [repeated] > stop(no legacy id) > start(no legacy id) > archive-path(no legacy id)
+events crasher: create > start > die(23) [repeated] > stop > start
 
 [health]
 before first probe: starting latest=none ordered=true
 passing probe: healthy latest=exit=0 end=valid ordered=true
 failing probe: unhealthy latest=exit=1 end=valid ordered=true
-events health: create(no legacy id) > start(no legacy id) > exec_create: /bin/sh -c while [ ! -e /gate/check ]; do sleep 0.1; done; test -e /gate/pass(no legacy id) > exec_start: /bin/sh -c while [ ! -e /gate/check ]; do sleep 0.1; done; test -e /gate/pass(no legacy id) > exec_die(0)(no legacy id) > health_status: healthy(no legacy id) > exec_create: /bin/sh -c while [ ! -e /gate/check ]; do sleep 0.1; done; test -e /gate/pass(no legacy id) > exec_start: /bin/sh -c while [ ! -e /gate/check ]; do sleep 0.1; done; test -e /gate/pass(no legacy id) > exec_die(1)(no legacy id) > health_status: unhealthy(no legacy id)
+events health: create > start > exec_create: /bin/sh -c while [ ! -e /gate/check ]; do sleep 0.1; done; test -e /gate/pass > exec_start: /bin/sh -c while [ ! -e /gate/check ]; do sleep 0.1; done; test -e /gate/pass > exec_die(0) > health_status: healthy > exec_create: /bin/sh -c while [ ! -e /gate/check ]; do sleep 0.1; done; test -e /gate/pass > exec_start: /bin/sh -c while [ ! -e /gate/check ]; do sleep 0.1; done; test -e /gate/pass > exec_die(1) > health_status: unhealthy
 
 [logs and attach]
 config: open stdin=true stdin once=false TTY=false
@@ -166,7 +166,7 @@ after stdin: ok exit=7
 follow after stop: EOF
 stopped tail 1: framed stdout="done\n" stderr=""
 stopped timestamps: framed stdout="<time> first\n<time> reply=hello\n<time> done\n" stderr="<time> second\n"
-events console: create(no legacy id) > start(no legacy id) > archive-path(no legacy id) > attach(no legacy id) > die(7)(no legacy id)
+events console: create > start > attach > die(7)
 
 [TTY logs and attach]
 config: open stdin=true stdin once=false TTY=true
@@ -179,7 +179,7 @@ after stdin: ok exit=7
 follow after stop: EOF
 stopped tail 1: raw "done\r\n"
 stopped timestamps: raw "<time> first\r\n<time> second\r\n<time> reply=hello\r\n<time> done\r\n"
-events console: create(no legacy id) > start(no legacy id) > archive-path(no legacy id) > attach(no legacy id) > die(7)(no legacy id)
+events console: create > start > attach > die(7)
 
 [exec]
 TTY=false created: running=false exit=absent
@@ -195,7 +195,7 @@ missing command output: framed stdout="OCI runtime exec failed: exec failed: una
 missing command finished: running=false exit=127
 start created exec after container stops: HTTP 404
 exec stopped container: HTTP 409 ID present=false
-events exec: create(no legacy id) > start(no legacy id) > exec_create: sh -c if [ -t 0 ]; then stty -echo; fi; echo ready; read -r line; echo out=$line; echo error >&2; exit 19(no legacy id) > exec_start: sh -c if [ -t 0 ]; then stty -echo; fi; echo ready; read -r line; echo out=$line; echo error >&2; exit 19(no legacy id) > exec_die(19)(no legacy id) > exec_create: sh -c if [ -t 0 ]; then stty -echo; fi; echo ready; read -r line; echo out=$line; echo error >&2; exit 19(no legacy id) > exec_start: sh -c if [ -t 0 ]; then stty -echo; fi; echo ready; read -r line; echo out=$line; echo error >&2; exit 19(no legacy id) > exec_die(19)(no legacy id) > exec_create: ludock-parity-missing-command (no legacy id) > exec_start: ludock-parity-missing-command (no legacy id) > exec_create: true (no legacy id) > kill(signal 15)(no legacy id) > stop(no legacy id) > die(0)(no legacy id)
+events exec: create > start > exec_create: sh -c if [ -t 0 ]; then stty -echo; fi; echo ready; read -r line; echo out=$line; echo error >&2; exit 19 > exec_start: sh -c if [ -t 0 ]; then stty -echo; fi; echo ready; read -r line; echo out=$line; echo error >&2; exit 19 > exec_die(19) > exec_create: sh -c if [ -t 0 ]; then stty -echo; fi; echo ready; read -r line; echo out=$line; echo error >&2; exit 19 > exec_start: sh -c if [ -t 0 ]; then stty -echo; fi; echo ready; read -r line; echo out=$line; echo error >&2; exit 19 > exec_die(19) > exec_create: ludock-parity-missing-command  > exec_start: ludock-parity-missing-command  > exec_create: true  > kill(signal 15) > stop > die(0)
 
 [archive and stats]
 read folder/file limit=30: ok bytes="content"
@@ -208,4 +208,6 @@ memory usage=>0 limit=67108864
 memory stat inactive_file present=true
 memory stat total_inactive_file present=false
 memory stat cache present=false
-events files: create(no legacy id) > start(no legacy id) > archive-path(no legacy id) > archive-path(no legacy id) > archive-path(no legacy id) > archive-path(no legacy id) > archive-path(no legacy id)
+events files: create > start > archive-path > archive-path > archive-path > archive-path
+
+container events with legacy id: false

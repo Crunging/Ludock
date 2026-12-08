@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func (e *Engine) emitLocked(action, id string) {
+func (e *Engine) emitLocked(action, id string, details ...string) {
 	// Docker sends the container's labels and name as actor attributes.
 	attributes := map[string]string{}
 	if c := e.containers[id]; c != nil {
@@ -16,8 +16,11 @@ func (e *Engine) emitLocked(action, id string) {
 		}
 		attributes["name"] = strings.TrimPrefix(c.Name, "/")
 	}
+	for i := 0; i < len(details); i += 2 {
+		attributes[details[i]] = details[i+1]
+	}
 	event, _ := json.Marshal(map[string]any{"Type": "container", "Action": action,
-		"Actor": map[string]any{"ID": id, "Attributes": attributes}, "id": id, "time": time.Now().Unix()})
+		"Actor": map[string]any{"ID": id, "Attributes": attributes}, "time": time.Now().Unix()})
 	event = append(event, '\n')
 	for _, events := range e.events {
 		select {

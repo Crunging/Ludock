@@ -92,6 +92,7 @@ starts its own stack with `freshStack()` from `setup.mjs`.
 
 The fake daemon is `internal/docker/fakedocker`, one file per part of Docker:
 `containers.go` for create, inspect, and the actions on a container,
+`process.go` for runs, restarts and health probes, `logs.go`, `archive.go`,
 `exec.go`, `images.go` with the registry, `events.go`, `state.go` for
 changing containers from Go, and `faults.go` for failures and outages.
 Journey controls are all in `control.go`, and `helpers.go` runs Ludock's

@@ -78,15 +78,14 @@ func (p *parity) readLogs(id string, opts docker.LogsOptions) []byte {
 }
 
 func (p *parity) logs(tty bool) {
-	script := "if [ -t 0 ]; then stty -echo; fi; echo first; echo second >&2; touch /tmp/ready; read -r line; echo reply=$line; echo done; exit 7"
+	script := "if [ -t 0 ]; then stty -echo; fi; echo first; echo second >&2; read -r line; echo reply=$line; echo done; exit 7"
 	id := p.create("console", map[string]any{"Cmd": []string{"sh", "-c", script}, "OpenStdin": true, "Tty": tty})
 	if p.fake != nil {
 		p.fake.Update(id, func(c *fakedocker.Container) {
-			c.Files = map[string]string{"/tmp/ready": ""}
 			c.Logs = []string{"first", "second"}
 			c.StderrLines = map[int]bool{1: true}
 		})
-		p.fake.Attach = func(c *fakedocker.Container, r *bufio.Reader, out func([]byte)) {
+		p.fake.Attach = func(c *fakedocker.Container, r *bufio.Reader, out, _ func([]byte)) {
 			line, _ := r.ReadString('\n')
 			reply := "reply=" + strings.TrimRight(line, "\r\n")
 			p.fake.Update(c.ID, func(c *fakedocker.Container) { c.Logs = append(c.Logs, reply, "done") })
@@ -95,7 +94,6 @@ func (p *parity) logs(tty bool) {
 		}
 	}
 	p.start(id)
-	p.ready(id)
 	config := p.inspect(id).Config
 	p.line("config: open stdin=%t stdin once=%t TTY=%t", config.OpenStdin, config.StdinOnce, config.Tty)
 	both := docker.LogsOptions{Stdout: true, Stderr: true, Tail: -1}
@@ -153,11 +151,12 @@ func (p *parity) logs(tty bool) {
 func execs(p *parity) {
 	id := p.create("exec", nil)
 	p.start(id)
+	p.ready(id)
 	const script = "if [ -t 0 ]; then stty -echo; fi; echo ready; read -r line; echo out=$line; echo error >&2; exit 19"
 	if p.fake != nil {
 		p.fake.Exec = func(_ *fakedocker.Container, cmd []string, input *bufio.Reader, stdout, stderr func([]byte)) int {
 			if !slices.Contains(cmd, script) {
-				return 0
+				return fakedocker.CommandNotFound
 			}
 			stdout([]byte("ready\n"))
 			line, _ := input.ReadString('\n')
@@ -226,7 +225,7 @@ func execs(p *parity) {
 func archiveStats(p *parity) {
 	script := "mkdir /tmp/folder; printf content > /tmp/folder/file; ln -s /tmp/folder/file /tmp/link; " + idle
 	id := p.create("files", map[string]any{"Cmd": []string{"sh", "-c", script}, "HostConfig": map[string]any{"Memory": 64 << 20}})
-	p.programFiles(id, map[string]string{"/tmp/folder/file": "content", "/tmp/link": "-> /tmp/folder/file", "/tmp/ready": ""})
+	p.programFiles(id, map[string]string{"/tmp/folder/file": "content", "/tmp/link": "-> /tmp/folder/file"})
 	p.start(id)
 	p.ready(id)
 	for _, x := range []struct {
