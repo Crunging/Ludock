@@ -1,0 +1,16 @@
+services:
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.3@sha256:874299b207a9815e7a0cf551b3a094241db7604fa2d274bbd86f569154b6ea51
+    command: serve
+    ports: ["127.0.0.1:8081:80"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1/v1/health"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  gotify:
+    image: gotify/server:3.2.0@sha256:0d136716127ca81f2ffd451b9aaf98c3e9e335e50c0c16d5a49180b5a40468eb
+    ports: ["127.0.0.1:8082:80"]
+  mailpit:
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]

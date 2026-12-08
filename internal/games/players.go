@@ -461,8 +461,9 @@ func ParseBedrockList(output string) (Players, bool) {
 }
 
 var (
-	// Vintage Story's log lines start with a date, a time, and a level.
-	vintageStoryPrefix = regexp.MustCompile(`^\d\d\.\d\d\.\d{4} \d\d:\d\d:\d\d \[Server [A-Za-z]+\] `)
+	// Vintage Story's log lines start with a date, a time, and a level. The
+	// day and month have no leading zero.
+	vintageStoryPrefix = regexp.MustCompile(`^\d{1,2}\.\d{1,2}\.\d{4} \d{1,2}:\d\d:\d\d \[Server [A-Za-z]+\] `)
 	// A connected client is "{4} [{0}] {1} {2} ({3}ms) ({5}s inactive)": its
 	// client ID, account name, address, and ping, by the server's own format.
 	vintageStoryClient = regexp.MustCompile(`^(?:.* )?\[\d+\] ([A-Za-z0-9_-]{1,32}) \S+ \(-?\d+ms\)(?: \(\d+s inactive\))?$`)

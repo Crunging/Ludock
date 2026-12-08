@@ -111,6 +111,18 @@ trace changes, download the `docker-engine-trace` artifact, review the diff,
 and replace the stored file with its complete `docker.trace`. Rerun the Go
 test to see where the fake needs to change.
 
+`TestRealAlertDestinations` runs on PRs and pushes to `main` that change
+notifications or the check, weekly, and on demand. It sends one fixed message per alert type plus a
+test notification. The runner reads deliveries back from ntfy (also the generic
+webhook receiver), Gotify and Mailpit. Discord and Telegram return the accepted
+message directly. A destination skips when its address or credentials are unset.
+
+For Discord, create an incoming webhook in a dedicated text channel and save
+its URL as the Actions secret `LUDOCK_TEST_DISCORD_WEBHOOK`. For Telegram,
+create a bot with BotFather, save its token as `LUDOCK_TEST_TELEGRAM_TOKEN`,
+and start a private chat with it. Save the numeric chat ID from the bot's
+`getUpdates` response as `LUDOCK_TEST_TELEGRAM_CHAT`.
+
 `LUDOCK_DEV_COPY_ROOT` names a folder Ludock treats as mounted at
 `/backups-copy`, so the journeys can test a second folder Ludock found by
 itself. It is for development only and can change or go without notice.
