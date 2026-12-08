@@ -5,10 +5,11 @@ const names = Object.keys(games);
 const base = process.argv[2];
 const git = args => execFileSync("git", args, { encoding: "utf8" });
 // Code that talks to a game, where a real one can answer differently from
-// its fake. Anything else that changes a trace has to change the stored one.
-const shared = file => /^internal\/(?:games|gamequery|netconsole|players|console)\//.test(file) ||
+// its fake: reading it, and the warnings and saves sent around a stop.
+// Anything else that changes a trace has to change the stored one.
+const shared = file => /^internal\/(?:games|gamequery|netconsole|players|console|jobs)\//.test(file) ||
   file.startsWith("e2e/real/") || file.startsWith("e2e/parity/") ||
-  [".github/workflows/game-parity.yaml", "Dockerfile"].includes(file);
+  ["internal/helper/netconsole.go", ".github/workflows/game-parity.yaml", "Dockerfile"].includes(file);
 const affected = new Set();
 if (base) {
   const files = git(["diff", "--name-only", "--no-renames", "-z", base + "...HEAD"]).split("\0").filter(Boolean);
