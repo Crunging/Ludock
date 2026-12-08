@@ -92,7 +92,10 @@ test("a backup and a restore warn the players online first", async ({ page, ownS
   await backup.getByRole("button", { name: "Create backup" }).click();
   await expectOperationSucceeded(page);
 
-  // Once the server is back up, it reads who is online again.
+  // The backup disconnected Ada. She rejoins before the restore.
+  await gameCommand(console, "list", server);
+  await expect(console.locator(".xterm-rows")).toContainText("There are 0 of a max of 10 players online:");
+  await gameCommand(console, "fake-join Ada", server);
   await openServer(page, server);
   await expect(page.locator(".overview-players").getByRole("list", { name: "Online players" }).locator(".player-name"))
     .toHaveText(["Ada"], { timeout: 30_000 });
