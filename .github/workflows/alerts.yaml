@@ -9,8 +9,15 @@ on:
       - scripts/check-pins.sh
   push:
     branches: [main]
+    paths:
+      - internal/notify/**
+      - e2e/notify/**
+      - .github/workflows/alerts.yaml
+      - scripts/check-pins.sh
+  # Services change what they accept without Ludock changing.
   schedule:
     - cron: '43 9 * * 2'
+  workflow_dispatch: null
 
 permissions:
   contents: read

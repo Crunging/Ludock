@@ -106,8 +106,8 @@ trace changes, download the `docker-engine-trace` artifact, review the diff,
 and replace the stored file with its complete `docker.trace`. Rerun the Go
 test to see where the fake needs to change.
 
-`TestRealAlertDestinations` runs on notification and alert-check PRs, every
-push to `main`, and weekly. It sends one fixed message per alert type plus a
+`TestRealAlertDestinations` runs on PRs and pushes to `main` that change
+notifications or the check, weekly, and on demand. It sends one fixed message per alert type plus a
 test notification. The runner reads deliveries back from ntfy (also the generic
 webhook receiver), Gotify and Mailpit. Discord and Telegram return the accepted
 message directly. A destination skips when its address or credentials are unset.
