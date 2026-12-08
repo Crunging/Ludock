@@ -125,6 +125,7 @@ type FollowOptions struct {
 func Follow(ctx context.Context, client *docker.Client, containerID string, options FollowOptions) error {
 	request := docker.LogsOptions{Follow: true, Stdout: true, Stderr: true, Tail: options.Tail, Timestamps: options.Timestamps}
 	var lastRun string
+	var ended time.Time
 	for ctx.Err() == nil && options.Allowed() {
 		info, err := client.Inspect(ctx, containerID)
 		if err != nil {
@@ -133,8 +134,9 @@ func Follow(ctx context.Context, client *docker.Client, containerID string, opti
 		if lastRun == "" || info.State.Running && !info.State.Restarting {
 			switch {
 			case lastRun != "" && lastRun == info.State.StartedAt:
-				// A log driver can close its stream while this process is still running.
-				request.Tail = 0
+				// The stream closed while this run goes on: continue from where
+				// it ended, by this host's clock, which is Docker's too.
+				request.Since, request.Tail = ended, -1
 			case lastRun != "":
 				request.Since, err = time.Parse(time.RFC3339Nano, info.State.StartedAt)
 				if err != nil {
@@ -145,7 +147,7 @@ func Follow(ctx context.Context, client *docker.Client, containerID string, opti
 			if err := followRun(ctx, client, containerID, request, options); err != nil {
 				return err
 			}
-			lastRun = info.State.StartedAt
+			lastRun, ended = info.State.StartedAt, time.Now()
 		}
 		select {
 		case <-ctx.Done():
