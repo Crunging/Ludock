@@ -100,6 +100,12 @@ func (e *Engine) Update(id string, change func(*Container)) {
 		}
 		if container.State.Running && !container.State.Restarting && container.State.Health == nil && container.ExtraConfig["Healthcheck"] != nil && container.cancelProbe == nil {
 			e.startHealthLocked(container)
+			// A container put into its running state was not just started:
+			// its check passed long ago.
+			if container.State.Health != nil {
+				container.State.Health = &docker.HealthState{Status: "healthy",
+					Log: []docker.HealthResult{{End: time.Now().UTC().Format(time.RFC3339Nano)}}}
+			}
 		} else if health != container.State.Health && container.cancelProbe != nil {
 			container.cancelProbe()
 			container.cancelProbe = nil

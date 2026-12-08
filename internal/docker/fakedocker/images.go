@@ -147,7 +147,10 @@ func (e *Engine) pull(w http.ResponseWriter, r *http.Request) {
 	digest := e.digestLocked(ref, id)
 	e.recordPullLocked(ref, id, platform)
 	e.mu.Unlock()
-	w.Write([]byte(`{"status":"Pulled"}` + "\n" + `{"status":"Digest: ` + digest + `"}` + "\n"))
+	w.Header().Set("Content-Type", "application/json")
+	progress := json.NewEncoder(w)
+	progress.Encode(map[string]string{"status": "Pulled"})
+	progress.Encode(map[string]string{"status": "Digest: " + digest})
 }
 
 var nativePlatform = docker.Platform{OS: "linux", Architecture: runtime.GOARCH}
