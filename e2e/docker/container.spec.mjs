@@ -1,14 +1,14 @@
 // The built image against real Docker: helper containers from Ludock's own
 // image, backups, and the hardened runtime. lifecycle.spec.mjs covers the
-// rest; CI runs the two files in separate jobs.
+// rest.
 import { chmodSync, readlinkSync, symlinkSync, unlinkSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, asAdmin, openServer, expectOperationSucceeded } from "../journeys/fixtures.mjs";
-import { docker, ludock, stack, gameContainer } from "../docker-setup.mjs";
+import { test, expect, openServer, expectOperationSucceeded } from "../journeys/fixtures.mjs";
+import { asContainerAdmin, docker, ludock, stack, gameContainer } from "../docker-setup.mjs";
 
-asAdmin();
+asContainerAdmin();
 
-test("the image runs hardened and reports healthy", async ({ page }) => {
+test("the image runs hardened and reports healthy", async ({ page, baseURL }) => {
   const id = docker(...ludock(), "ps", "--quiet", "ludock");
   await expect.poll(() => docker("inspect", "--format", "{{.State.Health.Status}}", id), { timeout: 60_000 }).toBe("healthy");
   const status = docker("exec", id, "cat", "/proc/1/status");
@@ -19,6 +19,12 @@ test("the image runs hardened and reports healthy", async ({ page }) => {
 
   await page.goto("/settings/system");
   await expect(page.locator(".metadata-list")).toContainText("DockerConnected");
+  if (new URL(baseURL).protocol === "https:") {
+    await page.goto("/settings");
+    const proxy = page.locator("#proxy-form");
+    await proxy.getByRole("button", { name: /^Trust / }).click();
+    await expect(proxy.locator(".alert--success")).toContainText("Proxy trusted");
+  }
   await page.goto("/");
   await expect(page.locator(".server-row", { hasText: "Test Game" })).toContainText("Running");
 });

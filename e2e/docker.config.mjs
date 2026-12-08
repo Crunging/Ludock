@@ -1,7 +1,6 @@
 // Container journeys: the built image, deployed with the repository's
 // compose.yaml, against a disposable Docker daemon and real game containers.
-// CI runs them on amd64 and arm64, each file in its own job, so a file must
-// pass on its own deployment. Never run them against a daemon that
+// CI gives each file a fresh deployment. Never run them against a daemon that
 // hosts real game servers.
 import { defineConfig } from "@playwright/test";
 
@@ -16,7 +15,7 @@ export default defineConfig({
   globalSetup: "./docker-setup.mjs",
   outputDir: "test-results/docker",
   use: {
-    baseURL: "http://127.0.0.1:3000",
+    baseURL: process.env.LUDOCK_E2E_URL || "http://127.0.0.1:3000",
     viewport: { width: 1280, height: 860 },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",

@@ -1,10 +1,11 @@
 // Deploys the image under test with compose.yaml plus a test override, starts
 // a small Compose game stack, and completes first-administrator setup.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { admin } from "./journeys/fixtures.mjs";
+import { request } from "@playwright/test";
+import { admin, asAdmin, test } from "./journeys/fixtures.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const image = process.env.LUDOCK_TEST_IMAGE || "ludock:test";
@@ -29,7 +30,18 @@ export const ludock = () => JSON.parse(process.env.LUDOCK_DOCKER_LUDOCK);
 export const game = () => JSON.parse(process.env.LUDOCK_DOCKER_GAME);
 export const stack = () => process.env.LUDOCK_DOCKER_STACK;
 export const gameContainer = () => docker(...game(), "ps", "--quiet", "game");
-export const healthy = async () => (await fetch("http://127.0.0.1:3000/api/v1/health").catch(() => ({ ok: false }))).ok;
+export const healthy = async () => (await fetch(new URL("/api/v1/health", process.env.LUDOCK_E2E_URL),
+  { signal: AbortSignal.timeout(3_000) }).catch(() => ({ ok: false }))).ok;
+
+export function asContainerAdmin() {
+  asAdmin();
+  test.afterEach(async ({}, result) => {
+    // A later journey can replace this Ludock container and its logs.
+    if (result.status !== result.expectedStatus) {
+      spawnSync("docker", [...ludock(), "logs", "--no-color", "ludock"], { stdio: "inherit" });
+    }
+  });
+}
 
 async function waitFor(check, what, timeout = 90_000) {
   const deadline = Date.now() + timeout;
@@ -44,10 +56,14 @@ async function waitFor(check, what, timeout = 90_000) {
   }
 }
 
-export default async function setup() {
+export default async function setup({ projects }) {
   if (process.env.LUDOCK_DOCKER_E2E !== "disposable-daemon") {
     throw new Error("Set LUDOCK_DOCKER_E2E=disposable-daemon to confirm this Docker daemon runs no real game servers.");
   }
+  const { baseURL } = projects[0].use;
+  process.env.LUDOCK_E2E_URL = baseURL;
+  const host = process.env.DOCKER_HOST;
+  if (host && !host.startsWith("unix:///")) throw new Error("The container journeys need a local Unix socket.");
   const dir = realpathSync(mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), "ludock-docker-e2e-")));
   const stack = join(dir, "stacks", "game");
   mkdirSync(join(stack, "data"), { recursive: true });
@@ -79,6 +95,13 @@ export default async function setup() {
       - "127.0.0.1:3000:3000"
     environment:
       LUDOCK_SETUP_CODE: ${setupCode}
+${host ? `    volumes:
+      - type: bind
+        source: ${JSON.stringify(host.slice("unix://".length))}
+        target: /var/run/docker.sock
+        read_only: true
+        bind:
+          create_host_path: false` : ""}
 `);
   const ludock = ["compose", "--project-name", "ludocktest-e2e-ludock", "-f", join(root, "compose.yaml"), "-f", override];
   const game = ["compose", "--project-name", "ludocktest-e2e-game", "--project-directory", stack, "-f", join(stack, "compose.yaml")];
@@ -88,21 +111,21 @@ export default async function setup() {
   process.env.LUDOCK_DOCKER_GAME = JSON.stringify(game);
   process.env.LUDOCK_DOCKER_STACK = stack;
 
-  await waitFor(async () => (await fetch("http://127.0.0.1:3000/api/v1/health")).ok, "Ludock's health check");
-  const response = await fetch("http://127.0.0.1:3000/setup", {
-    method: "POST", redirect: "manual",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ bootstrapCode: setupCode, username: admin.username, password: admin.password, confirmation: admin.password }),
-  });
-  if (response.status !== 303) throw new Error(`Setup failed with ${response.status}`);
-  const token = response.headers.getSetCookie().find((value) => value.startsWith("ludock_session=")).split(";")[0].split("=")[1];
+  await waitFor(healthy, `Ludock's health check at ${baseURL}`);
   const state = join(dir, "admin.json");
-  writeFileSync(state, JSON.stringify({ cookies: [{ name: "ludock_session", value: token, domain: "127.0.0.1", path: "/",
-    expires: -1, httpOnly: true, secure: false, sameSite: "Strict" }], origins: [] }));
+  const api = await request.newContext({ baseURL });
+  try {
+    const response = await api.post("/setup", { maxRedirects: 0, headers: { Origin: baseURL },
+      form: { bootstrapCode: setupCode, username: admin.username, password: admin.password, confirmation: admin.password } });
+    if (response.status() !== 303) throw new Error(`Setup failed with ${response.status()} ${response.statusText()}`);
+    await api.storageState({ path: state });
+  } finally {
+    await api.dispose();
+  }
   process.env.LUDOCK_E2E_ADMIN_STATE = state;
 
   return async () => {
-    if (process.env.LUDOCK_E2E_LOGS) console.log(docker(...ludock, "logs", "ludock"));
+    if (process.env.LUDOCK_E2E_LOGS) spawnSync("docker", [...ludock, "logs", "--no-color", "ludock"], { stdio: "inherit" });
     // An update hands the unnamed /state volume over by name, so down -v
     // leaves it behind.
     let volumes = [];

@@ -151,6 +151,12 @@ docker build --pull --no-cache-filter runtime -t ludock:test .
 cd e2e && LUDOCK_DOCKER_E2E=disposable-daemon npx playwright test -c docker.config.mjs
 ```
 
+CI also runs both files on AMD64 against a rootless daemon. It mounts that
+daemon's socket into Ludock and sends the browser through HTTPS nginx. The
+nginx location in [Remote access](REFERENCE.md#remote-access) gives the
+upstream a different `Host` from the browser's address. The journeys trust the
+proxy, sign in, watch the open dashboard change and use the shell and logs.
+
 ### Real game servers
 
 [`e2e/real/rig.mjs`](../e2e/real/rig.mjs) brings up the local image beside
@@ -256,13 +262,14 @@ Alpine. The binary's subcommands are `serve` (the default),
 `recover <username>`, `restore-data <file>`, `healthcheck`, `helper …` (run
 inside helper containers), and `version`.
 
-- **CI** runs on every PR and every push to `main` that changes more than
-  Markdown or the license: formatting, vet, generated templates, race-enabled
-  Go tests, the journeys (each of their two projects in two jobs),
-  the pin check, the container journeys on AMD64 and ARM64 (one job per
-  journey file), and an image scan. Runs reuse the Go
-  build cache and image layers from `main`'s latest run, except the runtime
-  stage, so `apk upgrade` picks up security fixes.
+- **CI** runs on PRs and pushes to `main` that change `docs/REFERENCE.md`
+  or a file other than Markdown and the license. It checks formatting, vet,
+  generated templates and pins, runs race-enabled Go tests and the journeys
+  (each of their two projects in two jobs), and scans the image. The container
+  journeys run on AMD64 and ARM64, one job per file, and both run on rootless
+  AMD64 through nginx. Runs reuse the Go build cache and image layers from
+  `main`'s latest run, except the runtime stage, so `apk upgrade` picks up
+  security fixes.
 - **Weekly:** `govulncheck`, `npm audit` for the journey dependencies, and a
   scan of the latest published image.
 - **Nightly:** every push to `main` publishes the image to `ghcr.io` as
