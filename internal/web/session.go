@@ -34,6 +34,8 @@ type Request struct {
 	Principal *auth.Principal
 	Client    auth.Client
 	CSRF      string
+	// Told is the events hub's mark from before the request read anything.
+	Told uint64
 }
 
 func (r *Request) User() *db.SessionUser { return &r.Principal.User }
@@ -183,7 +185,7 @@ func (s *Server) authed(handler func(http.ResponseWriter, *http.Request, *Reques
 				return
 			}
 		}
-		request := &Request{Principal: principal, Client: s.client(r), CSRF: CSRFToken(principal.Token)}
+		request := &Request{Principal: principal, Client: s.client(r), CSRF: CSRFToken(principal.Token), Told: s.App.Events.Told()}
 		handler(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, request)), request)
 	}
 }
@@ -209,7 +211,8 @@ func (s *Server) page(r *http.Request, request *Request, title string) views.Pag
 		role = "Administrator"
 	}
 	return views.Page{Title: title, CSRF: maskCSRF(request.CSRF), Username: request.Principal.User.Username,
-		Admin: request.Principal.User.Role == db.RoleAdmin, RoleName: role, Path: r.URL.Path}
+		Admin: request.Principal.User.Role == db.RoleAdmin, RoleName: role, Path: r.URL.Path,
+		Told: strconv.FormatUint(request.Told, 10)}
 }
 
 // fail renders a public error: a fragment for htmx, a page otherwise.

@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Crunging/Ludock/internal/authz"
@@ -67,7 +68,14 @@ type Hub struct {
 	streams    sync.WaitGroup
 	deliveries sync.WaitGroup
 	stopped    bool
+	// told counts the changes viewers were told of. It changes under mu, so
+	// a stream either is told of a change or subscribes after its count.
+	told atomic.Uint64
 }
+
+// Told is a mark a page takes before it reads what it shows, so its stream
+// can tell whether a change came before the stream opened.
+func (h *Hub) Told() uint64 { return h.told.Load() }
 
 type dockerEvent struct {
 	Action string `json:"Action"`
@@ -280,6 +288,16 @@ func (h *Hub) dispatch(ctx context.Context, changes []change) error {
 	if err := h.Refresh(ctx); err != nil {
 		return err
 	}
+	// A stream that opened during the refresh belongs to a page that may
+	// show what came before it.
+	h.mu.Lock()
+	h.told.Add(1)
+	for subscriber := range h.subscribers {
+		if !slices.Contains(subscribers, subscriber) {
+			subscriber.Send(Event{Action: "refresh"})
+		}
+	}
+	h.mu.Unlock()
 	after, err := h.Identity.List(ctx, "")
 	if err != nil {
 		return err
@@ -329,6 +347,7 @@ func (h *Hub) NotifyAdmins(ctx context.Context) {
 
 func (h *Hub) forEachViewer(ctx context.Context, send func(*Subscriber, *db.SessionUser)) {
 	h.mu.Lock()
+	h.told.Add(1)
 	if h.stopped {
 		h.mu.Unlock()
 		return
