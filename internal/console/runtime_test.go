@@ -185,7 +185,7 @@ func TestStdinListReadsTheReplyFromTheLog(t *testing.T) {
 		c.Logs = []string{": Old (172.18.0.9:40000)", "1 player connected."}
 	})
 	replies := true
-	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, _ func([]byte)) {
+	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, _, _ func([]byte)) {
 		line, _ := stdin.ReadString('\n')
 		if !replies || line != "playing\n" {
 			return
@@ -450,7 +450,7 @@ func TestProbeUsesOneHelper(t *testing.T) {
 	image := "ghcr.io/crunging/ludock@sha256:abababababababababababababababababababababababababababababababab"
 	engine.AddImage(image)
 	runtime.Images = &launch.Images{Configured: image}
-	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout func([]byte)) {
+	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
 		helper.RunNetworkConsole(stdin, writerFunc(stdout))
 	}
 	rcon, _ := fakedocker.ServeRCON("secret", func(string) string { return "There are 0 of a max of 5 players online:" })
@@ -517,7 +517,7 @@ func TestProbeSkipsTheListTheQueryVouchesFor(t *testing.T) {
 	image := "ghcr.io/crunging/ludock@sha256:abababababababababababababababababababababababababababababababab"
 	engine.AddImage(image)
 	runtime.Images = &launch.Images{Configured: image}
-	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout func([]byte)) {
+	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
 		helper.RunNetworkConsole(stdin, writerFunc(stdout))
 	}
 	var mu sync.Mutex

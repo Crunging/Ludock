@@ -3,10 +3,13 @@ package fakedocker
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -14,8 +17,46 @@ import (
 	"github.com/Crunging/Ludock/internal/docker"
 )
 
+// CommandNotFound lets an exec handler defer an unrecognized executable to the engine.
+const CommandNotFound = -1
+
+func runCommand(handler ExecHandler, c *Container, cmd []string, input *bufio.Reader, stdout, stderr func([]byte)) int {
+	if handler != nil {
+		if code := handler(c, cmd, input, stdout, stderr); code != CommandNotFound {
+			return code
+		}
+	}
+	return builtinExit(cmd)
+}
+
+func builtinExit(cmd []string) int {
+	if len(cmd) == 0 {
+		return CommandNotFound
+	}
+	program := cmd[0]
+	if (program == "sh" || program == "/bin/sh") && len(cmd) >= 3 && cmd[1] == "-c" {
+		program = strings.TrimSpace(cmd[2])
+		if n, ok := strings.CutPrefix(program, "exit "); ok {
+			if code, err := strconv.Atoi(n); err == nil {
+				return code & 255
+			}
+		}
+	}
+	switch program {
+	case "true", "/bin/true", ":":
+		return 0
+	case "false", "/bin/false":
+		return 1
+	default:
+		return CommandNotFound
+	}
+}
+
+func (e *Engine) execEventLocked(action, container, id string, cmd []string) {
+	e.emitLocked(action+": "+cmd[0]+" "+strings.Join(cmd[1:], " "), container, "execID", id)
+}
+
 type exec struct {
-	id        string
 	container string
 	options   docker.ExecCreate
 	running   bool
@@ -59,13 +100,12 @@ func (e *Engine) execRequest(w http.ResponseWriter, r *http.Request, id, action 
 	if instance != nil {
 		c = e.containers[instance.container]
 	}
-	e.mu.Unlock()
 	if instance == nil {
+		e.mu.Unlock()
 		fail(w, 404)
 		return
 	}
 	if action == "json" {
-		e.mu.Lock()
 		info := docker.ExecInspect{Running: instance.running, ExitCode: instance.exitCode}
 		lost := instance.lost
 		e.mu.Unlock()
@@ -76,7 +116,19 @@ func (e *Engine) execRequest(w http.ResponseWriter, r *http.Request, id, action 
 		writeJSON(w, 200, info)
 		return
 	}
-	e.mu.Lock()
+	if c == nil || !c.State.Running {
+		e.mu.Unlock()
+		fail(w, 404)
+		return
+	}
+	if instance.running || instance.exitCode != nil {
+		e.mu.Unlock()
+		fail(w, 409)
+		return
+	}
+	var start struct{ Tty bool }
+	json.NewDecoder(r.Body).Decode(&start)
+	e.execEventLocked("exec_start", c.ID, id, instance.options.Cmd)
 	instance.running = true
 	handler := e.Exec
 	failStart := e.FailExecStart != nil && e.FailExecStart(instance.options.Cmd)
@@ -121,13 +173,16 @@ func (e *Engine) execRequest(w http.ResponseWriter, r *http.Request, id, action 
 				// make a folder.
 				if !lose || channel != 1 || bytes.Contains(data, []byte(`"ready":true`)) || bytes.Contains(data, []byte(`"folder":"`)) ||
 					bytes.Contains(data, []byte(`"body":true`)) {
-					conn.Write(Frame(channel, data))
+					if selectedStream(instance.options.Tty, channel, instance.options.AttachStdout, instance.options.AttachStderr) {
+						conn.Write(streamBytes(instance.options.Tty, start.Tty, channel, data))
+					}
 				}
 			}
 		}
-		code := 0
-		if handler != nil && c != nil {
-			code = handler(c, instance.options.Cmd, reader, write(1), write(2))
+		code := runCommand(handler, c, instance.options.Cmd, reader, write(1), write(2))
+		if code == CommandNotFound {
+			message := fmt.Sprintf("OCI runtime exec failed: exec failed: unable to start container process: exec: %q: executable file not found in $PATH\r\n", instance.options.Cmd[0])
+			conn.Write(streamBytes(false, start.Tty, 1, []byte(message)))
 		}
 		if code == 0 {
 			e.startAfterStep(instance.options.Cmd)
@@ -140,6 +195,11 @@ func (e *Engine) execRequest(w http.ResponseWriter, r *http.Request, id, action 
 			time.Sleep(delay)
 		}
 		e.mu.Lock()
+		if code == CommandNotFound {
+			code = 127
+		} else if e.execs[id] == instance {
+			e.emitLocked("exec_die", c.ID, "execID", id, "exitCode", strconv.Itoa(code))
+		}
 		instance.running = false
 		instance.exitCode = &code
 		instance.lost = lose
@@ -164,11 +224,7 @@ func (e *Engine) startAfterStep(cmd []string) {
 		e.mu.Unlock()
 		return
 	}
-	c.State.Status, c.State.Running, c.State.StartedAt = "running", true, time.Now().UTC().Format(time.RFC3339Nano)
-	e.emitLocked("start", c.ID)
-	hook := e.OnStart
+	start := e.startLocked(c, true)
 	e.mu.Unlock()
-	if hook != nil {
-		hook(c)
-	}
+	start()
 }

@@ -1,17 +1,14 @@
 package fakedocker
 
 import (
-	"archive/tar"
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,18 +19,18 @@ func (e *Engine) list(w http.ResponseWriter, r *http.Request) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	all := r.URL.Query().Get("all") == "true"
+	var filters docker.Filters
+	if raw := r.URL.Query().Get("filters"); raw != "" && json.Unmarshal([]byte(raw), &filters) != nil {
+		fail(w, 400)
+		return
+	}
 	result := []docker.ContainerSummary{}
 	for _, id := range e.order {
 		c := e.containers[id]
-		if !all && !c.State.Running {
+		if (!all && !c.State.Running) || !matchesLabels(c.Config.Labels, filters["label"]) {
 			continue
 		}
-		// Docker's status, such as "Up 5 seconds (health: starting)", changes
-		// with each run and health check.
-		state, status := c.State.Status, c.State.Status+" "+c.State.StartedAt
-		if c.State.Health != nil {
-			status += " (health: " + c.State.Health.Status + ")"
-		}
+		state, status := c.State.Status, c.status()
 		// Like Docker, a container whose tag now points to another image, such
 		// as after a pull, is listed by its own image's ID.
 		image := c.Config.Image
@@ -47,6 +44,63 @@ func (e *Engine) list(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, result)
 }
 
+func matchesLabels(labels map[string]string, filters []string) bool {
+	for _, f := range filters {
+		key, want, check := strings.Cut(f, "=")
+		if got, ok := labels[key]; !ok || check && got != want {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Container) status() string {
+	age := func(stamp string) string {
+		t, _ := time.Parse(time.RFC3339Nano, stamp)
+		seconds := int(time.Since(t).Seconds())
+		switch {
+		case seconds < 1:
+			return "Less than a second"
+		case seconds == 1:
+			return "1 second"
+		case seconds < 60:
+			return fmt.Sprintf("%d seconds", seconds)
+		case seconds < 120:
+			return "About a minute"
+		case seconds < 3600:
+			return fmt.Sprintf("%d minutes", seconds/60)
+		case seconds < 7200:
+			return "About an hour"
+		case seconds < 86400:
+			return fmt.Sprintf("%d hours", seconds/3600)
+		default:
+			return fmt.Sprintf("%d days", seconds/86400)
+		}
+	}
+	switch c.State.Status {
+	case "running", "paused":
+		status := "Up " + age(c.State.StartedAt)
+		if c.State.Paused {
+			return status + " (Paused)"
+		}
+		if h := c.State.Health; h != nil {
+			if h.Status == "starting" {
+				return status + " (health: starting)"
+			}
+			return status + " (" + h.Status + ")"
+		}
+		return status
+	case "exited":
+		return fmt.Sprintf("Exited (%d) %s ago", c.State.ExitCode, age(c.State.FinishedAt))
+	case "restarting":
+		return fmt.Sprintf("Restarting (%d) %s ago", c.State.ExitCode, age(c.State.FinishedAt))
+	case "created":
+		return "Created"
+	default:
+		return c.State.Status
+	}
+}
+
 func (e *Engine) create(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	var body docker.ContainerCreate
@@ -58,19 +112,20 @@ func (e *Engine) create(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")
 	e.mu.Lock()
 	imageID, known := e.images[body.Image]
-	// Docker creates from any local image by its ID.
-	if !known && strings.HasPrefix(body.Image, "sha256:") {
-		imageID, known = body.Image, true
+	platform := e.defaultPlatformLocked(imageID)
+	if requested := r.URL.Query().Get("platform"); requested != "" {
+		platform = parsePlatform(requested)
 	}
-	defaults := e.imageConfigs[imageID]
+	defaults, available := e.configLocked(imageID, platform)
 	taken := name != "" && e.find(name) != nil
 	e.Creates = append(e.Creates, body)
-	e.mu.Unlock()
-	if !known {
+	if !known || !available {
+		e.mu.Unlock()
 		fail(w, 404)
 		return
 	}
 	if taken {
+		e.mu.Unlock()
 		fail(w, 409)
 		return
 	}
@@ -88,17 +143,22 @@ func (e *Engine) create(w http.ResponseWriter, r *http.Request) {
 	var env []string
 	remarshal(config["Labels"], &labels)
 	remarshal(config["Env"], &env)
-	mounts := e.mountsOf(body, config)
-	id := e.AddContainer(GameOptions{Name: name, Image: body.Image, Labels: labels, Env: env})
-	e.Update(id, func(c *Container) {
-		c.Image = imageID
-		c.Config.OpenStdin, c.Config.StdinOnce, c.Config.Tty = body.OpenStdin, body.StdinOnce, body.Tty
-		c.CreateRequest, c.ExtraConfig, c.HostConfig, c.Networks = body, config, host, networking.EndpointsConfig
-		c.Platform = r.URL.Query().Get("platform")
-		c.Mounts = append(c.Mounts, mounts...)
-		c.State.Status, c.State.StartedAt = "created", "0001-01-01T00:00:00Z"
-	})
-	e.mu.Lock()
+	id := e.addLocked(GameOptions{Name: name, Image: body.Image, Labels: labels, Env: env}, imageID)
+	c := e.containers[id]
+	c.Config.OpenStdin, c.Config.StdinOnce, c.Config.Tty = body.OpenStdin, body.StdinOnce, body.Tty
+	remarshal(config["StopTimeout"], &c.Config.StopTimeout)
+	c.CreateRequest, c.ExtraConfig, c.HostConfig = body, config, host
+	remarshal(host, &c.Host)
+	if networking.EndpointsConfig != nil {
+		c.Networks = networking.EndpointsConfig
+	} else if mode, _ := host["NetworkMode"].(string); mode != "" && mode != "default" {
+		c.Networks = map[string]docker.EndpointSettings{mode: {}}
+	}
+	c.networkConfig = maps.Clone(c.Networks)
+	c.Platform = r.URL.Query().Get("platform")
+	c.ImageManifestDescriptor = descriptor(imageID, platform)
+	c.Mounts, c.anonymous = e.mountsOf(body, config)
+	c.State.Status, c.State.StartedAt = "created", "0001-01-01T00:00:00Z"
 	hang := e.HangCreates > 0
 	if hang {
 		e.HangCreates--
@@ -145,14 +205,14 @@ func mergeDefaults(config, image map[string]any) map[string]any {
 	var env, imageEnv []string
 	remarshal(result["Env"], &env)
 	remarshal(image["Env"], &imageEnv)
-	var merged []string
+	merged := slices.Clone(env)
 	for _, entry := range imageEnv {
 		key, _, _ := strings.Cut(entry, "=")
 		if !slices.ContainsFunc(env, func(own string) bool { return strings.HasPrefix(own, key+"=") || own == key }) {
 			merged = append(merged, entry)
 		}
 	}
-	result["Env"] = append(merged, env...)
+	result["Env"] = merged
 	for _, key := range []string{"Labels", "Volumes", "ExposedPorts"} {
 		union := map[string]any{}
 		imageValues, _ := image[key].(map[string]any)
@@ -193,10 +253,8 @@ func (c *Container) inspection() map[string]any {
 			}
 			binds = append(binds, bind)
 		}
-		host = map[string]any{"NetworkMode": "bridge", "Binds": binds}
+		host = map[string]any{"NetworkMode": "bridge", "Binds": binds, "PortBindings": c.Host.PortBindings}
 	}
-	// Answered after the lock is released, so it must not share the map a
-	// later update writes.
 	host = maps.Clone(host)
 	if c.Host.Memory > 0 {
 		host["Memory"] = c.Host.Memory
@@ -223,12 +281,11 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 		return
 	}
 	id := c.ID
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+
 	switch {
 	case action == "/json" && r.Method == "GET":
-		info := c.inspection()
+		writeJSON(w, 200, c.inspection())
 		e.mu.Unlock()
-		writeJSON(w, 200, info)
 	case action == "/update" && r.Method == "POST":
 		if c.State.Status == "dead" {
 			e.mu.Unlock()
@@ -243,6 +300,7 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 		if policy, ok := body["RestartPolicy"]; ok {
 			c.HostConfig["RestartPolicy"] = policy
 		}
+		e.emitLocked("update", id)
 		e.mu.Unlock()
 		writeJSON(w, 200, map[string]any{"Warnings": []string{}})
 	case action == "/rename" && r.Method == "POST":
@@ -262,23 +320,9 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 			w.WriteHeader(304)
 			return
 		}
-		// A start by hand resets the restart policy's count.
-		c.State.Status, c.State.Running, c.State.StartedAt, c.RestartCount = "running", true, now, 0
-		// Healthchecks pass at once.
-		if check, _ := c.ExtraConfig["Healthcheck"].(map[string]any); check != nil {
-			if test, _ := check["Test"].([]any); len(test) > 0 && test[0] != "NONE" {
-				c.State.Health = &docker.HealthState{Status: "healthy", Log: []docker.HealthResult{{End: now}}}
-			}
-		}
-		e.emitLocked("start", id)
-		hook, run := e.OnStart, e.Starts[c.CreateRequest.Labels["ludock.internal"]]
+		start := e.startLocked(c, true)
 		e.mu.Unlock()
-		if run != nil {
-			run(c)
-		}
-		if hook != nil {
-			hook(c)
-		}
+		start()
 		w.WriteHeader(204)
 	case action == "/stop" && r.Method == "POST":
 		if !c.State.Running {
@@ -286,59 +330,29 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 			w.WriteHeader(304)
 			return
 		}
-		// Docker stops a restarting container at once; its exit stays the
-		// game's own.
-		if !c.IgnoresStop || c.State.Restarting {
-			code := 0
-			if c.State.Restarting {
-				code = c.State.ExitCode
-			}
-			hook := e.exitLocked(c, code)
-			e.mu.Unlock()
-			if hook != nil {
-				hook(c)
-			}
-			w.WriteHeader(204)
-			return
-		}
+		e.stopLocked(c, r.URL.Query().Get("t"))
 		e.mu.Unlock()
-		seconds, err := strconv.Atoi(r.URL.Query().Get("t"))
-		if err != nil {
-			seconds = 10
-		}
-		for deadline := time.Now().Add(time.Duration(seconds) * time.Second); ; {
-			e.mu.Lock()
-			if !c.State.Running {
-				e.mu.Unlock()
-				break
-			}
-			if time.Now().After(deadline) {
-				hook := e.exitLocked(c, 137)
-				e.mu.Unlock()
-				if hook != nil {
-					hook(c)
-				}
-				break
-			}
-			e.mu.Unlock()
-			time.Sleep(20 * time.Millisecond)
-		}
 		w.WriteHeader(204)
 	case action == "/restart" && r.Method == "POST":
-		c.State.Status, c.State.Running, c.State.Restarting, c.State.StartedAt = "running", true, false, now
+		if c.State.Running {
+			e.stopLocked(c, r.URL.Query().Get("t"))
+		}
+		if e.containers[id] != c {
+			e.mu.Unlock()
+			fail(w, 404)
+			return
+		}
+		start := e.startLocked(c, true)
 		e.emitLocked("restart", id)
 		e.mu.Unlock()
+		start()
 		w.WriteHeader(204)
 	case action == "/wait" && r.Method == "POST":
 		e.mu.Unlock()
 		for {
 			e.mu.Lock()
-			current := e.containers[id]
-			done := current == nil || !current.State.Running
-			code := 0
-			if current != nil {
-				code = current.State.ExitCode
-			}
+			done := e.containers[id] != c || !c.State.Running
+			code := c.State.ExitCode
 			e.mu.Unlock()
 			if done {
 				writeJSON(w, 200, map[string]int{"StatusCode": code})
@@ -351,95 +365,47 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 			}
 		}
 	case action == "/stats":
-		stats := c.Stats
+		stats := c.stats()
 		e.mu.Unlock()
 		writeJSON(w, 200, stats)
 	case action == "/logs":
-		lines := append([]string(nil), c.Logs...)
-		e.mu.Unlock()
-		sent := len(lines)
-		if tail, err := strconv.Atoi(r.URL.Query().Get("tail")); err == nil && tail >= 0 && tail < len(lines) {
-			lines = lines[len(lines)-tail:]
-		}
-		w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")
-		w.WriteHeader(200)
-		write := func(lines []string) {
-			for _, line := range lines {
-				if r.URL.Query().Get("timestamps") == "true" {
-					line = now + " " + line
-				}
-				w.Write(Frame(1, []byte(line+"\n")))
-			}
-			if flusher, ok := w.(http.Flusher); ok {
-				flusher.Flush()
-			}
-		}
-		write(lines)
-		// Like Docker, a followed log streams the lines written after it opened.
-		for r.URL.Query().Get("follow") == "true" {
-			select {
-			case <-r.Context().Done():
-				return
-			case <-time.After(20 * time.Millisecond):
-			}
-			e.mu.Lock()
-			var added []string
-			if current := e.containers[id]; current != nil && len(current.Logs) > sent {
-				added = append(added, current.Logs[sent:]...)
-				sent = len(current.Logs)
-			}
-			e.mu.Unlock()
-			write(added)
-		}
+		e.logsLocked(w, r, c)
 	case action == "/exec" && r.Method == "POST":
+		if !c.State.Running || c.State.Paused || c.State.Restarting {
+			e.mu.Unlock()
+			fail(w, 409)
+			return
+		}
 		var options docker.ExecCreate
 		json.NewDecoder(r.Body).Decode(&options)
+		if len(options.Cmd) == 0 {
+			e.mu.Unlock()
+			fail(w, 400)
+			return
+		}
 		execID := newID()
-		e.execs[execID] = &exec{id: execID, container: id, options: options}
+		e.execEventLocked("exec_create", id, execID, options.Cmd)
+		e.execs[execID] = &exec{container: id, options: options}
 		e.mu.Unlock()
 		writeJSON(w, 201, map[string]string{"Id": execID})
 	case action == "/archive" && r.Method == "GET":
-		content, ok := c.Files[r.URL.Query().Get("path")]
-		mounts := slices.Clone(c.Mounts)
-		e.mu.Unlock()
-		// Other files are read through the container's bind mounts, never
-		// outside the mounted folder.
-		for _, mount := range mounts {
-			if ok || mount.Type != "bind" {
-				continue
-			}
-			relative, err := filepath.Rel(mount.Destination, r.URL.Query().Get("path"))
-			if err != nil {
-				continue
-			}
-			root, err := os.OpenRoot(mount.Source)
-			if err != nil {
-				continue
-			}
-			if data, err := root.ReadFile(relative); err == nil {
-				content, ok = string(data), true
-			}
-			root.Close()
-		}
-		if !ok {
-			fail(w, 404)
-			return
-		}
-		header := &tar.Header{Name: filepath.Base(r.URL.Query().Get("path")), Mode: 0o600, Typeflag: tar.TypeReg, Size: int64(len(content))}
-		if target, link := strings.CutPrefix(content, "->"); link {
-			header.Typeflag, header.Linkname, header.Size, content = tar.TypeSymlink, strings.TrimSpace(target), 0, ""
-		}
-		w.Header().Set("Content-Type", "application/x-tar")
-		archive := tar.NewWriter(w)
-		archive.WriteHeader(header)
-		archive.Write([]byte(content))
-		archive.Close()
+		e.archiveLocked(w, r, c)
 	case action == "/attach" && r.Method == "POST":
+		e.emitLocked("attach", id)
+		tty := c.Config.Tty
 		attach := e.Attach
 		e.mu.Unlock()
 		if attach != nil {
 			e.hijack(w, r, func(conn net.Conn, reader *bufio.Reader) {
-				attach(c, reader, func(data []byte) { conn.Write(Frame(1, data)) })
+				q := r.URL.Query()
+				write := func(channel byte) func([]byte) {
+					return func(data []byte) {
+						if selectedStream(tty, channel, q.Get("stdout") == "true", q.Get("stderr") == "true") {
+							conn.Write(streamBytes(tty, tty, channel, data))
+						}
+					}
+				}
+				attach(c, reader, write(1), write(2))
 			})
 			return
 		}
@@ -457,8 +423,24 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 			fail(w, 409)
 			return
 		}
-		e.removeLocked(id)
+		var hook func(*Container)
+		if c.State.Running {
+			code := c.State.ExitCode
+			if !c.State.Restarting {
+				e.emitLocked("kill", id, "signal", "9")
+				code = 137
+			}
+			hook = e.exitLocked(c, code, forceRemove)
+		}
+		if r.URL.Query().Get("v") == "true" || c.Host.AutoRemove {
+			e.removeVolumesLocked(c)
+		} else {
+			e.removeLocked(id)
+		}
 		e.mu.Unlock()
+		if hook != nil {
+			hook(c)
+		}
 		w.WriteHeader(204)
 	default:
 		e.mu.Unlock()
@@ -469,28 +451,38 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 // mountsOf lists the mounts Docker would report for a created container:
 // its mounts and binds, and an anonymous volume for each other declared
 // volume.
-func (e *Engine) mountsOf(body docker.ContainerCreate, config map[string]any) []docker.MountPoint {
+func (e *Engine) mountsOf(body docker.ContainerCreate, config map[string]any) ([]docker.MountPoint, map[string]bool) {
+	anonymous := map[string]bool{}
 	var mounts []docker.MountPoint
 	mounted := map[string]bool{}
 	if body.HostConfig != nil {
 		for _, mount := range body.HostConfig.Mounts {
-			mounts = append(mounts, docker.MountPoint{Type: mount.Type, Source: mount.Source, Destination: mount.Target,
-				RW: !mount.ReadOnly, Name: mount.Source})
+			m := docker.MountPoint{Type: mount.Type, Source: mount.Source, Destination: mount.Target, RW: !mount.ReadOnly}
+			if m.Type == "volume" {
+				name := m.Source
+				if name == "" {
+					name = newID()
+					anonymous[name] = true
+				}
+				v := e.addVolumeLocked(name)
+				m.Name, m.Source = v.Name, v.Mountpoint
+			}
+			mounts = append(mounts, m)
 			mounted[mount.Target] = true
 		}
 		for _, bind := range body.HostConfig.Binds {
 			parts := strings.Split(bind, ":")
 			if len(parts) < 2 {
-				// A destination-only bind is an anonymous volume, which Docker
-				// reports without its name.
-				info := e.addVolume(newID())
+				// Docker omits the volume name for a destination-only bind.
+				info := e.addVolumeLocked(newID())
+				anonymous[info.Name] = true
 				mounts = append(mounts, docker.MountPoint{Type: "volume", Source: info.Mountpoint, Destination: parts[0], RW: true})
 				mounted[parts[0]] = true
 				continue
 			}
 			mount := docker.MountPoint{Type: "bind", Source: parts[0], Destination: parts[1], RW: !slices.Contains(parts[2:], "ro")}
 			if !strings.HasPrefix(parts[0], "/") {
-				mount.Type, mount.Name = "volume", parts[0]
+				mount.Type, mount.Name, mount.Source = "volume", parts[0], e.addVolumeLocked(parts[0]).Mountpoint
 			}
 			mounts = append(mounts, mount)
 			mounted[parts[1]] = true
@@ -502,10 +494,11 @@ func (e *Engine) mountsOf(body docker.ContainerCreate, config map[string]any) []
 		if mounted[destination] {
 			continue
 		}
-		info := e.addVolume(newID())
+		info := e.addVolumeLocked(newID())
+		anonymous[info.Name] = true
 		mounts = append(mounts, docker.MountPoint{Type: "volume", Source: info.Mountpoint, Destination: destination, RW: true, Name: info.Name})
 	}
-	return mounts
+	return mounts, anonymous
 }
 
 // HelperLogging maps each kind of helper created (its ludock.internal
@@ -526,11 +519,42 @@ func (e *Engine) HelperLogging() map[string]string {
 	return kinds
 }
 
-// addVolume creates a local volume, replacing any of the same name.
 func (e *Engine) addVolume(name string) docker.VolumeInspect {
-	info := docker.VolumeInspect{Name: name, Driver: "local", Mountpoint: "/var/lib/docker/volumes/" + name + "/_data"}
 	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.addVolumeLocked(name)
+}
+
+func (e *Engine) addVolumeLocked(name string) docker.VolumeInspect {
+	if name == "" {
+		name = newID()
+	}
+	if info, ok := e.volumes[name]; ok {
+		return info
+	}
+	info := docker.VolumeInspect{Name: name, Driver: "local", Mountpoint: "/var/lib/docker/volumes/" + name + "/_data"}
 	e.volumes[name] = info
-	e.mu.Unlock()
 	return info
+}
+
+func (c *Container) stats() docker.ContainerStats {
+	stats := c.Stats
+	if !c.State.Running || c.State.Restarting {
+		return docker.ContainerStats{}
+	}
+	if stats.CPUStats.OnlineCPUs == 0 {
+		started, _ := time.Parse(time.RFC3339Nano, c.State.StartedAt)
+		elapsed := max(1, float64(time.Since(started)))
+		stats.PreCPUStats.CPUUsage.TotalUsage, stats.PreCPUStats.SystemCPUUsage = elapsed/8, elapsed*2
+		stats.CPUStats.CPUUsage.TotalUsage, stats.CPUStats.SystemCPUUsage, stats.CPUStats.OnlineCPUs = (elapsed+1e9)/8, (elapsed+1e9)*2, 2
+	}
+	if stats.MemoryStats.Limit == 0 {
+		stats.MemoryStats.Limit = float64(c.Host.Memory)
+		if stats.MemoryStats.Limit == 0 {
+			stats.MemoryStats.Limit = 4 << 30
+		}
+		stats.MemoryStats.Usage = min(16<<20, stats.MemoryStats.Limit/2)
+		stats.MemoryStats.Stats = map[string]float64{"inactive_file": stats.MemoryStats.Usage / 8}
+	}
+	return stats
 }

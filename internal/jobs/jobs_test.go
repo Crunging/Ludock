@@ -104,6 +104,7 @@ func setup(t *testing.T) *fixture {
 	os.MkdirAll(f.backupTo, 0o755)
 	f.game = engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server", Running: true,
 		Mounts: []docker.MountPoint{{Type: "bind", Source: f.data, Destination: f.data, RW: true}}})
+	engine.PublishImage("itzg/minecraft-server", "sha256:"+strings.Repeat("1", 64))
 	engine.AddContainer(fakedocker.GameOptions{ID: "ludock", Name: "ludock", Image: image, Running: true,
 		Mounts: []docker.MountPoint{{Type: "bind", Source: f.backupTo, Destination: f.backupTo, RW: true}}})
 	d := dbtest.Open(t)

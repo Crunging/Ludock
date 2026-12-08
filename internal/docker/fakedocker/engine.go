@@ -5,6 +5,7 @@ package fakedocker
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -27,17 +28,34 @@ type Container struct {
 	Networks                map[string]docker.EndpointSettings
 	ImageManifestDescriptor *docker.ManifestDescriptor
 	Platform                string
-	// Logs are emitted on /logs as stdout lines.
-	Logs  []string
-	Stats docker.ContainerStats
-	Stdin []byte
+	// Logs default to stdout. StderrLines identifies lines the process wrote to stderr.
+	Logs        []string
+	logTimes    []time.Time
+	StderrLines map[int]bool
+	Stats       docker.ContainerStats
+	Stdin       []byte
 	// Files are served by /archive: regular files by absolute path, and
 	// symbolic links whose value starts with "->", such as "-> /etc".
 	Files map[string]string
 	// IgnoresStop is a game that never gets the stop signal, as under a
 	// shell entrypoint: a stop waits its whole timeout and kills it, unless
 	// the game exits on its own first (Exit).
-	IgnoresStop bool
+	IgnoresStop  bool
+	StopExitCode int
+	// Probe runs the configured health command for a simulated process.
+	Probe         func(context.Context) int
+	cancelProbe   context.CancelFunc
+	retry         *time.Timer
+	backoff       time.Duration
+	stopping      bool
+	anonymous     map[string]bool
+	networkConfig map[string]docker.EndpointSettings
+	runEnded      *processRun
+}
+
+type processRun struct {
+	done  chan struct{}
+	lines int
 }
 
 type ExecHandler func(container *Container, cmd []string, stdin *bufio.Reader, stdout, stderr func([]byte)) int
@@ -50,6 +68,9 @@ type Engine struct {
 	images     map[string]string
 	// imageConfigs are the container defaults of each image ID.
 	imageConfigs map[string]map[string]any
+	variants     map[string]map[docker.Platform]map[string]any
+	digests      map[string]string
+	repoDigests  map[string][]string
 	// registry is the image ID each published tag points to; registryFail
 	// is the status its registry lookups fail with.
 	registry     map[string]string
@@ -62,7 +83,7 @@ type Engine struct {
 	startAfter map[string]string
 	execs      map[string]*exec
 	events     []chan []byte
-	// Exec handles exec commands; nil exits 0 without output.
+	// Exec runs the simulated process. Return CommandNotFound for an unknown executable.
 	Exec ExecHandler
 	// OnStart runs when a container starts, under no lock, e.g. to fill in
 	// the logs a helper process would print; OnStop when one stops.
@@ -78,7 +99,7 @@ type Engine struct {
 	AddGame func(game, name string) bool
 	// Attach runs a container's process on an attached stream, under no
 	// lock; nil collects stdin in Container.Stdin.
-	Attach     func(c *Container, stdin *bufio.Reader, stdout func([]byte))
+	Attach     func(c *Container, stdin *bufio.Reader, stdout, stderr func([]byte))
 	APIVersion string
 	// HangExecStarts makes the next N exec starts accept the request and never
 	// answer, as a stalled daemon can. The exec ends when the client hangs up.
@@ -150,7 +171,7 @@ func Start(dir string) (*Engine, error) {
 // StartSocket serves on the unix socket at path, which must not exist.
 func StartSocket(socket string) (*Engine, error) {
 	engine := &Engine{containers: map[string]*Container{}, volumes: map[string]docker.VolumeInspect{},
-		images: map[string]string{}, imageConfigs: map[string]map[string]any{},
+		images: map[string]string{}, imageConfigs: map[string]map[string]any{}, variants: map[string]map[docker.Platform]map[string]any{}, digests: map[string]string{}, repoDigests: map[string][]string{},
 		registry: map[string]string{}, registryFail: map[string]int{}, disks: map[string]string{}, execs: map[string]*exec{}, APIVersion: "1.47", Socket: socket}
 	if err := engine.listen(); err != nil {
 		return nil, err
@@ -185,6 +206,9 @@ func (e *Engine) listen() error {
 
 func (e *Engine) Close() error {
 	e.mu.Lock()
+	for _, c := range e.containers {
+		c.cancelTimers()
+	}
 	for _, events := range e.events {
 		close(events)
 	}

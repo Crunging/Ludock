@@ -42,7 +42,7 @@ func (e *Engine) RunHelpers(hook HelperHook) {
 			}
 		}
 		if args == nil {
-			return 127
+			return CommandNotFound
 		}
 		// Output streams as the helper writes it, as Docker's does: a batch
 		// upload waits on the helper's lines while it runs.

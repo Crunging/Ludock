@@ -453,7 +453,7 @@ func TestStatusQueryStandsInForTheList(t *testing.T) {
 	t.Cleanup(func() { engine.Close() })
 	image := "ghcr.io/crunging/ludock@sha256:" + strings.Repeat("ab", 32)
 	engine.AddImage(image)
-	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout func([]byte)) {
+	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
 		helper.RunNetworkConsole(stdin, writerFunc(stdout))
 	}
 	var mu sync.Mutex

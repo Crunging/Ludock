@@ -65,9 +65,9 @@ func (e *Engine) Outage(duration time.Duration) error {
 	e.execs = map[string]*exec{}
 	// Without live restore, Docker stops every container as it exits; those
 	// created with AutoRemove are gone when it is back.
-	for id, c := range e.containers {
+	for _, c := range e.containers {
 		if autoRemove, _ := c.HostConfig["AutoRemove"].(bool); autoRemove {
-			e.autoRemoveLocked(id)
+			e.removeVolumesLocked(c)
 		}
 	}
 	e.mu.Unlock()
