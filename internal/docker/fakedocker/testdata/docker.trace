@@ -1,0 +1,211 @@
+[engine and images]
+ping=ok negotiate=ok incompatible=<nil>
+advertised API version valid=true
+pull=ok digest valid=true matches pin=false
+pull missing tag: ok
+inspect tag: ok same ID=true
+inspect digest: ok same ID=true
+inspect ID: ok same ID=true
+inspect missing: HTTP 404 same ID=false
+image: ID valid=true OS="" architecture matches runner=false variant="" cmd=["/bin/sh"] env=["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]
+repo digests: present=true includes pin=false
+manifests: []
+inspect runner variant: ok ID valid=true cmd=["/bin/sh"]
+inspect absent variant: ok
+tag missing image: HTTP 404
+distribution pin: digest valid=true matches pin=false platforms=[linux/amd64 linux/arm64]
+distribution missing tag: HTTP 401
+container events: none
+
+[image defaults]
+inspect spec: same container=true name=true image valid=true created=valid state=created
+Cmd = ["exit 17"]
+Entrypoint = ["/bin/sh","-c"]
+Env = ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","INHERIT=yes","OVERRIDE=new","OWN=yes"]
+Labels = {"from-image":"yes","ludock.parity":"RUN","override":"new"}
+Volumes = {"/image-data":{},"/own-data":{}}
+Healthcheck = {"Interval":1000000000,"Test":["CMD","true"]}
+StopSignal = "SIGUSR1"
+anonymous mounts: [/image-data volume rw=true name=true source=absolute path /own-data volume rw=true name=true source=absolute path]
+events donor: create
+events inherited: create
+
+[container lifecycle]
+unnamed: generated name present=false
+create name taken: HTTP 409
+create missing image: HTTP 404
+created: created running=false restarting=false paused=false OOM=false exit=0 restarts=0 created=valid start=zero finish=zero ordered=true
+started: running running=true restarting=false paused=false OOM=false exit=0 restarts=0 created=valid start=valid finish=zero ordered=true
+inspect: same ID=true name=true image ID valid=true image ref=true labels=true stdin=false stdin once=false TTY=false timeout=2
+host: memory=67108864 privileged=false auto remove=false binds=0 mounts=0 volumes from=0
+running network: [] ports=[] configured=1 manifest=absent
+start already running: HTTP 304
+list running: server name=true image=true label=true created=true state=running status="running <time>" mounts=[]
+list all: server name=true image=true label=true created=true state=running status="running <time>" mounts=[] | unnamed name=false image=true label=true created=true state=created status="created <time>" mounts=[]
+list helper label: server name=true image=true label=true created=true state=running status="running <time>" mounts=[] | unnamed name=false image=true label=true created=true state=created status="created <time>" mounts=[]
+list operation label: server name=true image=true label=true created=true state=running status="running <time>" mounts=[] | unnamed name=false image=true label=true created=true state=created status="created <time>" mounts=[]
+restart running: ok
+after restart: running running=true restarting=false paused=false OOM=false exit=0 restarts=0 created=valid start=valid finish=zero ordered=true
+stop running: ok
+stopped: exited running=false restarting=false paused=false OOM=false exit=0 restarts=0 created=valid start=valid finish=valid ordered=true
+stopped network: [] ports=[] configured=1 manifest=absent
+stop already stopped: HTTP 304
+restart stopped: ok
+after stopped restart: running running=true restarting=false paused=false OOM=false exit=0 restarts=0 created=valid start=valid finish=valid ordered=true
+update restart policy: ok
+restart policy: on-failure retries=3
+rename: ok
+inspect renamed: ok same ID=true
+rename to taken: HTTP 409
+remove running: HTTP 409
+remove force: ok
+remove stopped: ok
+inspect removed: HTTP 404
+inspect spec removed: HTTP 404
+start removed: HTTP 404
+stop removed: HTTP 404
+restart removed: HTTP 404
+rename removed: HTTP 404
+policy removed: HTTP 404
+remove removed: HTTP 404
+wait removed: HTTP 404
+stats removed: HTTP 404
+read removed: HTTP 404
+exec removed: HTTP 404
+logs removed: HTTP 404
+attach removed: HTTP 404
+inspect missing exec: HTTP 404
+start missing exec: HTTP 404
+events server: create{console-helper} > start{console-helper} > restart{console-helper} > stop{console-helper} > die{console-helper} > restart{console-helper} > rename{console-helper} > destroy{console-helper}
+events unnamed: create!name > destroy!name
+
+[helper containers]
+helper health check: [NONE]
+remove helper: ok
+inspect removed helper: HTTP 404
+remove missing helper: ok
+inspect removed operation helper: HTTP 404
+automatic removal configured=true
+inspect after process exits: HTTP 404
+inspect anonymous after automatic removal: HTTP 404
+events auto-remove: create > start > stop > die > destroy
+events helper: create{mount-validator} > start{mount-validator} > destroy{mount-validator}
+events operation: create{mount-validator} > destroy{mount-validator}
+
+[volumes]
+inspect missing: HTTP 404
+create: ok same name=true driver=local options=map[] mountpoint=true
+create again: ok same name=true driver=local options=map[] mountpoint=true
+inspect: ok same name=true driver=local options=map[] mountpoint=true
+list contains volume=true
+mounted: [/anon volume rw=true name=true source=absolute path /named volume rw=false name=true source=volume name] configured=1
+anonymous name present=true
+remove named in use: ok
+remove container with volumes: ok
+inspect anonymous after remove: ok
+remove named: HTTP 404
+remove missing: HTTP 404
+events mounted: create > destroy
+
+[stop signal]
+ignores TERM: stop=ok
+wait: ok exit=137
+after stop: exited running=false restarting=false paused=false OOM=false exit=137 restarts=0 created=valid start=valid finish=valid ordered=true
+handles TERM: stop=ok
+wait: ok exit=42
+after stop: exited running=false restarting=false paused=false OOM=false exit=42 restarts=0 created=valid start=valid finish=valid ordered=true
+events handles: create > start > stop > die
+events ignores: create > start > stop > die
+
+[exit without restart]
+after spontaneous exit: exited running=false restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+stop: HTTP 304
+manually stopped: exited running=false restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+wait: ok exit=23
+manual start: running running=true restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+events crasher: create > start > stop > die > start
+
+[exit under always]
+after spontaneous exit: exited running=false restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+stop: HTTP 304
+manually stopped: exited running=false restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+wait: ok exit=23
+manual start: running running=true restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+events crasher: create > start > stop > die > start
+
+[exit under unless-stopped]
+after spontaneous exit: exited running=false restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+stop: HTTP 304
+manually stopped: exited running=false restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+wait: ok exit=23
+manual start: running running=true restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+events crasher: create > start > stop > die > start
+
+[exit under on-failure]
+after spontaneous exit: exited running=false restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+stop: HTTP 304
+manually stopped: exited running=false restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+wait: ok exit=23
+manual start: running running=true restarting=false paused=false OOM=false exit=23 restarts=0 created=valid start=valid finish=valid ordered=true
+events crasher: create > start > stop > die > start
+
+[health]
+before first probe: healthy latest=exit=0 end=valid ordered=true
+passing probe: healthy latest=exit=0 end=valid ordered=true
+failing probe: healthy latest=exit=0 end=valid ordered=true
+events health: create > start
+
+[logs and attach]
+config: open stdin=true stdin once=false TTY=false
+initial: framed stdout="first\n" stderr="second\n"
+stdout=true stderr=false: framed stdout="first\n" stderr="second\n"
+stdout=false stderr=true: framed stdout="first\n" stderr="second\n"
+attach after stdin: framed stdout="reply=hello\ndone\n" stderr=""
+follow after open: framed stdout="reply=hello\ndone\n" stderr=""
+after stdin: ok exit=7
+follow after stop: still open
+stopped tail 1: framed stdout="done\n" stderr=""
+stopped timestamps: framed stdout="<time> first\n<time> reply=hello\n<time> done\n" stderr="<time> second\n"
+events console: create > start > stop > die
+
+[TTY logs and attach]
+config: open stdin=true stdin once=false TTY=true
+initial: framed stdout="first\n" stderr="second\n"
+stdout=true stderr=false: framed stdout="first\n" stderr="second\n"
+stdout=false stderr=true: framed stdout="first\n" stderr="second\n"
+attach after stdin: framed stdout="reply=hello\ndone\n" stderr=""
+follow after open: framed stdout="reply=hello\ndone\n" stderr=""
+after stdin: ok exit=7
+follow after stop: still open
+stopped tail 1: framed stdout="done\n" stderr=""
+stopped timestamps: framed stdout="<time> first\n<time> reply=hello\n<time> done\n" stderr="<time> second\n"
+events console: create > start > stop > die
+
+[exec]
+TTY=false created: running=false exit=absent
+TTY=false started: running=true exit=absent
+output: framed stdout="ready\nout=input\n" stderr="error\n"
+TTY=false finished: running=false exit=19
+TTY=true created: running=false exit=absent
+TTY=true started: running=true exit=absent
+output: framed stdout="ready\nout=input\n" stderr="error\n"
+TTY=true finished: running=false exit=19
+missing command start: ok
+missing command output: raw ""
+missing command finished: running=false exit=0
+start created exec after container stops: ok
+exec stopped container: ok ID present=true
+events exec: create > start > stop > die
+
+[archive and stats]
+read folder/file limit=30: ok bytes="content"
+read missing limit=30: HTTP 404 bytes=""
+read link limit=30: not a regular file of the expected size bytes=""
+read folder limit=30: HTTP 404 bytes=""
+read folder/file limit=3: not a regular file of the expected size bytes=""
+CPU usage=0 system=0 online CPUs=0 previous CPU=0 previous system=0
+memory usage=0 limit=0
+memory stat inactive_file present=false
+memory stat total_inactive_file present=false
+memory stat cache present=false
+events files: create > start

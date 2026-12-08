@@ -27,17 +27,19 @@ type Container struct {
 	Networks                map[string]docker.EndpointSettings
 	ImageManifestDescriptor *docker.ManifestDescriptor
 	Platform                string
-	// Logs are emitted on /logs as stdout lines.
-	Logs  []string
-	Stats docker.ContainerStats
-	Stdin []byte
+	// Logs default to stdout. StderrLines identifies lines the process wrote to stderr.
+	Logs        []string
+	StderrLines map[int]bool
+	Stats       docker.ContainerStats
+	Stdin       []byte
 	// Files are served by /archive: regular files by absolute path, and
 	// symbolic links whose value starts with "->", such as "-> /etc".
 	Files map[string]string
 	// IgnoresStop is a game that never gets the stop signal, as under a
 	// shell entrypoint: a stop waits its whole timeout and kills it, unless
 	// the game exits on its own first (Exit).
-	IgnoresStop bool
+	IgnoresStop  bool
+	StopExitCode int
 }
 
 type ExecHandler func(container *Container, cmd []string, stdin *bufio.Reader, stdout, stderr func([]byte)) int

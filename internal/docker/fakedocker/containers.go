@@ -289,7 +289,7 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 		// Docker stops a restarting container at once; its exit stays the
 		// game's own.
 		if !c.IgnoresStop || c.State.Restarting {
-			code := 0
+			code := c.StopExitCode
 			if c.State.Restarting {
 				code = c.State.ExitCode
 			}
@@ -356,6 +356,7 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 		writeJSON(w, 200, stats)
 	case action == "/logs":
 		lines := append([]string(nil), c.Logs...)
+		stderr := maps.Clone(c.StderrLines)
 		e.mu.Unlock()
 		sent := len(lines)
 		if tail, err := strconv.Atoi(r.URL.Query().Get("tail")); err == nil && tail >= 0 && tail < len(lines) {
@@ -363,18 +364,22 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 		}
 		w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")
 		w.WriteHeader(200)
-		write := func(lines []string) {
-			for _, line := range lines {
+		write := func(lines []string, start int, stderr map[int]bool) {
+			for i, line := range lines {
 				if r.URL.Query().Get("timestamps") == "true" {
 					line = now + " " + line
 				}
-				w.Write(Frame(1, []byte(line+"\n")))
+				channel := byte(1)
+				if stderr[start+i] {
+					channel = 2
+				}
+				w.Write(Frame(channel, []byte(line+"\n")))
 			}
 			if flusher, ok := w.(http.Flusher); ok {
 				flusher.Flush()
 			}
 		}
-		write(lines)
+		write(lines, sent-len(lines), stderr)
 		// Like Docker, a followed log streams the lines written after it opened.
 		for r.URL.Query().Get("follow") == "true" {
 			select {
@@ -387,9 +392,10 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 			if current := e.containers[id]; current != nil && len(current.Logs) > sent {
 				added = append(added, current.Logs[sent:]...)
 				sent = len(current.Logs)
+				stderr = maps.Clone(current.StderrLines)
 			}
 			e.mu.Unlock()
-			write(added)
+			write(added, sent-len(added), stderr)
 		}
 	case action == "/exec" && r.Method == "POST":
 		var options docker.ExecCreate

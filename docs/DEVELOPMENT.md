@@ -98,6 +98,13 @@ Journey controls are all in `control.go`, and `helpers.go` runs Ludock's
 helpers in-process for both the binary and Go tests. `cmd/fakedocker` seeds the
 servers (`seed.go`) and the fake games' consoles (`games.go`).
 
+`TestMatchesRealDocker` runs Ludock's Docker client against the fake and
+compares its trace with `internal/docker/fakedocker/testdata/docker.trace`.
+CI runs the same scenarios on its disposable Docker engine. When the real
+trace changes, download the `docker-engine-trace` artifact, review the diff,
+and replace the stored file with its complete `docker.trace`. Rerun the Go
+test to see where the fake needs to change.
+
 `LUDOCK_DEV_COPY_ROOT` names a folder Ludock treats as mounted at
 `/backups-copy`, so the journeys can test a second folder Ludock found by
 itself. It is for development only and can change or go without notice.
