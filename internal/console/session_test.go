@@ -121,6 +121,13 @@ func TestLogsAreRedactedAndStopOnRevocation(t *testing.T) {
 	if !strings.Contains(text, "joined") || strings.Contains(text, "hunter2-secret") || !strings.Contains(text, "[redacted]") {
 		t.Fatal(text)
 	}
+	if err := f.sessions.Runtime.Docker.Restart(ctx, f.containerID, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.engine.Update(f.containerID, func(c *fakedocker.Container) { c.Logs = append(c.Logs, "new run hunter2-secret ok") })
+	if !eventually(func() bool { return strings.Contains(channel.text(), "new run [redacted] ok") }) || strings.Count(channel.text(), "joined") != 1 {
+		t.Fatal(channel.text())
+	}
 	f.authz.Share(ctx, f.admin, f.adminSession, f.friend.ID, f.serverID, nil)
 	if !eventually(func() bool { return !channel.Open() }) {
 		t.Fatal("stream stayed open after revocation")

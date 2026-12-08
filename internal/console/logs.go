@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"io"
+	"time"
 
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/logging"
@@ -120,11 +121,42 @@ type FollowOptions struct {
 	EndedMessage string
 }
 
-// Follow streams redacted container logs until ctx ends, access ends, or
-// the stream ends. It returns an error only when Docker logs fail.
+// Follow resumes a stopped container's log at its next run while access lasts.
 func Follow(ctx context.Context, client *docker.Client, containerID string, options FollowOptions) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	request := docker.LogsOptions{Follow: true, Stdout: true, Stderr: true, Tail: options.Tail, Timestamps: options.Timestamps}
+	var lastRun string
+	for ctx.Err() == nil && options.Allowed() {
+		info, err := client.Inspect(ctx, containerID)
+		if err != nil {
+			return err
+		}
+		if lastRun == "" || info.State.Running && !info.State.Restarting {
+			switch {
+			case lastRun != "" && lastRun == info.State.StartedAt:
+				// A log driver can close its stream while this process is still running.
+				request.Tail = 0
+			case lastRun != "":
+				request.Since, err = time.Parse(time.RFC3339Nano, info.State.StartedAt)
+				if err != nil {
+					return err
+				}
+				request.Tail = -1
+			}
+			if err := followRun(ctx, client, containerID, request, options); err != nil {
+				return err
+			}
+			lastRun = info.State.StartedAt
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(time.Second):
+		}
+	}
+	return nil
+}
+
+func followRun(ctx context.Context, client *docker.Client, containerID string, request docker.LogsOptions, options FollowOptions) error {
 	stdout := NewRedactor(options.Secrets, func(value string) { options.Send("stdout", value) })
 	stderr := NewRedactor(options.Secrets, func(value string) { options.Send("stderr", value) })
 	decoder := NewLogDecoder(func(kind, value string) {
@@ -134,8 +166,7 @@ func Follow(ctx context.Context, client *docker.Client, containerID string, opti
 			stderr.Push(value)
 		}
 	})
-	stream, err := client.Logs(ctx, containerID, docker.LogsOptions{Follow: true, Stdout: true, Stderr: true,
-		Tail: options.Tail, Timestamps: options.Timestamps})
+	stream, err := client.Logs(ctx, containerID, request)
 	if err != nil {
 		log.Warn("Failed to attach Docker log stream", logging.F("container", short(containerID)))
 		options.Send("error", "Failed to open Docker logs")

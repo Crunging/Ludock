@@ -558,6 +558,7 @@ func (c *Client) Wait(ctx context.Context, id string) (int, error) {
 type LogsOptions struct {
 	Follow, Stdout, Stderr, Timestamps bool
 	Tail                               int // < 0 means all
+	Since                              time.Time
 }
 
 // Logs streams container logs (multiplexed unless the container has a TTY).
@@ -570,6 +571,9 @@ func (c *Client) Logs(ctx context.Context, id string, options LogsOptions) (io.R
 		"timestamps": options.Timestamps})
 	if options.Tail >= 0 {
 		query.Set("tail", strconv.Itoa(options.Tail))
+	}
+	if !options.Since.IsZero() {
+		query.Set("since", fmt.Sprintf("%d.%09d", options.Since.Unix(), options.Since.Nanosecond()))
 	}
 	return c.stream(ctx, path, query)
 }
