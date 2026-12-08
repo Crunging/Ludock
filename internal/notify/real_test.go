@@ -1,7 +1,6 @@
 package notify
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net"
@@ -13,10 +12,10 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf16"
 )
 
 // Each configured destination receives a test and every event type, including a player name with Markdown and an emoji.
+// The destinations are services run beside the test; none is on the internet.
 func TestRealAlertDestinations(t *testing.T) {
 	for _, d := range []Destination{Ntfy, Webhook} {
 		t.Run(string(d), func(t *testing.T) {
@@ -27,7 +26,7 @@ func TestRealAlertDestinations(t *testing.T) {
 				// ntfy stores an arbitrary POST to a topic as the message body.
 				c = Config{URL: base + "/" + topic}
 			}
-			sendRealAlerts(t, d, c, func(t *testing.T, m message, _ []byte) {
+			sendRealAlerts(t, d, c, func(t *testing.T, m message) {
 				var got struct {
 					Event, Topic, Title, Message string
 					Priority                     int
@@ -68,7 +67,7 @@ func TestRealAlertDestinations(t *testing.T) {
 		if app.ID == 0 || app.Token == "" {
 			t.Fatal("Gotify did not create the application")
 		}
-		sendRealAlerts(t, Gotify, Config{URL: base, Token: app.Token}, func(t *testing.T, m message, _ []byte) {
+		sendRealAlerts(t, Gotify, Config{URL: base, Token: app.Token}, func(t *testing.T, m message) {
 			req := serviceRequest(t, "GET", base+"/application/"+strconv.Itoa(app.ID)+"/message?limit=1", nil)
 			req.SetBasicAuth("admin", "admin")
 			var got struct {
@@ -97,7 +96,7 @@ func TestRealAlertDestinations(t *testing.T) {
 			t.Fatal("LUDOCK_TEST_SMTP must specify a host and port")
 		}
 		c := Config{Host: host, Port: n, Security: "none", From: "Ludock <ludock@example.invalid>", To: "owner@example.invalid"}
-		sendRealAlerts(t, Email, c, func(t *testing.T, m message, _ []byte) {
+		sendRealAlerts(t, Email, c, func(t *testing.T, m message) {
 			var got struct {
 				Subject, Text, HTML, MessageID, ReturnPath string
 				From                                       mail.Address
@@ -122,77 +121,6 @@ func TestRealAlertDestinations(t *testing.T) {
 			}
 		})
 	})
-
-	t.Run("discord", func(t *testing.T) {
-		c := Config{URL: testSetting(t, "LUDOCK_TEST_DISCORD_WEBHOOK")}
-		sendRealAlerts(t, Discord, c, func(t *testing.T, m message, receipt []byte) {
-			var got struct {
-				ID, Content     string
-				MentionEveryone *bool `json:"mention_everyone"`
-				Mentions        []json.RawMessage
-				MentionRoles    []string `json:"mention_roles"`
-			}
-			want := m.text
-			if m.alert == PlayerChanges.Name() {
-				want = "```\nCI realm: @everyone `\u200b`\u200b`\u200b🙂 joined. 1 online.\n```"
-			}
-			if json.Unmarshal(receipt, &got) != nil || got.ID == "" || got.Content != want {
-				t.Fatal("Discord did not confirm the expected message content")
-			}
-			if got.MentionEveryone == nil || *got.MentionEveryone || len(got.Mentions)+len(got.MentionRoles) != 0 {
-				t.Fatal("Discord did not confirm a message without mentions")
-			}
-		})
-	})
-
-	t.Run("telegram", func(t *testing.T) {
-		c := Config{Token: testSetting(t, "LUDOCK_TEST_TELEGRAM_TOKEN"), ChatID: testSetting(t, "LUDOCK_TEST_TELEGRAM_CHAT")}
-		sendRealAlerts(t, Telegram, c, func(t *testing.T, m message, receipt []byte) {
-			var got struct {
-				OK     bool
-				Result struct {
-					ID   int `json:"message_id"`
-					Text string
-					Chat struct {
-						ID       int64
-						Username string
-					}
-					Entities []struct {
-						Type           string
-						Offset, Length int
-					}
-					Preview *struct {
-						Disabled bool `json:"is_disabled"`
-					} `json:"link_preview_options"`
-				}
-			}
-			if json.Unmarshal(receipt, &got) != nil || !got.OK || got.Result.ID == 0 || got.Result.Text != m.text {
-				t.Fatal("Telegram did not confirm the expected message text")
-			}
-			r := got.Result
-			if strconv.FormatInt(r.Chat.ID, 10) != c.ChatID && !strings.EqualFold("@"+r.Chat.Username, c.ChatID) {
-				t.Fatal("Telegram returned a different chat")
-			}
-			if r.Preview != nil && !r.Preview.Disabled {
-				t.Fatal("Telegram did not confirm disabled link previews")
-			}
-			switch m.alert {
-			case PlayerChanges.Name():
-				if len(r.Entities) != 1 || r.Entities[0].Type != "code" || r.Entities[0].Offset != 0 || r.Entities[0].Length != len(utf16.Encode([]rune(m.text))) {
-					t.Fatal("Telegram did not format the whole player alert as code")
-				}
-			case NewerImages.Name():
-				// Telegram only reports preview settings for messages with a URL.
-				if r.Preview == nil || len(r.Entities) != 1 || r.Entities[0].Type != "url" {
-					t.Fatal("Telegram did not confirm a link with previews disabled")
-				}
-			default:
-				if len(r.Entities) != 0 {
-					t.Fatal("Telegram added unexpected entities to the message")
-				}
-			}
-		})
-	})
 }
 
 func testSetting(t *testing.T, name string) string {
@@ -206,7 +134,7 @@ func testSetting(t *testing.T, name string) string {
 
 var realClient = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-func sendRealAlerts(t *testing.T, d Destination, c Config, check func(*testing.T, message, []byte)) {
+func sendRealAlerts(t *testing.T, d Destination, c Config, check func(*testing.T, message)) {
 	t.Helper()
 	c.Enabled = true
 	c, err := d.normalize(c)
@@ -232,58 +160,11 @@ func sendRealAlerts(t *testing.T, d Destination, c Config, check func(*testing.T
 			if m.text == "" {
 				t.Fatal("missing fixed text for this alert type")
 			}
-			var receipt []byte
-			if d == Discord || d == Telegram {
-				receipt = acceptedMessage(t, d, c, m)
-			} else if code := (&Service{}).send(t.Context(), realClient, d, c, m); code != "" {
+			if code := (&Service{}).send(t.Context(), realClient, d, c, m); code != "" {
 				t.Fatalf("delivery failed (%s)", code)
 			}
-			check(t, m, receipt)
+			check(t, m)
 		})
-	}
-}
-
-// Delivery discards the body. Use its request builder to inspect the accepted message.
-func acceptedMessage(t *testing.T, d Destination, c Config, m message) []byte {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
-	defer cancel()
-	for {
-		req, err := d.request(ctx, c, m)
-		if err != nil {
-			t.Fatal("could not build the alert request")
-		}
-		status, body := serviceResponse(t, req)
-		switch status {
-		case http.StatusOK:
-			return body
-		case http.StatusTooManyRequests:
-			waitForRateLimit(t, ctx, body)
-		default:
-			t.Fatalf("service rejected the message (HTTP %d)", status)
-		}
-	}
-}
-
-func waitForRateLimit(t *testing.T, ctx context.Context, body []byte) {
-	t.Helper()
-	var limit struct {
-		After      float64 `json:"retry_after"`
-		Parameters struct {
-			After int `json:"retry_after"`
-		}
-	}
-	if json.Unmarshal(body, &limit) != nil {
-		t.Fatal("invalid rate-limit response")
-	}
-	delay := time.Duration(max(limit.After, float64(limit.Parameters.After)) * float64(time.Second))
-	if delay <= 0 {
-		t.Fatal("rate-limit response omitted the retry interval")
-	}
-	select {
-	case <-ctx.Done():
-		t.Fatal("rate limit outlasted the delivery deadline")
-	case <-time.After(delay):
 	}
 }
 
