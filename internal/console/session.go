@@ -347,7 +347,9 @@ func (s *Sessions) Console(ctx context.Context, channel Channel, validate func(c
 	// A console grant never grants general log reading, including the
 	// initial history usually shown in game consoles.
 	if ok, _ := s.Authz.Has(ctx, access.User(), serverID, authz.LogsRead); ok {
-		go Follow(ctx, s.Runtime.Docker, containerID, FollowOptions{Tail: 200, Secrets: secrets,
+		logs, stopLogs := context.WithCancel(ctx)
+		defer stopLogs()
+		go Follow(logs, s.Runtime.Docker, containerID, FollowOptions{Tail: 200, Secrets: secrets,
 			Allowed: func() bool { return access.Allowed(authz.LogsRead) },
 			Send: func(kind, data string) {
 				if kind == "stdout" || kind == "stderr" {
