@@ -249,7 +249,7 @@ templ AddServers(v AddServersView) {
 
 templ Dashboard(page Page, list ServerList) {
 	@Shell(page) {
-		<div class="page dashboard-page" hx-sse:connect="/events" hx-trigger="load, live-retry" hx-swap="none">
+		<div class="page dashboard-page" hx-sse:connect={ "/events?told=" + page.Told } hx-trigger="load, live-retry" hx-swap="none">
 			<div class="page__header page__header--actions">
 				<div>
 					<h1 class="page__title">Servers</h1>

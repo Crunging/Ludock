@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -453,12 +454,19 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, request *Request
 	}
 	// A server's page shows only that server's players; a server the viewer
 	// can't see is followed by nobody.
+	visible := true
 	if server != "" {
-		visible, err := s.App.Authz.Has(r.Context(), user, server, authz.ServerView)
-		subscriber.Follows = func(id string) bool { return err == nil && visible && id == server }
+		seen, err := s.App.Authz.Has(r.Context(), user, server, authz.ServerView)
+		visible = err == nil && seen
+		subscriber.Follows = func(id string) bool { return visible && id == server }
 	}
 	unsubscribe := s.App.Events.Subscribe(subscriber)
 	defer unsubscribe()
+	// The page was rendered before its stream opened, so a change in between
+	// starts the stream, which reloads what the page shows.
+	if told := r.URL.Query().Get("told"); visible && told != "" && told != strconv.FormatUint(s.App.Events.Told(), 10) {
+		messages <- server
+	}
 	fmt.Fprint(w, "retry: 5000\n\n")
 	flusher.Flush()
 	heartbeat := time.NewTicker(25 * time.Second)

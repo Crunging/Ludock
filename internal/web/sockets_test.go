@@ -252,13 +252,17 @@ func TestEventStreamsKeepAdminReserve(t *testing.T) {
 
 // A server's page follows only that server's players, so only it is read
 // often, and a server the viewer can't see is followed by no one; the
-// server list follows every server.
+// server list follows every server. A change that came between a page
+// being rendered and its stream opening starts the stream, but not for a
+// server the viewer can't see or a forged ID, and a page rendered after the
+// change is told nothing.
 func TestEventStreamFollowsItsServer(t *testing.T) {
 	t.Parallel()
 	p := newPages(t)
 	server := httptest.NewServer(p.handler)
 	t.Cleanup(server.Close)
-	open := func(principal *auth.Principal, query string) func() {
+	open := func(principal *auth.Principal, query, first string) func() {
+		t.Helper()
 		request, _ := http.NewRequest("GET", server.URL+"/events"+query, nil)
 		request.Header.Set("Cookie", auth.SessionCookie+"="+principal.Token)
 		response, err := http.DefaultClient.Do(request)
@@ -266,9 +270,33 @@ func TestEventStreamFollowsItsServer(t *testing.T) {
 			t.Fatal(response, err)
 		}
 		// The stream subscribes before its first line.
-		response.Body.Read(make([]byte, 1))
+		wait := 5 * time.Second
+		if first == "" {
+			wait = 200 * time.Millisecond
+		}
+		var start []byte
+		read := make(chan struct{})
+		go func() {
+			defer close(read)
+			buffer := make([]byte, 256)
+			for len(start) < len("retry: 5000\n\n"+first) || first == "" {
+				n, err := response.Body.Read(buffer)
+				start = append(start, buffer[:n]...)
+				if err != nil {
+					return
+				}
+			}
+		}()
+		select {
+		case <-read:
+		case <-time.After(wait):
+		}
 		return func() {
 			response.Body.Close()
+			<-read
+			if string(start) != "retry: 5000\n\n"+first {
+				t.Fatalf("the stream opened with %q", start)
+			}
 			for deadline := time.Now().Add(5 * time.Second); p.app.Events.Watched(); time.Sleep(10 * time.Millisecond) {
 				if time.Now().After(deadline) {
 					t.Fatal("the stream stayed subscribed")
@@ -277,18 +305,22 @@ func TestEventStreamFollowsItsServer(t *testing.T) {
 		}
 	}
 	member := p.user("u-member", "member", db.RoleMember)
-	closed := open(member, "?server="+p.server)
+	rendered := "&told=" + fmt.Sprint(p.app.Events.Told())
+	p.app.Events.Changed(context.Background(), p.server)
+	closed := open(member, "?server="+p.server+rendered, "")
 	if p.app.Events.Follows(p.server) {
 		t.Fatal("followed a server the viewer can't see")
 	}
 	closed()
+	open(p.admin, "?server=x%0Aevent:+expired"+rendered, "")()
 	p.grant(member, authz.ServerView)
-	closed = open(member, "?server="+p.server)
+	closed = open(member, "?server="+p.server+rendered, "event: server-"+p.server+"\ndata:\n\n")
 	if !p.app.Events.Follows(p.server) || p.app.Events.Follows("another-server") {
 		t.Fatal("a server page didn't follow only its server")
 	}
 	closed()
-	closed = open(p.admin, "")
+	open(p.admin, "?told="+fmt.Sprint(p.app.Events.Told()), "")()
+	closed = open(p.admin, "?"+rendered[1:], "event: server\ndata:\n\nevent: refresh\ndata:\n\n")
 	if !p.app.Events.Follows("another-server") {
 		t.Fatal("the server list didn't follow every server")
 	}

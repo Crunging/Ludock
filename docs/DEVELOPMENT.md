@@ -124,7 +124,10 @@ itself. It is for development only and can change or go without notice.
 
 Locally, run `npx playwright install chromium` once, or point the journeys at
 an installed Chromium with `LUDOCK_E2E_CHROMIUM=/path/to/chrome`. Playwright's
-own headless shell needs much less memory than a full Chrome. Each stack
+headless shell runs the ordinary journeys. The phone journey uses full Chromium
+in a temporary persistent profile to ask DevTools whether Ludock can be installed
+and to load its manifest icons. On GitHub's runner it uses the preinstalled Chrome.
+Each stack
 listens on a port the system hands out; `LUDOCK_E2E_PORT` picks consecutive
 ports from that one instead. `LUDOCK_E2E_LOGS=1` prints the servers' output and
 `LUDOCK_E2E_KEEP=1` keeps their temporary data. Backups keep 5 GiB free in

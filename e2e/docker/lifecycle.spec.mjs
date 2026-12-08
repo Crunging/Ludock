@@ -263,7 +263,7 @@ test("an administrator password can be recovered from the console", async ({ pag
   await page.getByLabel("Username").fill("admin");
   await page.getByLabel("Password", { exact: true }).fill("recovered long password");
   const [stream] = await Promise.all([
-    new URL(baseURL).protocol === "https:" ? page.waitForResponse("**/events") : null,
+    new URL(baseURL).protocol === "https:" ? page.waitForResponse(/\/events\?told=\d+$/) : null,
     page.getByRole("button", { name: "Sign in" }).click(),
   ]);
   await expect(page.getByRole("heading", { name: "Servers", exact: true })).toBeVisible();
