@@ -101,6 +101,8 @@ type Engine struct {
 	// lock; nil collects stdin in Container.Stdin.
 	Attach     func(c *Container, stdin *bufio.Reader, stdout, stderr func([]byte))
 	APIVersion string
+	// MinAPIVersion is the oldest API version the engine still serves.
+	MinAPIVersion string
 	// HangExecStarts makes the next N exec starts accept the request and never
 	// answer, as a stalled daemon can. The exec ends when the client hangs up.
 	HangExecStarts int
@@ -172,7 +174,7 @@ func Start(dir string) (*Engine, error) {
 func StartSocket(socket string) (*Engine, error) {
 	engine := &Engine{containers: map[string]*Container{}, volumes: map[string]docker.VolumeInspect{},
 		images: map[string]string{}, imageConfigs: map[string]map[string]any{}, variants: map[string]map[docker.Platform]map[string]any{}, digests: map[string]string{}, repoDigests: map[string][]string{},
-		registry: map[string]string{}, registryFail: map[string]int{}, disks: map[string]string{}, execs: map[string]*exec{}, APIVersion: "1.47", Socket: socket}
+		registry: map[string]string{}, registryFail: map[string]int{}, disks: map[string]string{}, execs: map[string]*exec{}, APIVersion: "1.47", MinAPIVersion: "1.24", Socket: socket}
 	if err := engine.listen(); err != nil {
 		return nil, err
 	}

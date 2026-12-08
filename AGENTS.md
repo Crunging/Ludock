@@ -90,7 +90,13 @@ restates the code beside it is a second copy of the logic: don't write it.
   needs a reason a Go test can't give.
 - No per-function unit tests and no test per branch. A fix extends an existing
   test or table where one fits.
-- The real-server rig (`e2e/real`) runs on demand before a release, not in CI.
+- `TestMatchesRealDocker` keeps the fake engine honest: CI records a real
+  engine's answers on every pull request, and the fake must give the same
+  ones. When Ludock starts to rely on Docker behavior its trace doesn't
+  record, add that to a scenario there.
+- The real-server rig (`e2e/real`) is for adding or changing a game, whose
+  real behavior no fake can know. It is not a release step and never runs in
+  CI.
 
 Name Go tests after the code and behavior in a few words, such as
 `TestRestoreSpacePerDisk`, and describe the scenario in a comment above the

@@ -57,13 +57,20 @@ func TestNegotiatesVersionAndInspects(t *testing.T) {
 	}
 }
 
+// An engine whose newest API is older than Ludock speaks, or whose oldest is
+// newer, is refused; one that offers more than Ludock knows is asked for
+// Ludock's newest.
 func TestRejectsUnsupportedEngine(t *testing.T) {
 	e, client := engine(t)
 	e.APIVersion = "1.41"
 	if err := client.Ping(ctx); err != docker.ErrEngineTooOld {
 		t.Fatal(err)
 	}
-	e.APIVersion = "1.99"
+	e.APIVersion, e.MinAPIVersion = "1.99", "1.98"
+	if err := client.Ping(ctx); err != docker.ErrEngineTooNew {
+		t.Fatal(err)
+	}
+	e.MinAPIVersion = "1.24"
 	if err := client.Ping(ctx); err != nil {
 		t.Fatal(err)
 	}
