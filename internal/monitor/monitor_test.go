@@ -694,12 +694,13 @@ func TestOutageReasonChangeUpdatesPages(t *testing.T) {
 
 // A server nobody configured is watched: one running when first seen alerts
 // once it goes down, one already stopped stays quiet until it runs, and a
-// server whose monitoring an administrator turned off stays off.
+// server whose monitoring an administrator turned off stays off. The first
+// healthy check preserves player alerts between readings already underway.
 func TestNewServersAreWatched(t *testing.T) {
 	d := dbtest.Open(t)
 	store := &identity.Store{DB: d}
 	list, _ := store.Reconcile(ctx, []identity.Observation{{ContainerID: "a", Name: "a", DisplayName: "Alpha", GameType: "minecraft"},
-		{ContainerID: "b", Name: "b", DisplayName: "Beta", GameType: "minecraft"}}, "", 0)
+		{ContainerID: "b", Name: "b", DisplayName: "Beta", GameType: "minecraft"}}, "", 100)
 	events := &recorder{}
 	s := &Service{DB: d, Locks: locks.New(), Queue: events.queue, Store: store}
 	both := func(a, b string) map[string]servers.Container {
@@ -710,7 +711,21 @@ func TestNewServersAreWatched(t *testing.T) {
 		t.Fatal("adopted while Docker was unreachable", monitored)
 	}
 	s.Check(ctx, both("running", "exited"), 1000)
+	expectPlayerAlerts := func(want bool) {
+		t.Helper()
+		if err := d.Tx(ctx, func(tx *sql.Tx) error {
+			allowed, err := s.PlayerAlertsAllowedIn(ctx, tx, list[0].ID, 500)
+			if err == nil && allowed != want {
+				return fmt.Errorf("player alerts across the monitoring check: got %t, want %t", allowed, want)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expectPlayerAlerts(true)
 	s.Check(ctx, both("exited", "exited"), 2000)
+	expectPlayerAlerts(false)
 	s.Check(ctx, both("exited", "exited"), 200_000)
 	if len(events.events) != 1 || events.events[0] != "Alpha: the server is down." {
 		t.Fatal(events.events)

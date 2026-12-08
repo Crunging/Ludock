@@ -794,7 +794,7 @@ func (s *Service) Check(ctx context.Context, current map[string]servers.Containe
 		// server Docker is restarting was started since, however briefly.
 		restarting := server.Status == identity.StatusActive && found && server.ContainerID != "" && container.State == "restarting"
 		if (running || restarting) && r.intentional == 1 {
-			changed, err := s.transition(ctx, server.ID, r, nil, "intentionally_stopped=0")
+			changed, err := s.transition(ctx, server.ID, r, nil, "intentionally_stopped=0,updated_at=?", now)
 			if err != nil {
 				log.Warn("Could not save a server's availability; it will be checked again")
 				continue
@@ -996,7 +996,7 @@ func (s *Service) adopt(ctx context.Context, logical []identity.Server, rows map
 			stopped = 1
 		}
 		if _, err := s.DB.ExecContext(ctx, `INSERT INTO availability(server_id,policy_json,intentionally_stopped,updated_at) VALUES(?,?,?,?)
-      ON CONFLICT(server_id) DO NOTHING`, server.ID, string(encoded), stopped, db.Now()); err != nil {
+      ON CONFLICT(server_id) DO NOTHING`, server.ID, string(encoded), stopped, server.FirstSeenAt); err != nil {
 			return false, err
 		}
 		added = true
@@ -1039,7 +1039,9 @@ func (s *Service) recovered(ctx context.Context, server identity.Server, contain
 		back = []alert{{"recovery:" + server.ID + ":" + strconv.FormatInt(r.outage.Int64, 10), message,
 			&db.AuditEntry{Action: action, TargetType: "server", TargetID: server.ID}}}
 	}
-	changed, err := s.transitionIf(ctx, server.ID, r, back, whileIdle, "outage_started_at=NULL,notified=0,intentionally_stopped=0,last_state='running',updated_at=?", now)
+	// The first healthy check preserves the player-alert cutoff from discovery or the last policy change.
+	changed, err := s.transitionIf(ctx, server.ID, r, back, whileIdle, `outage_started_at=NULL,notified=0,intentionally_stopped=0,
+      last_state='running',updated_at=CASE WHEN last_state IS NULL AND outage_started_at IS NULL THEN updated_at ELSE ? END`, now)
 	if changed {
 		s.lookMu.Lock()
 		if s.ended == nil {
