@@ -1,0 +1,28 @@
+[terraria]
+detected: Terraria
+connect: <host>:7777
+setup: Back up your servers — <server> has no scheduled backup.
+setup: Check the address players use — Players are shown <host>, which only works on this computer. Friends elsewhere need your public address or domain.
+integration: Terraria console | The image’s health check, if it has one | Names | Kick, ban | warn Yes | updates on restart —
+players on startup: 0 online | names []
+game status: Not checked | Ludock checks supported games that can answer, and ones whose image has a health check.
+ports: 7777/tcp
+data folders: <fixture>/data/terraria
+players after joining: 2 online | names ["RigGuest","RigPlayer"]
+shortcuts: playing | save | say
+console: playing → "RigGuest (<address>)\nRigPlayer (<address>)\n2 players connected."
+save: save → "Command sent to the server process"
+say: say Ludock parity message → "Command sent to the server process"
+player heard: RigPlayer: Ludock parity message
+kick: Asked the game to kick RigGuest. | online ["RigPlayer"]
+restart warning heard: RigPlayer: Server restart in 1 minute.
+Restart: Succeeded | warning requested
+  result: Save command sent before stopping.
+  process: running, new run
+console after restart: playing → "RigPlayer (<address>)\n1 player connected."
+ban: Asked the game to ban RigPlayer. | online []
+Stop: Succeeded | warning off
+  result: Save command sent before stopping.
+  exit: exited code=0 oom=false
+  game log: save → command exit → save
+recording: complete

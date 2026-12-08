@@ -1,0 +1,25 @@
+[minecraft-bedrock]
+detected: Minecraft: Bedrock Edition
+connect: no public port
+setup: Back up your servers — <server> has no scheduled backup.
+setup: Restart servers that stop answering — <server> waits for someone to restart it if its game stops answering while it runs.
+integration: Bedrock console | The image’s health check | Names | Kick | warn Yes | updates on restart Yes
+players on startup: 0 of 10 online | names []
+game status: Answering | Its image’s health check passed
+ports: 19132/tcp, 19132/udp
+data folders: /data
+shortcuts: list | say
+console: list → "There are 0/10 players online:"
+kick absent player: kick RigAbsent → "Command sent to the server process"
+  game reply: []
+say: say Ludock parity message → "Command sent to the server process"
+  game reply: []
+Restart: Succeeded | warning requested
+  result: The game saves its world when it stops.
+  result: Nobody was online, so players weren’t warned.
+  process: running, new run
+Stop: Succeeded | warning off
+  result: The game saves its world when it stops.
+  exit: exited code=0 oom=false
+  game log: save
+recording: complete

@@ -1,0 +1,32 @@
+[minecraft]
+detected: Minecraft
+connect: <host>:25565
+setup: Back up your servers — <server> has no scheduled backup.
+setup: Restart servers that stop answering — <server> waits for someone to restart it if its game stops answering while it runs.
+setup: Check the address players use — Players are shown <host>, which only works on this computer. Friends elsewhere need your public address or domain.
+integration: Minecraft RCON | Server List Ping, port 25565 | Names | Kick, ban, allowlist | warn Yes | updates on restart Yes
+players on startup: 0 of 10 online | names []
+game status: Answering | Over its status check
+ports: 25565/tcp
+data folders: <fixture>/data/minecraft
+players after joining: 2 of 10 online | names ["RigGuest","RigPlayer"]
+shortcuts: list | save-all | say
+console: list → "There are 2 of a max of 10 players online: RigGuest, RigPlayer"
+save: save-all → "Saving the game (this may take a moment!)Saved the game"
+say: say Ludock parity message → "[Server] Ludock parity message"
+player heard: RigPlayer: Ludock parity message
+allowlist add: ["RigPlayer"]
+allowlist remove: []
+kick: RigGuest was kicked. | online ["RigPlayer"]
+restart warning heard: RigPlayer: Server restart in 1 minute.
+Restart: Succeeded | warning requested
+  result: Save command sent before stopping.
+  process: running, new run
+console after restart: list → "There are 1 of a max of 10 players online: RigPlayer"
+ban: RigPlayer is banned. | online []
+ban lifted: RigPlayer’s ban is lifted.
+Stop: Succeeded | warning off
+  result: Save command sent before stopping.
+  exit: exited code=0 oom=false
+  game log: no save or shutdown message
+recording: complete

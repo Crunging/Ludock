@@ -26,6 +26,7 @@ type fakeGame struct {
 	// said is every message broadcast with "say".
 	said        []string
 	allowlistOn bool
+	onSay       func([]string, string)
 	// publish writes files into the game's container.
 	publish func(files map[string]string)
 	// zeroIDs answers every console command with ID 0.
@@ -85,6 +86,9 @@ func (g *fakeGame) rcon(password, list string, format func(online []string) stri
 			return format(g.online)
 		case "say":
 			g.said = append(g.said, argument)
+			if g.onSay != nil {
+				g.onSay(g.online, argument)
+			}
 			return "[Server] " + argument
 		case "save-all":
 			return "Saving the game (this may take a moment!)Saved the game"
@@ -272,7 +276,7 @@ func palworldGame(password string) (string, string) {
 // to its log. Like the real image, it never gets Docker's stop signal and
 // quits only on exit. fake-join NAME and fake-leave NAME change who is
 // online, as players connecting would.
-func terrariaGame(engine *fakedocker.Engine, dir, name string) (string, func(string)) {
+func terrariaGame(engine *fakedocker.Engine, dir, name string, onSay func([]string, string)) (string, func(string)) {
 	data := gameData(dir, name, map[string]string{"world.wld": "terraria world"})
 	id := engine.AddContainer(fakedocker.GameOptions{Name: name, Image: "hexlo/terraria-server-docker:latest", Running: true,
 		OpenStdin: true, Mounts: []docker.MountPoint{{Type: "bind", Source: data, Destination: data, RW: true}},
@@ -317,6 +321,9 @@ func terrariaGame(engine *fakedocker.Engine, dir, name string) (string, func(str
 			online = slices.DeleteFunc(online, func(listed string) bool { return listed == player })
 			reply = []string{player + " has left."}
 		case verb == "say":
+			if onSay != nil {
+				onSay(online, player)
+			}
 			reply = []string{"<Server> " + player}
 		case line == "save":
 			reply = []string{"Saving world data: 100%", "Validating world save: 100%", "Backing up world file"}

@@ -22,11 +22,14 @@ import (
 )
 
 // seed adds a few game servers whose data lives under dir.
-func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool) {
+func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool, fixture string) {
 	helper.HostRoot = "/"
 	image := "ghcr.io/crunging/ludock@sha256:" + strings.Repeat("ab", 32)
 	engine.AddImage(image)
-	if demo {
+	var stdinGames sync.Map
+	if fixture != "" {
+		seedFixture(engine, dir, fixture, &stdinGames)
+	} else if demo {
 		seedDemo(engine, dir)
 	} else {
 		seedDev(engine, dir)
@@ -54,7 +57,6 @@ func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool)
 	fake.Run(engine, fake.Dev())
 	// Console helpers run for real, so commands reach the fake game consoles
 	// on 127.0.0.1. A game with a stdin console reads its commands.
-	var stdinGames sync.Map
 	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
 		if c.CreateRequest.Labels[launch.InternalLabel] == launch.ConsoleHelper {
 			helper.RunNetworkConsole(stdin, writer(stdout))
@@ -77,7 +79,7 @@ func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool)
 		}
 		switch game {
 		case "terraria":
-			id, command := terrariaGame(engine, dir, name)
+			id, command := terrariaGame(engine, dir, name, nil)
 			stdinGames.Store(id, command)
 		case "factorio":
 			factorioGame(engine, dir, name)
@@ -165,9 +167,9 @@ func devData(dir, name string) string {
 }
 
 // minecraftServer adds a running Minecraft server like the dev Survival,
-// with its own console, status query, and data folder, and returns its ID.
+// with its own console, status query, and data folder.
 // env and logs add to its own.
-func minecraftServer(engine *fakedocker.Engine, dir, name, image string, labels map[string]string, env, logs []string) string {
+func minecraftServer(engine *fakedocker.Engine, dir, name, image string, labels map[string]string, env, logs []string) *fakeGame {
 	mc := devData(dir, name)
 	game, rcon, query := minecraftGame("dev-rcon-secret")
 	labels = maps.Clone(labels)
@@ -204,7 +206,7 @@ func minecraftServer(engine *fakedocker.Engine, dir, name, image string, labels 
 		c.Logs = append(append([]string{"[Server thread/INFO]: Starting minecraft server version 1.21"}, logs...),
 			"[Server thread/INFO]: Done (3.2s)! For help, type \"help\"")
 	})
-	return id
+	return game
 }
 
 // seedDev adds the servers the journeys and local development use.
