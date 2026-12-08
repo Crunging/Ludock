@@ -440,6 +440,12 @@ func TestParseVintageStoryClients(t *testing.T) {
 	if got, ok := ParseVintageStoryClients(empty); !ok || got.Online != 0 {
 		t.Errorf("empty: %+v %v", got, ok)
 	}
+	// The same reply on 8 December, as CI's real server gave it.
+	early := "\x1b[39;49m/list clients\r\n8.12.2026 14:12:47 [Server Notification] Handling Console Command /list clients\r\n" +
+		"\x1b[39;49m8.12.2026 14:12:47 [Server Notification] List of online Players\r\n\r\n"
+	if got, ok := ParseVintageStoryClients(early); !ok || got.Online != 0 {
+		t.Errorf("single-digit day: %+v %v", got, ok)
+	}
 	two := "\x1b[39;49m20.11.2026 19:04:32 [Server Notification] List of online Players\r\n" +
 		" [3] Ada 172.18.0.1:51234 (12ms) (0s inactive)\r\n [4] Zed_2 172.18.0.1:51236 (9ms) (31s inactive)\r\n\r\n"
 	if got, ok := ParseVintageStoryClients(two); !ok || !slices.Equal(got.Names, []string{"Ada", "Zed_2"}) || !slices.Equal(got.IDs, got.Names) {
