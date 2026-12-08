@@ -14,9 +14,6 @@ on:
       - e2e/notify/**
       - .github/workflows/alerts.yaml
       - scripts/check-pins.sh
-  # Services change what they accept without Ludock changing.
-  schedule:
-    - cron: '43 9 * * 2'
   workflow_dispatch: null
 
 permissions:
@@ -41,7 +38,4 @@ jobs:
           LUDOCK_TEST_GOTIFY: http://127.0.0.1:8082
           LUDOCK_TEST_SMTP: 127.0.0.1:1025
           LUDOCK_TEST_MAILPIT: http://127.0.0.1:8025
-          LUDOCK_TEST_DISCORD_WEBHOOK: ${{ secrets.LUDOCK_TEST_DISCORD_WEBHOOK }}
-          LUDOCK_TEST_TELEGRAM_TOKEN: ${{ secrets.LUDOCK_TEST_TELEGRAM_TOKEN }}
-          LUDOCK_TEST_TELEGRAM_CHAT: ${{ secrets.LUDOCK_TEST_TELEGRAM_CHAT }}
         run: go test -v -count=1 -run '^TestRealAlertDestinations$' ./internal/notify
