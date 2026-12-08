@@ -397,6 +397,10 @@ func bedrockPrefix(level string) string {
 	return "[" + stamp + " " + level + "] "
 }
 
+func vintageLog(level, message string) string {
+	return time.Now().Format("2.1.2006 15:04:05") + " [Server " + level + "] " + message
+}
+
 func stdinServer(engine *fakedocker.Engine, options fakedocker.GameOptions, onSay func([]string, string)) (string, func(string)) {
 	name := options.Name
 	id := engine.AddContainer(options)
@@ -420,16 +424,20 @@ func stdinServer(engine *fakedocker.Engine, options fakedocker.GameOptions, onSa
 			online = slices.DeleteFunc(online, func(who string) bool { return who == argument })
 		case verb == say:
 			onSay(online, argument)
+			if name == "vintage-story" {
+				reply = append(reply, vintageLog("Event", "Console Admin announced: "+argument+"."),
+					vintageLog("Notification", `Message to all in group 0: <strong><font color="orange">`+argument+"</font></strong>"))
+			}
 		case name == "minecraft-bedrock" && command == "list":
 			reply = append(reply, bedrockPrefix("INFO")+fmt.Sprintf("There are %d/10 players online:", len(online)), strings.Join(online, ", "))
 		case name == "vintage-story" && command == "/list clients":
-			reply = []string{time.Now().Format("2.1.2006 15:04:05") + " [Server Notification] List of online Players"}
+			reply = []string{vintageLog("Notification", "List of online Players")}
 			for i, who := range online {
 				reply = append(reply, fmt.Sprintf(" [%d] %s 127.0.0.1:%d (0ms) (0s inactive)", i+1, who, 45000+i))
 			}
 			reply = append(reply, "")
 		case name == "vintage-story" && command == "/autosavenow":
-			reply = []string{command, "World saved"}
+			reply = append(reply, vintageLog("Event", "World saved! Saved 0 chunks, 0 mapchunks, 16 mapregions."))
 		}
 		engine.Update(id, func(c *fakedocker.Container) { c.Logs = append(c.Logs, reply...) })
 	}
@@ -440,14 +448,18 @@ func stdinServer(engine *fakedocker.Engine, options fakedocker.GameOptions, onSa
 		mu.Lock()
 		online = nil
 		mu.Unlock()
-		line := "World saved"
-		if name == "minecraft-bedrock" {
-			line = bedrockPrefix("INFO") + "Stopping server..."
-		}
 		engine.Update(stopped, func(c *fakedocker.Container) {
-			if c.State.ExitCode == 0 {
-				c.Logs = append(c.Logs, line)
+			if c.State.ExitCode != 0 {
+				return
 			}
+			if name == "minecraft-bedrock" {
+				c.Logs = append(c.Logs, bedrockPrefix("INFO")+"Stopping server...")
+				return
+			}
+			c.Logs = append(c.Logs,
+				vintageLog("Notification", "Server termination event SIGTERM received. Shutting down server"),
+				vintageLog("Event", "World saved! Saved 9 chunks, 0 mapchunks, 16 mapregions."),
+				vintageLog("Event", "Shutting down 10 server threads..."))
 		})
 	})
 	return id, command
