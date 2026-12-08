@@ -7,6 +7,8 @@ type Page struct {
 	Username string
 	Admin    bool
 	RoleName string
+	// Told is the events hub's mark from before the page read what it shows.
+	Told string
 	// Path is the current path, for active navigation links.
 	Path string
 	// ServerTools marks server pages, which highlight "Servers".
