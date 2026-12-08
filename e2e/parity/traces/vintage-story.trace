@@ -12,7 +12,7 @@ shortcuts: /list clients | /autosavenow | /announce
 console: /list clients → "<time> [Server Notification] List of online Players"
 save: /autosavenow → "Command sent to the server process"
 kick absent player: /kick RigAbsent → "Command sent to the server process"
-  game reply: []
+  game reply: ["<time> [Server Notification] Error in argument 1 (player name): No player with name or uid 'RigAbsent' exists"]
 say: /announce Ludock parity message → "Command sent to the server process"
   game reply: ["<time> [Server Event] Console Admin announced: Ludock parity message.","<time> [Server Notification] Message to all in group 0: <strong><font color=\"orange\">Ludock parity message</font></strong>"]
 Restart: Succeeded | warning requested

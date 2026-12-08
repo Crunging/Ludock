@@ -152,12 +152,16 @@ export async function record({ page, line, observer, ready, bot, commandsBin, fi
     const reply = await terminal.send(cmd, recipe.transport === "container-stdin" && cmd === recipe.players && listFromLog);
     line(purpose, cmd + " → " + JSON.stringify(cmd === recipe.players ? listOrder(reply) : reply));
     if (target && recipe.transport === "container-stdin") {
-      // A following list reply bounds the preceding command, even when that
-      // command had no reply. Retain game output about the action, sans echo.
+      // A following list reply bounds a command the game answers at once.
+      // Vintage Story looks up an unknown name with its account server first
+      // and answers after it, so a command without a reply takes the full wait.
       await terminal.send(recipe.players, listFromLog);
-      const log = plain(await observer.logs(since));
-      const result = log.split("\n").map(s => normalize(s).replace(/^:\s*/, ""))
-        .filter(s => !s.endsWith(cmd) && (s.includes(target) || /no targets|unknown command|no such player|not found|not online/i.test(s)));
+      let result = [];
+      await expect.poll(async () => {
+        result = plain(await observer.logs(since)).split("\n").map(s => normalize(s).replace(/^:\s*/, ""))
+          .filter(s => !s.endsWith(cmd) && (s.includes(target) || /no targets|unknown command|no such player|not found|not online/i.test(s)));
+        return result.length;
+      }, { timeout: 15_000 }).toBeGreaterThan(0).catch(() => {});
       line("  game reply", JSON.stringify(result));
     }
   };
