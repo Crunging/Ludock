@@ -1,0 +1,41 @@
+// Prints, as step outputs, the CI jobs whose result a pull request's changes
+// can alter. Without a base (a push to main) every job runs.
+import { execFileSync } from "node:child_process";
+
+const base = process.argv[2];
+const everything = ["journeys", "amd64", "arm64", "scan"];
+// The first rule that names a file decides. The Go job always runs, so a
+// rule with no jobs leaves a file to it.
+const rules = [
+  [/^\.github\/workflows\/ci\.yaml$|^scripts\/ci-jobs\.mjs$/, everything],
+  // The rootless journey runs behind the nginx configuration documented here.
+  [/^docs\/REFERENCE\.md$/, ["amd64"]],
+  // .dockerignore keeps these out of the image, and no journey reads them.
+  [/_test\.go$|\/testdata\/|\.templ$|\.md$|^LICENSE$|^docs\/|^third_party\/|^internal\/db\/dbtest\//, []],
+  [/^\.github\/|^e2e\/notify\/|^e2e\/screenshots\.mjs$|^scripts\/check-/, []],
+  // The image's base and its dependencies are what the scan reads.
+  [/^Dockerfile$|^\.dockerignore$|^scripts\/scan-image\.sh$/, ["amd64", "arm64", "scan"]],
+  [/^go\.(?:mod|sum)$/, everything],
+  [/^e2e\/docker/, ["amd64", "arm64"]],
+  // The container journeys share only the fixtures with the others.
+  [/^cmd\/fakedocker\/|^internal\/docker\/fakedocker\/|^e2e\/(?:parity|real)\/|^e2e\/journeys\/.*\.spec\.mjs$|^e2e\/(?:setup|playwright\.config)\.mjs$/, ["journeys"]],
+  // Pages, styles and scripts are the same on every processor.
+  [/^internal\/web\/(?:views|assets)\//, ["journeys", "amd64"]],
+  [/^/, ["journeys", "amd64", "arm64"]],
+];
+const files = base ? execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", base + "...HEAD"],
+  { encoding: "utf8" }).split("\0").filter(Boolean) : [];
+const run = new Set(base ? files.flatMap(file => rules.find(([pattern]) => pattern.test(file))[1]) : everything);
+
+// Each container journey file runs in its own job on each architecture, and
+// both run on rootless AMD64. The scan's downloads would slow the rest.
+const container = [
+  ["amd64", "linux/amd64", "ubuntu-latest", "container"],
+  ["amd64", "linux/amd64", "ubuntu-latest", "lifecycle"],
+  ["amd64", "linux/amd64", "ubuntu-24.04", "rootless"],
+  ["arm64", "linux/arm64", "ubuntu-24.04-arm", "container"],
+  ["arm64", "linux/arm64", "ubuntu-24.04-arm", "lifecycle"],
+  ["scan", "linux/amd64", "ubuntu-latest", "scan"],
+].filter(([job]) => run.has(job)).map(([, platform, runner, part]) => ({ platform, runner, part }));
+console.log("journeys=" + run.has("journeys"));
+console.log("container=" + JSON.stringify(container));

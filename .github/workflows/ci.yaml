@@ -27,6 +27,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A pull request skips the journeys and container jobs its changes can't
+  # alter the result of. A push to main runs them all.
+  changes:
+    name: Jobs this change needs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      journeys: ${{ steps.select.outputs.journeys }}
+      container: ${{ steps.select.outputs.container }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          selected=$(node scripts/ci-jobs.mjs "$BASE")
+          echo "$selected" | tee -a "$GITHUB_OUTPUT"
+
   go:
     name: Go and repository checks
     runs-on: ubuntu-latest
@@ -106,6 +127,8 @@ jobs:
 
   journeys:
     name: Journeys (${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.journeys == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -171,24 +194,13 @@ jobs:
     name: Container (${{ matrix.platform }}, ${{ matrix.part }})
     # The built image against the runner's disposable Docker daemon: hardened
     # runtime, helper containers, backups, consoles, image updates, recovery.
-    # Each journey file runs in its own job on each architecture.
+    # scripts/ci-jobs.mjs lists the jobs.
+    needs: changes
+    if: needs.changes.outputs.container != '[]'
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux/amd64, linux/arm64]
-        part: [container, lifecycle]
-        include:
-          - platform: linux/amd64
-            runner: ubuntu-latest
-          - platform: linux/arm64
-            runner: ubuntu-24.04-arm
-          # The scan gets a job of its own, since its downloads slow the rest.
-          - platform: linux/amd64
-            runner: ubuntu-latest
-            part: scan
-          - platform: linux/amd64
-            runner: ubuntu-24.04
-            part: rootless
+        include: ${{ fromJSON(needs.changes.outputs.container) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
@@ -260,7 +272,7 @@ jobs:
         env:
           JOURNEYS: ${{ matrix.part }}
         run: |
-          # A new journey file needs its own entry in the matrix above.
+          # A new journey file needs its own entries in scripts/ci-jobs.mjs.
           files=(docker/*.spec.mjs)
           [[ "${files[*]}" == "docker/container.spec.mjs docker/lifecycle.spec.mjs" ]]
           ../scripts/background.sh wait install
