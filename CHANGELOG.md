@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.1.0](https://github.com/Crunging/Ludock/compare/v1.0.0...v1.1.0) (2026-12-09)
+
+
+### Features
+
+* a server can stop itself when nobody has been online for a while ([#335](https://github.com/Crunging/Ludock/issues/335)) ([226441a](https://github.com/Crunging/Ludock/commit/226441a26e5e581063823354eab2e53540593668))
+* alerts can say when players join and leave ([#336](https://github.com/Crunging/Ludock/issues/336)) ([88d8469](https://github.com/Crunging/Ludock/commit/88d846976d7661390b5b1e3ddcfaa3ee299e4b5c))
+* an administrator can leave a note for players on a server ([#337](https://github.com/Crunging/Ludock/issues/337)) ([c259c92](https://github.com/Crunging/Ludock/commit/c259c927b4c92c0216cbcb3759ed5189c95d6812))
+* backups keep symbolic links in a server's data instead of failing on them ([#332](https://github.com/Crunging/Ludock/issues/332)) ([6f43207](https://github.com/Crunging/Ludock/commit/6f432076ba1cbe2904598f88e19986faa690568a))
+* Ludock can be installed on a phone's home screen as an app ([#333](https://github.com/Crunging/Ludock/issues/333)) ([936718b](https://github.com/Crunging/Ludock/commit/936718b04018354190cab8405f9333952750f81b))
+* schedules can update a server's image, and do nothing when there's no newer one ([#334](https://github.com/Crunging/Ludock/issues/334)) ([b548fb1](https://github.com/Crunging/Ludock/commit/b548fb1f876d50bcf06b19a7bcc0f92c34e905fc))
+
+
+### Bug Fixes
+
+* a page no longer misses a change that happens just as it opens ([#346](https://github.com/Crunging/Ludock/issues/346)) ([faf9d29](https://github.com/Crunging/Ludock/commit/faf9d2929f587f9fd495f72dbfad1cf56e5b0351))
+* a schedule you haven't saved says it would run at the same time as another, not that it does ([#330](https://github.com/Crunging/Ludock/issues/330)) ([b2d9fe8](https://github.com/Crunging/Ludock/commit/b2d9fe87272dc94531d1d9d953cc7124db8c4a1f))
+* consoles and logs connect behind a reverse proxy that changes the Host header ([#331](https://github.com/Crunging/Ludock/issues/331)) ([b962feb](https://github.com/Crunging/Ludock/commit/b962feb800c84d57ebad541117a09c0fc09f78d8))
+* keep player alerts when monitoring first sees a healthy server ([#341](https://github.com/Crunging/Ludock/issues/341)) ([ff00874](https://github.com/Crunging/Ludock/commit/ff0087468373bee4a7aea8351c3598d2d10356aa))
+* keep the join address visible for stopped servers with a fixed port ([#340](https://github.com/Crunging/Ludock/issues/340)) ([0ce1a73](https://github.com/Crunging/Ludock/commit/0ce1a73ca94be7ce6ce96533a10a94d048174f53))
+* open logs and game consoles keep following after the server restarts ([#339](https://github.com/Crunging/Ludock/issues/339)) ([c8e977e](https://github.com/Crunging/Ludock/commit/c8e977efdc60bd8276d66c3fad3f7b7fbe41703c))
+* servers Ludock can't back up are named in the setup list and say so in the server list ([#329](https://github.com/Crunging/Ludock/issues/329)) ([83410c5](https://github.com/Crunging/Ludock/commit/83410c5a64f6e06dd55fb6b083ab693d27fb4eb6))
+* Vintage Story's players are listed on days and months with one digit ([#348](https://github.com/Crunging/Ludock/issues/348)) ([3a7366b](https://github.com/Crunging/Ludock/commit/3a7366b1310cc3a994b00deba11f3b148a6c1624))
+
+
+### Performance Improvements
+
+* a console line with nothing to hide is copied once, not three times ([#321](https://github.com/Crunging/Ludock/issues/321)) ([995cabf](https://github.com/Crunging/Ludock/commit/995cabf52371a0a9d99e13e963a2e88f3992f6ec))
+* a file listing names every file only for people who can upload ([#327](https://github.com/Crunging/Ludock/issues/327)) ([ac4df67](https://github.com/Crunging/Ludock/commit/ac4df67d55b44f0d48d78ab5a6bf6f820271bea3))
+* a page is sent only the live events it listens for ([#325](https://github.com/Crunging/Ludock/issues/325)) ([71ea305](https://github.com/Crunging/Ludock/commit/71ea305df028844f9f5d49db8b4ac30cc708c77f))
+* Activity refreshes and server tabs render only the part they replace ([#328](https://github.com/Crunging/Ludock/issues/328)) ([a283a16](https://github.com/Crunging/Ludock/commit/a283a16908131a18621344f94a5120a0bad00f0f))
+* page refreshes no longer carry the form token ([#326](https://github.com/Crunging/Ludock/issues/326)) ([431c33e](https://github.com/Crunging/Ludock/commit/431c33e509692e75dde9b38136f4e3d120f24638))
+* reading and writing a backup's entries allocates less ([#322](https://github.com/Crunging/Ludock/issues/322)) ([f404e11](https://github.com/Crunging/Ludock/commit/f404e1166db5335f5a860691e35f95f7912dd85f))
+* the dashboard finds restores that stopped partway through an index ([#323](https://github.com/Crunging/Ludock/issues/323)) ([810c524](https://github.com/Crunging/Ludock/commit/810c5248201cc60fcffb76eec0b6bf4cec541aa8))
+
 ## [1.0.0](https://github.com/Crunging/Ludock/compare/v0.6.0...v1.0.0) (2026-11-30)
 
 
