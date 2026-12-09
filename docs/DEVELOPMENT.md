@@ -310,7 +310,11 @@ inside helper containers), and `version`.
   (the quick and slow ones in two jobs each, the fake games in one), and
   scans the image. The container
   journeys run on AMD64 and ARM64, one job per file, and both run on rootless
-  AMD64 through nginx. Runs reuse the Go build cache and image layers from
+  AMD64 through nginx. A pull request skips the jobs its changes can't alter
+  the result of ([`ci-jobs.mjs`](../scripts/ci-jobs.mjs) has the rules): a
+  change to tests alone doesn't build the image, pages and styles aren't run
+  again on ARM64, and the scan runs when the image's base or dependencies
+  change. A push to `main` runs every job. Runs reuse the Go build cache and image layers from
   `main`'s latest run, except the runtime stage, so `apk upgrade` picks up
   security fixes.
 - **Weekly:** `govulncheck`, `npm audit` for the journey dependencies, and a
