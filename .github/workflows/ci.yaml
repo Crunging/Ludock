@@ -45,9 +45,8 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          node scripts/ci-jobs.mjs "$BASE" > jobs
-          cat jobs
-          cat jobs >> "$GITHUB_OUTPUT"
+          selected=$(node scripts/ci-jobs.mjs "$BASE")
+          echo "$selected" | tee -a "$GITHUB_OUTPUT"
 
   go:
     name: Go and repository checks
