@@ -8,6 +8,8 @@ const everything = ["journeys", "amd64", "arm64", "scan"];
 // rule with no jobs leaves a file to it.
 const rules = [
   [/^\.github\/workflows\/ci\.yaml$|^scripts\/ci-jobs\.mjs$/, everything],
+  // The rootless journey runs behind the nginx configuration documented here.
+  [/^docs\/REFERENCE\.md$/, ["amd64"]],
   // .dockerignore keeps these out of the image, and no journey reads them.
   [/_test\.go$|\/testdata\/|\.templ$|\.md$|^LICENSE$|^docs\/|^third_party\/|^internal\/db\/dbtest\//, []],
   [/^\.github\/|^e2e\/notify\/|^e2e\/screenshots\.mjs$|^scripts\/check-/, []],
