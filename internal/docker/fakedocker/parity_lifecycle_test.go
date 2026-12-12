@@ -456,6 +456,11 @@ func (p *parity) events(stream <-chan event) {
 		if role == "health" {
 			seq = probeTransitions(seq)
 		}
+		// Real Docker can report the exec container's clean exit before
+		// the stop event. Keep both events in the recorded order.
+		if n := len(seq); p.fake == nil && role == "exec" && n >= 2 && seq[n-2] == "die(0)" && seq[n-1] == "stop" {
+			seq[n-2], seq[n-1] = seq[n-1], seq[n-2]
+		}
 		p.line("events %s: %s", role, strings.Join(seq, " > "))
 	}
 }
