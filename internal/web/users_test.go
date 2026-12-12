@@ -41,6 +41,7 @@ func TestUsersPageNeedsAnAdministrator(t *testing.T) {
 
 // Members can't share, administrators can't grant administrator-only actions,
 // and an old form can't replace a newer grant or restore a removed one.
+// While Docker is offline, an administrator can only remove access.
 func TestSharingRefusesForgedRequests(t *testing.T) {
 	t.Parallel()
 	p := newPages(t)
@@ -93,7 +94,6 @@ func TestSharingRefusesForgedRequests(t *testing.T) {
 	if grants, _ := p.app.Authz.UserGrants(ctx, member.User.ID); len(grants) != 1 || authz.LevelOf(grants[0].Capabilities) != authz.LevelFull {
 		t.Fatal(grants)
 	}
-	// While Docker is offline, only removing access may go ahead.
 	if err := p.engine.AddFault("^GET .*/containers/json", 500, false, 0); err != nil {
 		t.Fatal(err)
 	}
