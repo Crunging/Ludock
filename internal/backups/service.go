@@ -583,7 +583,7 @@ func (s *Service) foundBytes(ctx context.Context, budget time.Duration, latest m
 		}
 		missing := !found && !unchecked
 		if newest {
-			latest[backup.ServerID] = ArchiveStatus{CreatedAt: backup.CreatedAt, Reason: backup.Reason,
+			latest[backup.ServerID] = ArchiveStatus{ID: backup.ID, CreatedAt: backup.CreatedAt, Reason: backup.Reason,
 				Missing: missing, Unchecked: !found && unchecked, FromCopy: fromCopy}
 		}
 		if missing {
@@ -665,6 +665,7 @@ func readinessIssue(err error, fallback Issue) Issue {
 // ArchiveStatus comes from the storage listing. A matching file size is
 // evidence of presence only. Restore still checks the contents.
 type ArchiveStatus struct {
+	ID                           string
 	CreatedAt                    int64
 	Reason                       string
 	Missing, Unchecked, FromCopy bool

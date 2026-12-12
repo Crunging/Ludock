@@ -194,7 +194,9 @@ If the original is missing or damaged and a second copy is available,
 Ludock checks that copy. When it passes, choose **Browse second copy**
 to find a file or **Download second copy** for the whole archive.
 Each backup shows the time and result of its last finished check for as
-long as **Activity** keeps that check. Select the result to open the details.
+long as **Activity** keeps that check. **Backup coverage** also shows the
+result for each server's latest backup and counts failed checks.
+Select the result to open the details.
 
 Backups need nothing set up: the example `compose.yaml` mounts a
 `ludock-backups` volume at `/backups`, and Ludock turns storage on there by

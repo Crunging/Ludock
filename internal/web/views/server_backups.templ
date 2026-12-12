@@ -355,17 +355,7 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 				if check := b.Checks[backup.ID]; check != nil {
 					<small class="table-detail">
 						<a class="text-link" href={ OperationPath(b.ServerID, check.Kind, check.ID) } { inPage()... }>
-							switch {
-								case check.Status == ops.Failed:
-									Check failed
-								case check.Status == ops.Interrupted:
-									Check interrupted
-								case check.Result.CheckedCopyID == backup.ID:
-									Second copy passed
-								default:
-									Check passed
-							}
-							{ " " }@Time(check.UpdatedAt, "plain", "")
+							@backupCheckResult(check, backup.ID)
 						</a>
 					</small>
 				}
@@ -449,6 +439,20 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 			</div>
 		</td>
 	</tr>
+}
+
+templ backupCheckResult(check *ops.Job, id string) {
+	switch {
+		case check.Status == ops.Failed:
+			Check failed
+		case check.Status == ops.Interrupted:
+			Check interrupted
+		case check.Result.CheckedCopyID == id:
+			Second copy passed
+		default:
+			Check passed
+	}
+	{ " " }@Time(check.UpdatedAt, "plain", "")
 }
 
 // copyState says where a backup's second copy stands.

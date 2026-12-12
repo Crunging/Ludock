@@ -18,6 +18,14 @@ func (s *Server) backupCoverage(ctx context.Context, user *db.SessionUser, lates
 	if err != nil || latest == nil {
 		return views.BackupCoverage{Unavailable: true}
 	}
+	ids := make(map[string]string, len(latest))
+	for id, archive := range latest {
+		ids[id] = archive.ID
+	}
+	checks, err := s.App.Runner.LatestBackupChecks(ctx, ids)
+	if err != nil {
+		log.Warn("Could not read backup check results")
+	}
 	coverage := views.BackupCoverage{SchedulesUnknown: offline}
 	var blocked map[string]bool
 	if !offline {
@@ -25,6 +33,10 @@ func (s *Server) backupCoverage(ctx context.Context, user *db.SessionUser, lates
 	}
 	for _, server := range all {
 		row := views.BackupCoverageRow{ID: server.ID, Name: server.DisplayName, Archive: latest[server.ID]}
+		row.Check = checks[row.Archive.ID]
+		if row.Check != nil && row.Check.Status == ops.Failed {
+			coverage.Failed++
+		}
 		if row.Archive.CreatedAt != 0 && !row.Archive.Missing && !row.Archive.Unchecked {
 			coverage.Found++
 		}

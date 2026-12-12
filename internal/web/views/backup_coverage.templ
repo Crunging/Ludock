@@ -1,16 +1,20 @@
 package views
 
-import "github.com/Crunging/Ludock/internal/backups"
+import (
+	"github.com/Crunging/Ludock/internal/backups"
+	"github.com/Crunging/Ludock/internal/ops"
+)
 
 type BackupCoverage struct {
 	Rows []BackupCoverageRow
-	Found, Scheduled int
+	Found, Scheduled, Failed int
 	Unavailable, SchedulesUnknown bool
 }
 
 type BackupCoverageRow struct {
 	ID, Name string
 	Archive backups.ArchiveStatus
+	Check *ops.Job
 	Attempt, Blocked, Plan string
 	Next int64
 	Waiting bool
@@ -25,6 +29,9 @@ templ backupCoverage(c BackupCoverage) {
 				Backup coverage · Latest backup found for { intText(c.Found) } of { counted(len(c.Rows), "server", "servers") }
 				if !c.SchedulesUnknown {
 					<span> · { intText(c.Scheduled) } scheduled</span>
+				}
+				if c.Failed != 0 {
+					<span> · { counted(c.Failed, "failed check", "failed checks") }</span>
 				}
 			</summary>
 			<ul>
@@ -48,6 +55,16 @@ templ backupCoverage(c BackupCoverage) {
 									if row.Archive.FromCopy {
 										<small>Only the second copy was found</small>
 									}
+							}
+							if check := row.Check; check != nil {
+								<small>
+									if check.Status == ops.Failed {
+										@Pip("failed")
+									}
+									<a class="text-link" href={ OperationPath(row.ID, check.Kind, check.ID) }>
+										@backupCheckResult(check, row.Archive.ID)
+									</a>
+								</small>
 							}
 							if row.Attempt != "" {
 								<small>

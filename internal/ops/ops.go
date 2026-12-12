@@ -407,11 +407,25 @@ func (r *Runner) LastOutcome(ctx context.Context, serverID, kind string) (*Job, 
 
 // BackupChecks returns each backup's most recent finished check still in Activity.
 func (r *Runner) BackupChecks(ctx context.Context, serverID string) (map[string]*Job, error) {
+	return r.backupChecks(ctx, "SELECT server_id, id FROM backups WHERE server_id=?1", serverID)
+}
+
+// LatestBackupChecks looks up one archive per server, using the same
+// server and backup IDs that the storage listing measured.
+func (r *Runner) LatestBackupChecks(ctx context.Context, latest map[string]string) (map[string]*Job, error) {
+	if len(latest) == 0 {
+		return nil, nil
+	}
+	encoded, _ := json.Marshal(latest)
+	return r.backupChecks(ctx, "SELECT key, value FROM json_each(?1)", string(encoded))
+}
+
+func (r *Runner) backupChecks(ctx context.Context, targets, arg string) (map[string]*Job, error) {
 	records, err := db.Collect(ctx, r.DB, scan, "SELECT "+columns+` FROM (
       SELECT *, ROW_NUMBER() OVER (PARTITION BY input_json->>'backupId' ORDER BY created_at DESC, id DESC) AS recent
-      FROM operations WHERE server_id=?1 AND kind=?2 AND status IN ('succeeded','failed','interrupted')
-        AND json_valid(input_json) AND input_json->>'backupId' IN (SELECT id FROM backups WHERE server_id=?1)
-    ) WHERE recent=1`, serverID, KindBackupCheck)
+      FROM operations WHERE kind=?2 AND status IN ('succeeded','failed','interrupted')
+        AND json_valid(input_json) AND (server_id, input_json->>'backupId') IN (`+targets+`)
+    ) WHERE recent=1`, arg, KindBackupCheck)
 	if err != nil {
 		return nil, err
 	}
