@@ -438,6 +438,7 @@ templ OverviewLive(d ServerDetail) {
 						No public port
 					}
 				</dd>
+				@addressHelp(server, d.Admin)
 				if d.PlayerNote != "" {
 					<dt>Note for players</dt>
 					<dd class="player-note">{ d.PlayerNote }</dd>
@@ -1253,4 +1254,22 @@ templ removeButton(server servers.View, detail string) {
 			data-busy-label="Removing…"
 		>Remove from Ludock</button>
 	</div>
+}
+
+templ addressHelp(server servers.View, admin bool) {
+	if admin && server.AddressHint != "" {
+		<dd>
+			<details id={ "address-help-" + server.ID } data-keep-open>
+				<summary class="text-link">
+					if server.Connection == nil {
+						Why no address?
+					} else {
+						Check address label
+					}
+				</summary>
+				<p class="section-note">{ server.AddressHint }</p>
+				<p>For host networking, a proxy or another address, set the <code>ludock.address</code> label to what players type (for example, <code>play.example.com:30000</code>) and recreate the container. This only changes what Ludock displays.</p>
+			</details>
+		</dd>
+	}
 }

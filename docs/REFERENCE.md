@@ -232,6 +232,12 @@ no address, and ports published only on loopback are never shown. Minecraft:
 Bedrock Edition connects on TCP 19132; a server on the older UDP transport
 needs `ludock.address`.
 
+If the address is missing, open **Overview → Connect → Why no address?**
+as an administrator. Check the game port and protocol against the mapping
+in **Details**. If the server uses host networking or players join through a
+proxy, set [`ludock.address`](#labels) to the address they use. This only
+changes the address shown in Ludock. It doesn’t open a port.
+
 ## Limits
 
 | What | Limit |
