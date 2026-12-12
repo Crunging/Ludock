@@ -54,8 +54,10 @@ test("adding a server Ludock doesn't recognize, from the server list", async ({ 
   await expect(satisfactory).toContainText("ich777/steamcmd:satisfactory");
   await expect(satisfactory).toContainText("Running");
   await dockerAction("satisfactory", "stop");
-  await panel.getByRole("button", { name: "Refresh containers" }).click();
+  const heading = panel.getByRole("heading", { name: "Add a server" });
+  await panel.getByRole("button", { name: "Refresh containers" }).press("Enter");
   await expect(satisfactory).toContainText("Stopped · Ports 7777/udp");
+  await expect(heading).toBeFocused();
   // The game is suggested from the image's tag.
   await expect(satisfactory.getByLabel("Game for satisfactory")).toHaveValue("satisfactory");
   // Opted out by its owner, in control of Docker, or Ludock itself.
@@ -65,8 +67,9 @@ test("adding a server Ludock doesn't recognize, from the server list", async ({ 
   // Why they aren't listed is one link away, not spelled out here.
   await expect(panel.getByRole("link", { name: "See why" })).toHaveAttribute("href", /REFERENCE\.md#which-containers-ludock-manages$/);
 
-  await satisfactory.getByRole("button", { name: "Add satisfactory" }).click();
+  await satisfactory.getByRole("button", { name: "Add satisfactory" }).press("Enter");
   await expect(panel.getByRole("status")).toContainText("Added satisfactory.");
+  await expect(heading).toBeFocused();
   await expect(candidate(panel, "satisfactory")).toHaveCount(0);
   await expect(page.locator(".server-row")).toHaveCount(5);
   const row = serverRow(page, "satisfactory");

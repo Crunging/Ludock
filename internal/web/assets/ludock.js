@@ -176,7 +176,6 @@
   document.addEventListener("htmx:before:request", function (event) {
     var ctx = event.detail.ctx, button = busyButton(ctx.sourceElement);
     if (!button || button.hasAttribute("data-idle-label")) return;
-    if (button.dataset.focusAfter && button.matches(":focus-visible")) ctx.refocus = button.dataset.focusAfter;
     button.setAttribute("data-idle-label", button.textContent);
     button.textContent = button.getAttribute("data-busy-label");
     button.disabled = true;
@@ -540,7 +539,9 @@
     });
   }
   document.addEventListener("htmx:config:request", function (event) {
-    var ctx = event.detail.ctx;
+    var ctx = event.detail.ctx, button = ctx.request.submitter || ctx.sourceElement;
+    // hx-disable can blur the button before htmx:before:request.
+    if (button?.matches?.("[data-focus-after]:focus-visible")) ctx.refocus = button.dataset.focusAfter;
     if (ctx.request.method !== "GET" && ctx.request.method !== "HEAD") {
       var csrf = document.querySelector('meta[name="csrf-token"]');
       if (csrf) ctx.request.headers["X-CSRF-Token"] = csrf.content;
