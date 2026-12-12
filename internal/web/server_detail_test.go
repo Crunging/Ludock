@@ -159,14 +159,19 @@ func TestConfirmChangeRestoresSharing(t *testing.T) {
 	if response := confirm(p.admin, before.BindingRevision); response.Code != http.StatusConflict {
 		t.Fatal("confirmed an older state of the server:", response.Code)
 	}
-	// An address form left open across the change, or another admin's edit, is stale too.
+	// Join details left open across the change or another admin's edit are stale too.
 	for _, stale := range []struct {
 		revision int64
-		address  string
+		previous string
 	}{{before.BindingRevision, ""}, {paused.BindingRevision, "old.example.com"}} {
-		form := url.Values{"bindingRevision": {strconv.FormatInt(stale.revision, 10)}, "previousAddress": {stale.address}, "address": {"play.example.com"}}
+		revision := strconv.FormatInt(stale.revision, 10)
+		form := url.Values{"bindingRevision": {revision}, "previousAddress": {stale.previous}, "address": {"play.example.com"}}
 		if result := p.adminPost("/servers/"+p.server+"/join-address", form); result.Code != http.StatusConflict {
 			t.Fatal("saved a stale address form:", result.Code, result.Body)
+		}
+		form = url.Values{"bindingRevision": {revision}, "previousNote": {strconv.Quote(stale.previous)}, "note": {"New world"}}
+		if result := p.adminPost("/servers/"+p.server+"/player-note", form); result.Code != http.StatusConflict {
+			t.Fatal("saved a stale note form:", result.Code, result.Body)
 		}
 	}
 	if current, _ := p.app.Identity.Get(ctx, p.server); !current.SharingPaused {

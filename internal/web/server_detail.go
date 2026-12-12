@@ -443,21 +443,31 @@ func (s *Server) saveJoinAddress(w http.ResponseWriter, r *http.Request, request
 	}
 	// Live refreshes preserve an open draft, even after a replacement or another admin's edit.
 	s.saveJoinDetail(w, r, request, "server.address.changed",
+		apperr.New("ADDRESS_CHANGED", 409, "The server or its join address changed. Reload to see the latest address before saving."),
 		"UPDATE logical_servers SET join_address=? WHERE id=? AND status='active' AND join_address=? AND binding_revision=?",
 		address, r.PathValue("id"), r.PostFormValue("previousAddress"), revision)
 }
 
 func (s *Server) savePlayerNote(w http.ResponseWriter, r *http.Request, request *Request) {
+	revision, err := strconv.ParseInt(r.PostFormValue("bindingRevision"), 10, 64)
+	// Browsers normalize line endings even in hidden fields. Keep the original note exact.
+	previous, noteErr := strconv.Unquote(r.PostFormValue("previousNote"))
+	if err != nil || noteErr != nil || !r.PostForm.Has("note") {
+		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Reload the page to edit the note for players."))
+		return
+	}
 	note := strings.ReplaceAll(r.PostFormValue("note"), "\r\n", "\n")
 	if !utf8.ValidString(note) || strings.ContainsRune(note, '\x00') || utf8.RuneCountInString(note) > 500 {
 		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Enter a note of up to 500 characters."))
 		return
 	}
 	s.saveJoinDetail(w, r, request, "server.note.changed",
-		"UPDATE logical_servers SET player_note=? WHERE id=?", note, r.PathValue("id"))
+		apperr.New("NOTE_CHANGED", 409, "The server or its note changed. Copy your draft and reload to see the latest note before saving."),
+		"UPDATE logical_servers SET player_note=? WHERE id=? AND player_note=? AND binding_revision=?",
+		note, r.PathValue("id"), previous, revision)
 }
 
-func (s *Server) saveJoinDetail(w http.ResponseWriter, r *http.Request, request *Request, action, update string, args ...any) {
+func (s *Server) saveJoinDetail(w http.ResponseWriter, r *http.Request, request *Request, action string, changed error, update string, args ...any) {
 	ctx := r.Context()
 	id := r.PathValue("id")
 	err := s.App.DB.AdminMutation(ctx, request.User().ID, request.Principal.TokenHash, db.Now(), func(tx *sql.Tx) error {
@@ -470,10 +480,7 @@ func (s *Server) saveJoinDetail(w http.ResponseWriter, r *http.Request, request 
 			return err
 		}
 		if count == 0 {
-			if action == "server.address.changed" {
-				return apperr.New("ADDRESS_CHANGED", 409, "The server or its join address changed. Reload to see the latest address before saving.")
-			}
-			return apperr.New("NOT_FOUND", 404, "Server not found")
+			return changed
 		}
 		return s.App.DB.WriteAudit(ctx, tx, db.AuditEntry{UserID: request.User().ID, Action: action,
 			TargetType: "server", TargetID: id, IPAddress: request.Client.IP})
