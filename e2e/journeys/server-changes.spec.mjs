@@ -192,7 +192,8 @@ test("moving a renamed server keeps its saved name, backups, schedules and shari
     }).toPass({ timeout: 15_000 });
     const friend = await session();
     await signIn(friend, "mover", "mover password one");
-    await expect(friend.getByText("No servers shared with you yet")).toBeVisible();
+    await expect(friend.getByText("No shared servers available right now")).toBeVisible();
+    await expect(friend.locator("#servers")).not.toContainText(ownServer.name);
     await item.getByRole("button", { name: `Move them from ${ownServer.name} to ${renamed}` }).click();
     const confirm = adminPage.getByRole("dialog", { name: `Move ${ownServer.name} to ${renamed}?` });
     await expect(confirm).toContainText("Its 1 backup, 1 schedule, and sharing with 1 person move to");

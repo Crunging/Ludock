@@ -106,9 +106,9 @@ type ServerList struct {
 	DockerProblem string
 	// AddOpen opens "Missing a server?", as the setup list's link asks.
 	AddOpen bool
-	// Paused says, for each server shared with a member that a change
-	// paused, that it is.
-	Paused []string
+	// Paused names the servers waiting for an administrator to confirm a change.
+	Paused           []string
+	ShareUnavailable bool
 }
 
 // Pip is a small state marker for a tone: ok, idle, active, attention, or
@@ -487,6 +487,9 @@ templ ServerListFragment(list ServerList) {
 				<h2 class="empty-state__title">No game servers found</h2>
 				<p class="empty-state__description">Ludock adds games it recognizes automatically. If yours is already running in Docker, choose it from the list below.</p>
 				<a href="#add-servers" class="secondary-btn dashboard-empty-action">Review containers</a>
+			} else if list.ShareUnavailable {
+				<h2 class="empty-state__title">No shared servers available right now</h2>
+				<p class="empty-state__description">Your access is saved. Check back soon or ask an administrator for help.</p>
 			} else {
 				<h2 class="empty-state__title">No servers shared with you yet</h2>
 				<p class="empty-state__description">You’re signed in as { list.Username }. Ask an administrator to share the servers you need.</p>
