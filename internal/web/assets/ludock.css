@@ -665,6 +665,9 @@ dialog::backdrop { background: color-mix(in srgb, var(--dock) 62%, transparent);
 dialog h2 { font-size: 22px; margin-bottom: 10px; overflow-wrap: anywhere; }
 dialog[open] { animation: rise 0.16s ease-out; }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.lifecycle-confirmation, #take-over { overflow-wrap: anywhere; }
+.lifecycle-confirmation [data-confirm-button], #take-over button { white-space: normal; }
+.lifecycle-confirmation__actions { flex-wrap: wrap; }
 .lifecycle-confirmation p { color: var(--ink-2); font-size: 15px; }
 .lifecycle-confirmation__option { margin-top: 16px; overflow-wrap: anywhere; }
 .lifecycle-confirmation__help { margin-top: 4px; padding-left: 28px; font-size: 14px; }
@@ -692,6 +695,7 @@ dialog[open] { animation: rise 0.16s ease-out; }
 
 /* ---------- Server page ---------- */
 
+#take-over .inline-actions { margin-top: 12px; }
 .server-detail .back-link { margin-bottom: 16px; }
 .detail-header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px 18px; padding-bottom: 24px; }
 .detail-header > .marker { width: 24px; height: 24px; border-radius: 6px; align-self: start; margin-top: 8px; --stroke: 2.4px; }

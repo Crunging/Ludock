@@ -386,6 +386,9 @@ func (s *Service) listViews(ctx context.Context, actor *db.SessionUser, current 
 	if err != nil {
 		return nil, err
 	}
+	if d.admin && current != nil {
+		distinguishListNames(logical, current)
+	}
 	var views []View
 	for _, server := range logical {
 		if !slices.Contains(permissions[server.ID], authz.ServerView) {
@@ -393,25 +396,49 @@ func (s *Service) listViews(ctx context.Context, actor *db.SessionUser, current 
 		}
 		views = append(views, *s.view(ctx, d, server, permissions[server.ID], current))
 	}
-	if d.admin && current != nil && len(views) > 1 {
-		distinguishListNames(views)
-	}
 	return views, nil
+}
+
+// ListForMove uses the dashboard's naming rules. Without a Docker listing
+// the administrator may have no way to tell the destinations apart.
+func (s *Service) ListForMove(ctx context.Context) ([]identity.Server, error) {
+	logical, err := s.Identity.List(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	last := s.last
+	s.mu.Unlock()
+	if last == nil {
+		return nil, nil
+	}
+	// A concurrent discovery can change bindings between the two reads.
+	for i := range logical {
+		if logical[i].Status == identity.StatusActive && last.result[logical[i].ContainerID].Name == "" {
+			return nil, nil
+		}
+	}
+	distinguishListNames(logical, last.result)
+	return logical, nil
 }
 
 // Saved names and labels can coincide. Keep the extra container name
 // local to admin lists so it never changes what an owner types to confirm a restore.
-func distinguishListNames(views []View) {
-	count := make(map[string]int, len(views))
-	for i := range views {
-		count[views[i].DisplayName]++
+func distinguishListNames(logical []identity.Server, current map[string]Container) {
+	if len(logical) < 2 {
+		return
 	}
-	for i := range views {
-		v := &views[i]
-		if count[v.DisplayName] < 2 || v.DisplayName == v.Name {
+	count := make(map[string]int, len(logical))
+	for i := range logical {
+		count[logical[i].DisplayName]++
+	}
+	for i := range logical {
+		v := &logical[i]
+		name := current[v.ContainerID].Name
+		if count[v.DisplayName] < 2 || name == "" || v.DisplayName == name {
 			continue
 		}
-		base := v.DisplayName + " (" + v.Name + ")"
+		base := v.DisplayName + " (" + name + ")"
 		v.DisplayName = base
 		// A third server may already be called "Survival (minecraft)".
 		for n := 2; count[v.DisplayName] != 0; n++ {

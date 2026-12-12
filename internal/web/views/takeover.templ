@@ -73,7 +73,7 @@ func (o SavedServerData) summary() string {
 func takeOverDetail(o TakeOver, to string) string {
 	text := "It has no backups, schedules, or sharing to move."
 	if saved := o.summary(); saved != "" {
-		text = "Its " + saved + " move to " + to + "."
+		text = "Ludock will move " + saved + " to " + to + "."
 	}
 	return text + " Its activity moves too. Any name or monitoring settings saved in Ludock move unless " + to +
 		" has its own. The old entry leaves the server list. Nothing changes in Docker."
@@ -96,18 +96,15 @@ templ TakeOverNotice(o TakeOver) {
 	} else {
 		<details class="disclosure" id="take-over">
 			<summary>Running under another name?</summary>
-			<form class="stack-form" hx-post={ "/servers/" + o.From + "/take-over" } hx-target="#detail-status" hx-confirm={ "Move " + o.FromName + "?" } data-confirm-detail={ takeOverDetail(o, "the server you picked") } data-confirm-action="Move">
-				<p class="muted">If this server now runs as another container, for example after a rename, pick it. Its backups, schedules, and sharing move there, and this server leaves the list.</p>
-				<label class="narrow-field">
-					The server it is now
-					<select name="to">
-						for _, target := range o.Others {
-							<option value={ target.value() }>{ target.Name }</option>
-						}
-					</select>
-				</label>
-				<button class="secondary-btn" type="submit" data-busy-label="Moving…">Move</button>
-			</form>
+			<p class="muted">Choose where this server is running now. Its backups, schedules, and sharing move there, and the old entry leaves the list.</p>
+			<div class="inline-actions" hx-disable:inherited="#take-over button">
+				for _, target := range o.Others {
+					<form hx-post={ "/servers/" + o.From + "/take-over" } hx-target="#detail-status" { takeOverConfirm(o, target.Name)... }>
+						<input type="hidden" name="to" value={ target.value() }/>
+						<button class="secondary-btn" type="submit" data-busy-label="Moving…">Move to { target.Name }</button>
+					</form>
+				}
+			</div>
 		</details>
 	}
 }
