@@ -124,7 +124,6 @@ test("changing someone's access and stopping sharing from the server's page", as
   await chooseAccess(row, "Can run it");
   await row.getByRole("button", { name: "Save" }).click();
   await expect(sharing.locator(".alert--success")).toHaveText("Changed pal’s access to “Can run it”.");
-  await pal.reload();
   await expect(pal.locator(".section-tabs").getByRole("link")).toHaveText(["Overview", "Activity"]);
   await expect(pal.locator(".detail-actions").getByRole("button", { name: "Stop" })).toBeVisible();
   await expect(pal.locator(".detail-actions").getByRole("link", { name: "Console" })).toBeVisible();
@@ -138,7 +137,6 @@ test("changing someone's access and stopping sharing from the server's page", as
   await chooseAccess(row, "Full access");
   await row.getByRole("button", { name: "Save" }).click();
   await expect(sharing.locator(".alert--success")).toHaveText("Changed pal’s access to “Full access”.");
-  await pal.reload();
   await expect(pal.locator(".section-tabs").getByRole("link")).toHaveText(["Overview", "Activity", "Backups", "Schedules"]);
   await expect(pal.locator(".detail-actions").getByRole("link", { name: "Files" })).toBeVisible();
 
@@ -154,7 +152,7 @@ test("changing someone's access and stopping sharing from the server's page", as
   await expect(sharing.locator(".alert--success")).toHaveText("Stopped sharing with pal.");
   await expect(shareRow(sharing, "pal")).toHaveCount(0);
   await expect(sharing.locator("form.share-form").getByLabel("Person").locator("option", { hasText: "pal" })).toHaveCount(1);
-  await pal.locator(".section-tabs").getByRole("link", { name: "Activity" }).click();
+  await expect(pal.getByRole("heading", { name: "Sharing ended" })).toBeVisible();
   await expect(pal.getByText("Your access to this server ended")).toBeVisible();
   await pal.goto("/");
   await expect(pal.getByText("No servers shared with you yet")).toBeVisible();
@@ -191,9 +189,9 @@ test("a friend can read logs on one server and only start another", async ({ ses
   await expect(picky.locator(".detail-actions").getByRole("link", { name: "Logs" })).toBeVisible();
   await expect(picky.locator(".detail-actions").getByRole("button")).toHaveCount(0);
 
-  await shareServer(admin, ownServer.name, name, "Can start it");
   await dockerAction(ownServer.container, "stop");
   await picky.goto("/");
+  await shareServer(admin, ownServer.name, name, "Can start it");
   const world = serverRow(picky, ownServer.name);
   await world.getByRole("button", { name: "Start", exact: true }).click();
   await expect(world).toContainText("Running");

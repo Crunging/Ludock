@@ -27,9 +27,8 @@ var StateActions = map[string]bool{"create": true, "start": true, "stop": true, 
 	"restart": true, "destroy": true, "rename": true, "pause": true, "unpause": true, "update": true, "oom": true,
 	"health_status: healthy": true, "health_status: unhealthy": true, "health_status: starting": true}
 
-// Event is a server change. Action "refresh" carries no server ID: it tells
-// a former viewer to drop a server that disappeared or was suspended, and
-// reveals nothing about any other server.
+// Action "refresh" asks a page to reload what it shows without naming a
+// server, so it can reach a viewer even after their access ends.
 type Event struct {
 	Action   string
 	ServerID string
@@ -343,6 +342,16 @@ func (h *Hub) Changed(ctx context.Context, serverID string) {
 	h.forEachViewer(ctx, func(subscriber *Subscriber, user *db.SessionUser) {
 		if visible, err := h.Authz.Has(ctx, user, serverID, authz.ServerView); err == nil && visible {
 			subscriber.Send(Event{Action: "changed", ServerID: serverID, Time: time.Now().Unix()})
+		}
+	})
+}
+
+// SharingChanged refreshes the member's open list and server page, including
+// after removal when a server ID can no longer be sent.
+func (h *Hub) SharingChanged(ctx context.Context, userID, serverID string) {
+	h.forEachViewer(ctx, func(subscriber *Subscriber, user *db.SessionUser) {
+		if user.ID == userID && subscriber.showsPlayers(serverID) {
+			subscriber.Send(Event{Action: "refresh", Time: time.Now().Unix()})
 		}
 	})
 }

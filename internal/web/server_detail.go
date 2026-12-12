@@ -263,7 +263,12 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 }
 
 func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Request) {
-	d, err := s.detail(r, request, r.PathValue("id"), r.URL.Query().Get("tab"), false)
+	tab := r.URL.Query().Get("tab")
+	d, err := s.detail(r, request, r.PathValue("id"), tab, false)
+	// If access ended, the whole page or tab that lost access has to go.
+	if htmxTarget(r) == "detail-live" && (authz.Hidden(err) || err == nil && tab != "" && tab != d.Tab) {
+		w.Header().Set("HX-Refresh", "true")
+	}
 	if err != nil {
 		s.fail(w, r, request, err)
 		return
@@ -277,7 +282,7 @@ func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Req
 		(r.URL.Query().Has("blocked") && r.URL.Query().Get("blocked") != strconv.FormatBool(d.UndoBlocked)) {
 		w.Header().Set("HX-Trigger", "operation-finished")
 	}
-	render(w, r, http.StatusOK, views.DetailLive(*d))
+	render(w, r, http.StatusOK, views.DetailUpdate(*d))
 }
 
 func (s *Server) detailOverview(w http.ResponseWriter, r *http.Request, request *Request) {
