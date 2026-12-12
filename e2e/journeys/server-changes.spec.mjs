@@ -198,20 +198,23 @@ test("moving a renamed server keeps its saved name, backups, schedules and shari
     await expect(result).toContainText(`Moved ${ownServer.name} to ${renamed}: 1 backup, 1 schedule, and sharing with 1 person.`);
     await result.getByRole("link", { name: `Open ${ownServer.name}` }).click();
     await expect(adminPage.getByRole("heading", { level: 1 })).toHaveText(ownServer.name);
-    await expect(serverRow(friend, ownServer.name)).toBeVisible();
+    ownServer.id = adminPage.url().match(/\/servers\/([^/?]+)/)[1];
+
+    // The friend sees the move, then the new name without a reload.
+    const shared = serverRow(friend, ownServer.name);
+    await expect(shared.locator(".copy-address code")).toHaveText("[2001:db8::5]:25566");
+    await shared.getByRole("link", { name: ownServer.name }).click();
+    await expect(friend).toHaveTitle(`${ownServer.name} · Ludock`);
     await editName("");
     await expect(adminPage.getByRole("heading", { level: 1 })).toHaveText(renamed);
+    await expect(friend).toHaveTitle(`${renamed} · Ludock`);
     await expect(adminPage.locator(".player-note")).toHaveText("Password: friends");
-    ownServer.id = adminPage.url().match(/\/servers\/([^/?]+)/)[1];
     await tabs.getByRole("link", { name: "Backups" }).click();
     await expect(adminPage.locator("#backup-list tbody tr")).toHaveCount(1);
     await tabs.getByRole("link", { name: "Schedules" }).click();
     await expect(adminPage.locator("#schedule-list tbody tr")).toHaveCount(1);
     await adminPage.goto("/");
     await expect(serverRow(adminPage, ownServer.name)).toHaveCount(0);
-
-    // The friend has the renamed server, as they had the old one.
-    await expect(serverRow(friend, renamed).locator(".copy-address code")).toHaveText("[2001:db8::5]:25566");
   } finally {
     await deleteUser(adminPage, "mover");
   }

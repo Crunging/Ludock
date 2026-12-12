@@ -111,7 +111,7 @@ type Server struct {
 	HostID             string
 	ExternalIdentity   string
 	ContainerID        string // empty when unbound
-	DisplayName        string
+	DisplayName        string // CustomName, or DetectedName when none is saved
 	DetectedName       string
 	CustomName         string
 	GameType           string

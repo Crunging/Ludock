@@ -70,7 +70,7 @@ func takeOverDetail(o TakeOver, to string) string {
 	if saved := o.summary(); saved != "" {
 		text = "Its " + saved + " move to " + to + "."
 	}
-	return text + " Its activity moves too, along with its name and monitoring settings unless " + to +
+	return text + " Its activity moves too. Any name or monitoring settings saved in Ludock move unless " + to +
 		" has its own. The old entry leaves the server list. Nothing changes in Docker."
 }
 

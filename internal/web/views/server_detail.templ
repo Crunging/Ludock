@@ -160,7 +160,7 @@ templ DetailBody(d ServerDetail) {
 	</div>
 }
 
-// A tab swap updates the document title if discovery renamed the server.
+// A tab swap or live refresh can pick up a new server name.
 templ DetailTitle(name string) {
 	<head><title>{ name } · Ludock</title></head>
 }
@@ -209,6 +209,7 @@ templ serverTabs(d ServerDetail) {
 }
 
 templ DetailUpdate(d ServerDetail) {
+	@DetailTitle(d.Row.Server.DisplayName)
 	@DetailLive(d)
 	if !d.Admin {
 		@Partial("#server-tabs", "outerMorph") {
