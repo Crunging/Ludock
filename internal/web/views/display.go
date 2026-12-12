@@ -261,7 +261,7 @@ func MovedDetail(result ops.Result) string {
 
 func RestoreCopyDetail(result ops.Result) string {
 	if result.RestoredFromCopy {
-		return "Restored from the verified second copy. Check the original backup before relying on it."
+		return "Restored from the verified second copy because the original was unavailable or damaged."
 	}
 	return ""
 }
