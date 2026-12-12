@@ -196,7 +196,7 @@ func (s *Server) schedulesView(r *http.Request, request *Request, d *views.Serve
 }
 
 func (s *Server) scheduleList(w http.ResponseWriter, r *http.Request, request *Request) {
-	d, err := s.detail(r, request, r.PathValue("id"), "schedules", false)
+	d, err := s.detail(r, request, r.PathValue("id"), "schedules", servers.SnapshotOptions{})
 	if err == nil && d.Tab != "schedules" {
 		err = apperr.New("FORBIDDEN", 403, "You can’t do that")
 	}
@@ -282,7 +282,7 @@ func takesOver(request *Request, item *schedules.Schedule) bool {
 func (s *Server) saveSchedule(w http.ResponseWriter, r *http.Request, request *Request) {
 	ctx := r.Context()
 	scheduleID := r.PathValue("schedule")
-	d, err := s.detail(r, request, r.PathValue("id"), "schedules", false)
+	d, err := s.detail(r, request, r.PathValue("id"), "schedules", servers.SnapshotOptions{})
 	if err != nil {
 		s.fail(w, r, request, err)
 		return
@@ -408,7 +408,7 @@ func (s *Server) toggleSchedule(w http.ResponseWriter, r *http.Request, request 
 }
 
 func (s *Server) resumeRefusal(r *http.Request, request *Request) error {
-	d, err := s.detail(r, request, r.PathValue("id"), "schedules", false)
+	d, err := s.detail(r, request, r.PathValue("id"), "schedules", servers.SnapshotOptions{})
 	if err != nil {
 		return err
 	}
@@ -427,7 +427,7 @@ func (s *Server) resumeRefusal(r *http.Request, request *Request) error {
 // scheduleOutcome sends a change's notice with the refreshed list, so no row
 // from before the change stays on screen after the notice.
 func (s *Server) scheduleOutcome(w http.ResponseWriter, r *http.Request, request *Request, message string) {
-	d, err := s.detail(r, request, r.PathValue("id"), "schedules", false)
+	d, err := s.detail(r, request, r.PathValue("id"), "schedules", servers.SnapshotOptions{})
 	if err != nil || d.Tab != "schedules" {
 		render(w, r, http.StatusOK, views.Alert("success", message))
 		return

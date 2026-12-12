@@ -33,13 +33,9 @@ import (
 // detail reads one server for its detail page. Tabs follow the viewer's
 // capabilities; an unknown or hidden tab shows the overview. Only the
 // overview shows resource statistics, which take a Docker sample to read.
-func (s *Server) detail(r *http.Request, request *Request, id, tab string, withStats bool) (*views.ServerDetail, error) {
+func (s *Server) detail(r *http.Request, request *Request, id, tab string, options servers.SnapshotOptions) (*views.ServerDetail, error) {
 	ctx := r.Context()
-	read := s.App.Servers.Summary
-	if withStats {
-		read = s.App.Servers.Snapshot
-	}
-	snapshot, err := read(ctx, request.User(), id)
+	snapshot, err := s.App.Servers.Snapshot(ctx, request.User(), id, options)
 	if err != nil {
 		return nil, err
 	}
@@ -205,15 +201,19 @@ var detailTabs = []string{"activity", "backups", "schedules", "update", "sharing
 
 func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *Request) {
 	tab := r.URL.Query().Get("tab")
-	d, err := s.detail(r, request, r.PathValue("id"), tab, !slices.Contains(detailTabs, tab))
+	// With no pages open, Ludock wasn't listening for Docker events.
+	d, err := s.detail(r, request, r.PathValue("id"), tab, servers.SnapshotOptions{
+		Stats: !slices.Contains(detailTabs, tab),
+		Fresh: !isHTMX(r) && !s.App.Events.Watched(),
+	})
 	if err == nil && d.Tab != tab && r.URL.Query().Get("operation") != "" {
 		// Work linked to a tab the viewer can't open shows in Activity.
 		tab = "activity"
-		d, err = s.detail(r, request, r.PathValue("id"), tab, false)
+		d, err = s.detail(r, request, r.PathValue("id"), tab, servers.SnapshotOptions{})
 	}
 	if err == nil && d.Tab == "overview" && slices.Contains(detailTabs, tab) {
 		// A hidden tab falls back to the overview, which shows statistics.
-		d, err = s.detail(r, request, r.PathValue("id"), "overview", true)
+		d, err = s.detail(r, request, r.PathValue("id"), "overview", servers.SnapshotOptions{Stats: true})
 	}
 	if err == nil {
 		switch d.Tab {
@@ -269,7 +269,7 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 
 func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Request) {
 	tab := r.URL.Query().Get("tab")
-	d, err := s.detail(r, request, r.PathValue("id"), tab, false)
+	d, err := s.detail(r, request, r.PathValue("id"), tab, servers.SnapshotOptions{})
 	// If access ended, the whole page or tab that lost access has to go.
 	if htmxTarget(r) == "detail-live" && (authz.Hidden(err) || err == nil && tab != "" && tab != d.Tab) {
 		w.Header().Set("HX-Refresh", "true")
@@ -291,7 +291,7 @@ func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Req
 }
 
 func (s *Server) detailOverview(w http.ResponseWriter, r *http.Request, request *Request) {
-	d, err := s.detail(r, request, r.PathValue("id"), "overview", true)
+	d, err := s.detail(r, request, r.PathValue("id"), "overview", servers.SnapshotOptions{Stats: true})
 	if err == nil {
 		err = s.overview(r, request, d)
 	}

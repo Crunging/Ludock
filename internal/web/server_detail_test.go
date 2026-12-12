@@ -20,10 +20,13 @@ import (
 )
 
 // A viewer sees only the tabs and actions they can use. An old address
-// that players can't join remains in the administrator's editor.
+// that players can't join remains in the administrator's editor. Reopening
+// the page after a start elsewhere shows the current controls.
 func TestServerDetailFollowsGrants(t *testing.T) {
 	t.Parallel()
 	p := newPages(t)
+	now := time.Now()
+	p.app.Servers.Now = func() time.Time { return now }
 	viewer := p.user("u-viewer", "viewer", db.RoleMember)
 	for _, target := range []string{"/servers/" + p.server, "/fragments/servers/" + p.server + "/live",
 		"/fragments/servers/" + p.server + "/overview", "/fragments/servers/" + p.server + "/activity"} {
@@ -48,6 +51,13 @@ func TestServerDetailFollowsGrants(t *testing.T) {
 		if !strings.Contains(admin, want) {
 			t.Error("admin page lacks", want)
 		}
+	}
+	if err := docker.New(p.engine.Socket).Start(context.Background(), p.docker); err != nil {
+		t.Fatal(err)
+	}
+	admin = p.do("GET", "/servers/"+p.server, p.admin, nil, nil).Body.String()
+	if !strings.Contains(admin, "/servers/"+p.server+"/stop") {
+		t.Error("server started outside Ludock, expected Stop")
 	}
 	// Outages Ludock logged are under Everything, which only administrators
 	// open; their server's Activity links there.

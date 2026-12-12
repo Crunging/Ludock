@@ -435,19 +435,19 @@ type Snapshot struct {
 	DiscoveryUnavailable bool
 }
 
-// Snapshot reads one server with live statistics when they can be trusted.
-func (s *Service) Snapshot(ctx context.Context, actor *db.SessionUser, id string) (*Snapshot, error) {
-	return s.snapshot(ctx, actor, id, true)
-}
-
-// Summary is Snapshot without resource statistics, for pages that do not
-// show them: a Docker stats sample takes about a second.
+// Summary skips the Docker stats sample, which takes about a second.
 func (s *Service) Summary(ctx context.Context, actor *db.SessionUser, id string) (*Snapshot, error) {
-	return s.snapshot(ctx, actor, id, false)
+	return s.Snapshot(ctx, actor, id, SnapshotOptions{})
 }
 
-func (s *Service) snapshot(ctx context.Context, actor *db.SessionUser, id string, withStats bool) (*Snapshot, error) {
-	current, refreshErr := s.Refresh(ctx)
+type SnapshotOptions struct {
+	Stats bool
+	Fresh bool
+}
+
+// Snapshot reads one server with live statistics when requested and trustworthy.
+func (s *Service) Snapshot(ctx context.Context, actor *db.SessionUser, id string, options SnapshotOptions) (*Snapshot, error) {
+	current, refreshErr := s.refresh(ctx, options.Fresh)
 	original, err := s.Authz.Assert(ctx, actor, id, authz.ServerView)
 	if err != nil {
 		return nil, err
@@ -455,7 +455,7 @@ func (s *Service) snapshot(ctx context.Context, actor *db.SessionUser, id string
 	var stats *Stats
 	liveUnavailable := refreshErr != nil
 	// Only a running container has resources to sample.
-	if withStats && refreshErr == nil && original.Status == identity.StatusActive &&
+	if options.Stats && refreshErr == nil && original.Status == identity.StatusActive &&
 		current[original.ContainerID].State == "running" {
 		verified := false
 		binding, err := s.Identity.ResolveBinding(ctx, id, original.BindingRevision)
