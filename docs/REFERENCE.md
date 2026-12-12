@@ -233,7 +233,9 @@ choice changes Docker or opens a port.
 
 In **Settings → Server address**, enter a host name or IP address without
 a port. IPv6 addresses work with or without brackets. Leave the field
-empty to use the host from your browser.
+empty to use the host from your browser. If Docker lists `0.0.0.0` or `::`,
+the port listens on all interfaces. Use the host's IP address or a name
+players can reach instead.
 
 Ludock adds the host port published for the game's own port and protocol.
 It ignores ports published only on loopback. Without a game preset,

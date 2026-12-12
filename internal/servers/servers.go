@@ -216,6 +216,7 @@ type View struct {
 	BindingRevision int64
 	CustomName      string
 	DetectedName    string
+	SavedAddress    string
 	// SharingPaused and UnrecognizedImage are set only on administrators' views.
 	SharingPaused     bool
 	UnrecognizedImage bool
@@ -311,6 +312,8 @@ func (s *Service) view(ctx context.Context, d *details, logical identity.Server,
 	}
 	if d.admin {
 		view.CustomName, view.DetectedName = logical.CustomName, logical.DetectedName
+		// An address that no longer passes validation must still be editable.
+		view.SavedAddress = logical.JoinAddress
 	}
 	// Labels configure integration internals and are never shown.
 	view.Labels = map[string]string{}

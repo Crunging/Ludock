@@ -23,7 +23,8 @@ func TestParseAddress(t *testing.T) {
 	}
 	for _, invalid := range []string{"", "https://play.example.com", "play.example.com:0", "play.example.com:65536",
 		"play.example.com:25565/udp", "[play.example.com]:25565", "two words", "host:port:1",
-		"192.168.1.256:25565", "192.168.1", "10.0.0.1.5:2456", "[fe80::1%eth0]:2456"} {
+		"192.168.1.256:25565", "192.168.1", "10.0.0.1.5:2456", "[fe80::1%eth0]:2456",
+		"0.0.0.0:25565", "::", "[::]:2456", "::ffff:0.0.0.0"} {
 		if got := ParseAddress(invalid); got != nil {
 			t.Errorf("%q: %+v", invalid, got)
 		}
