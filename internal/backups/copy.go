@@ -917,6 +917,20 @@ func (s *Service) Locate(list []Backup) error {
 	return stalled
 }
 
+func archiveDamaged(err error) bool {
+	switch _, code := apperr.Public(err); code {
+	case "BACKUP_CHECKSUM", "INVALID_BACKUP", "UNSAFE_ARCHIVE", "BACKUP_ROOT_NOT_DIRECTORY":
+		return true
+	}
+	return false
+}
+
+// CanTryCopy reports whether a failed read of the original can be retried
+// from a completed copy, including one kept when the second folder changed.
+func (b *Backup) CanTryCopy(err error) bool {
+	return !b.FromCopy && !b.FolderAway && (b.CopyState == "complete" || b.copyPrevious != "") && archiveDamaged(err)
+}
+
 // ValidateRestore returns the folder that passed validation and the space
 // needed to stage it. An archive can be damaged even at its recorded size.
 func (s *Service) ValidateRestore(backup *Backup, rootID, item string, assertAccess func() error) (string, map[string]int64, error) {
@@ -928,9 +942,7 @@ func (s *Service) ValidateRestore(backup *Backup, rootID, item string, assertAcc
 	if err == nil || backup.FromCopy || backup.FolderAway {
 		return folder, staged, err
 	}
-	switch _, code := apperr.Public(err); code {
-	case "BACKUP_CHECKSUM", "INVALID_BACKUP", "UNSAFE_ARCHIVE", "BACKUP_ROOT_NOT_DIRECTORY":
-	default:
+	if !archiveDamaged(err) {
 		return "", nil, err
 	}
 	backup.found = false

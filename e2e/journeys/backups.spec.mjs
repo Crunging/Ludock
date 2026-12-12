@@ -491,6 +491,11 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   expect(readFileSync(original)).toEqual(damaged);
   await page.getByRole("link", { name: "Dismiss" }).click();
 
+  await (await menuItem(row, "link", "Browse files")).click();
+  await page.getByRole("link", { name: "Try the second copy" }).click();
+  await expect(page.getByRole("link", { name: "village", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "All backups" }).click();
+
   // The backup links back to the check and the copy that passed even with
   // a full-size original.
   await checkBackup(page, row);
