@@ -23,7 +23,7 @@ func (s *Server) takeOverOffer(ctx context.Context, from *identity.Server, all [
 	if from == nil || from.Status != identity.StatusMissing {
 		return nil
 	}
-	offer := &views.TakeOver{From: from.ID, FromName: from.DisplayName}
+	offer := &views.TakeOver{From: from.ID, FromName: from.DisplayName, FromRevision: from.BindingRevision}
 	var likely []views.TakeOverTarget
 	for _, server := range all {
 		if server.ID == from.ID || server.HostID != from.HostID || server.Status != identity.StatusActive || server.ContainerID == "" {
@@ -77,12 +77,13 @@ func (s *Server) takeOver(w http.ResponseWriter, r *http.Request, request *Reque
 	ctx := r.Context()
 	from := r.PathValue("id")
 	to, binding, _ := strings.Cut(r.PostFormValue("to"), "/")
-	revision, err := strconv.ParseInt(binding, 10, 64)
-	if err != nil || revision < 0 || !identity.ValidID(from) || !identity.ValidID(to) {
+	fromRevision, fromErr := strconv.ParseInt(r.PostFormValue("fromRevision"), 10, 64)
+	toRevision, toErr := strconv.ParseInt(binding, 10, 64)
+	if fromErr != nil || toErr != nil || fromRevision < 0 || toRevision < 0 || !identity.ValidID(from) || !identity.ValidID(to) {
 		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Reload the page and choose the server it is now."))
 		return
 	}
-	done, err := s.App.Jobs.TakeOver(ctx, request.User(), request.Principal.TokenHash, from, to, revision, request.Client.IP)
+	done, err := s.App.Jobs.TakeOver(ctx, request.User(), request.Principal.TokenHash, from, to, fromRevision, toRevision, request.Client.IP)
 	if err != nil {
 		s.fail(w, r, request, authz.AdminMutationError(err))
 		return

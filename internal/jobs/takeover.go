@@ -118,9 +118,8 @@ func errTakeOver(message string) error { return apperr.New("TAKE_OVER_REFUSED", 
 
 // TakeOver moves a missing server's backups, schedules, sharing, monitoring
 // choices, and history to the server an administrator says it now is, and
-// then removes the missing one. expected is the target's binding revision
-// the administrator saw.
-func (j *Jobs) TakeOver(ctx context.Context, actor *db.SessionUser, tokenHash, fromID, toID string, expected int64, ip string) (*TakeOver, error) {
+// then removes the missing one. Both revisions must match what the administrator saw.
+func (j *Jobs) TakeOver(ctx context.Context, actor *db.SessionUser, tokenHash, fromID, toID string, fromRevision, toRevision int64, ip string) (*TakeOver, error) {
 	// The move is for the servers as Docker has them now.
 	target, err := j.Servers.ResolveChecked(ctx, toID, -1, func(context.Context) error { return nil })
 	if err != nil {
@@ -153,7 +152,9 @@ func (j *Jobs) TakeOver(ctx context.Context, actor *db.SessionUser, tokenHash, f
 			return errTakeOver("Ludock can find this server in Docker again, so there is nothing to move.")
 		case to.Status != identity.StatusActive || to.ContainerID == "" || to.HostID != from.HostID:
 			return errTakeOver(to.DisplayName + " isn’t in Docker as one container right now. Check it, then try again.")
-		case to.BindingRevision != expected:
+		case from.BindingRevision != fromRevision:
+			return errTakeOver("The missing server changed in Docker since this page loaded. Reload and check it, then try again.")
+		case to.BindingRevision != toRevision:
 			return errTakeOver(to.DisplayName + " changed in Docker since this page loaded. Reload and check it, then try again.")
 		case from.BindingFingerprint != to.BindingFingerprint && !SameGame(from.GameType, to.GameType):
 			return errTakeOver(to.DisplayName + " runs another game, so this server’s backups can’t move there.")

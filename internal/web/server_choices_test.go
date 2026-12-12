@@ -126,7 +126,7 @@ func TestAddServerRefusesForgedRequests(t *testing.T) {
 // One with other data folders, or two with none, is offered only by name:
 // moved sharing waits for a confirmation that a page opened before the move
 // can't give, and the backups say the data lived elsewhere. Work on
-// either server, a target that changed since the page opened, a member, or an
+// either server, a binding that changed since the page opened, a member, or an
 // administrator demoted at the write is refused with nothing changed.
 func TestRenamedServerTakesOver(t *testing.T) {
 	t.Parallel()
@@ -257,6 +257,16 @@ func TestRenamedServerTakesOver(t *testing.T) {
 				p.app.DB.Exec("UPDATE operations SET server_id=?, status='running'", renamed)
 				return p.admin
 			}},
+		{name: "missing server returned with different data then disappeared again", status: http.StatusConflict,
+			before: func(t *testing.T, p *pages, member *auth.Principal, renamed string) *auth.Principal {
+				id := p.engine.AddContainer(fakedocker.GameOptions{Name: "valheim", Image: "lloesche/valheim-server",
+					Mounts: []docker.MountPoint{{Type: "bind", Source: t.TempDir(), Destination: "/config", RW: true}}})
+				if _, err := p.app.Servers.RefreshNow(ctx); err != nil {
+					t.Fatal(err)
+				}
+				p.engine.RemoveContainer(id)
+				return p.admin
+			}},
 		{name: "picked server changed since the page", data: true, status: http.StatusConflict,
 			before: func(t *testing.T, p *pages, member *auth.Principal, renamed string) *auth.Principal {
 				if p.engine.Recreate("valheim-world", nil) == "" {
@@ -312,14 +322,15 @@ func TestRenamedServerTakesOver(t *testing.T) {
 			attention := p.do("GET", "/fragments/attention", p.admin, nil, map[string]string{"HX-Request": "true"}).Body.String()
 			offered := !test.data && !test.bare && !test.originalPresent
 			target := regexp.MustCompile(`value="(` + renamed + `[^"]*)"`).FindStringSubmatch(page)
-			if renamed == "" || target == nil || strings.Contains(page, suggested) != offered || strings.Contains(attention, suggested) != offered {
+			source := regexp.MustCompile(`name="fromRevision" value="([0-9]+)"`).FindStringSubmatch(page)
+			if renamed == "" || target == nil || source == nil || strings.Contains(page, suggested) != offered || strings.Contains(attention, suggested) != offered {
 				t.Fatal(renamed, page, attention)
 			}
 			who := p.admin
 			if test.before != nil {
 				who = test.before(t, p, member, renamed)
 			}
-			response := p.action("/servers/"+p.server+"/take-over", who, url.Values{"to": {target[1]}})
+			response := p.action("/servers/"+p.server+"/take-over", who, url.Values{"to": {target[1]}, "fromRevision": {source[1]}})
 			body := readBody(t, response)
 			if response.StatusCode != test.status {
 				t.Fatal(response.StatusCode, body)
