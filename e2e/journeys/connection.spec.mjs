@@ -116,10 +116,7 @@ test("an action Docker fails to carry out says so in Needs attention and its Act
   await page.goto("/");
   const row = serverRow(page, ownServer.name);
   const start = row.getByRole("button", { name: "Start", exact: true });
-  await expect.poll(async () => {
-    await refreshList(page);
-    return start.isVisible();
-  }).toBe(true);
+  await expect(start).toBeVisible();
   // A player check can start a helper before the click reaches Docker.
   const id = await observe(join(process.env.LUDOCK_E2E_DIR, "docker", "docker.sock"), ownServer.container).id();
   await fake("/fake/fault", { match: `^POST .*/containers/${id}/start$`, status: "500", count: "1" });

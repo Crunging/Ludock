@@ -59,13 +59,15 @@ func TestServerDetailFollowsGrants(t *testing.T) {
 	}
 }
 
-// A health check still starting after its alert gets a warning. The live
-// state clears it even if monitoring hasn't seen the passing check yet.
+// A health check still starting after its alert gets a warning. Reopening
+// the dashboard after it passes clears the warning before monitoring catches up.
 func TestSlowStartOnDashboard(t *testing.T) {
 	t.Parallel()
 	p := newPages(t)
 	ctx := context.Background()
-	started := time.Now().Add(-time.Hour)
+	now := time.Now()
+	p.app.Servers.Now = func() time.Time { return now }
+	started := now.Add(-time.Hour)
 	p.engine.Update(p.docker, func(c *fakedocker.Container) {
 		c.State = docker.ContainerState{Running: true, Status: "running",
 			StartedAt: started.UTC().Format(time.RFC3339Nano), Health: &docker.HealthState{Status: "starting"}}
@@ -76,7 +78,7 @@ func TestSlowStartOnDashboard(t *testing.T) {
 	}
 	check := func(want string) {
 		t.Helper()
-		for _, url := range []string{"/fragments/servers", "/servers/" + p.server} {
+		for _, url := range []string{"/", "/fragments/servers", "/servers/" + p.server} {
 			body := p.do("GET", url, p.admin, nil, map[string]string{"HX-Request": "true"}).Body.String()
 			if !strings.Contains(body, want) || strings.Contains(body, "Slow start") != (want == "Slow start") {
 				t.Errorf("%s: expected %s", url, want)
@@ -97,9 +99,6 @@ func TestSlowStartOnDashboard(t *testing.T) {
 		}
 	}
 	p.engine.Update(p.docker, func(c *fakedocker.Container) { c.State.Health.Status = "healthy" })
-	if _, err := p.app.Servers.RefreshNow(ctx); err != nil {
-		t.Fatal(err)
-	}
 	check("Running")
 }
 

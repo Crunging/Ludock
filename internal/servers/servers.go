@@ -125,8 +125,11 @@ func (s *Service) discover(ctx context.Context, current *refresh) {
 	defer func() {
 		s.mu.Lock()
 		s.running = nil
+		// After a failure, reusing an older success can bring back stale controls.
 		if current.err == nil {
 			s.last = current
+		} else {
+			s.last = nil
 		}
 		s.mu.Unlock()
 		close(current.done)
@@ -354,7 +357,7 @@ func (s *Service) List(ctx context.Context, actor *db.SessionUser) ([]View, erro
 	return s.listViews(ctx, actor, current)
 }
 
-// ListNow starts a fresh discovery before checking a confirmation.
+// ListNow lists visible servers from a discovery started after the call.
 func (s *Service) ListNow(ctx context.Context, actor *db.SessionUser) ([]View, error) {
 	current, err := s.RefreshNow(ctx)
 	if err != nil {
