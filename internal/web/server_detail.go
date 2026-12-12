@@ -48,11 +48,10 @@ func (s *Server) detail(r *http.Request, request *Request, id, tab string, withS
 		d.DockerProblem = s.dockerProblem()
 	}
 	d.Row.ShowPlayers = true
-	// As downServers decides it, from this server's row alone.
 	if problem, err := s.App.Monitor.ProblemFor(ctx, view.ID, d.Now); err != nil {
 		log.Warn("Could not read server outages")
 	} else {
-		d.Row.Down = problem != nil && problem.State == view.State && views.LifecycleAction(view.State) == "start"
+		d.Row.Outage = problem
 	}
 	if can(view, authz.ConsoleExecute) && view.BindingStatus == "active" {
 		d.Row.Players.ServerID, d.Row.Players.Moderation = view.ID, moderation(view.Container)

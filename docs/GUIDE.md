@@ -325,7 +325,10 @@ passes and **Unhealthy** while it fails. A stopped server shows **Crashed**
 after an error exit, **Out of memory** when the kernel killed it, and
 **Force-stopped** when Docker killed it for not shutting down in time, so
 recent progress may be lost. A server that stopped without anyone stopping it
-shows **Down** once its alert is due, as the alert says.
+shows **Down** once its alert is due. If a running game stops responding
+long enough for an alert, the server list and **Overview** show **Not
+answering**. The server is still running, so you can check its logs or
+restart it.
 
 A server shows **Keeps restarting** when its game exits soon after starting,
 such as after a bad mod or setting, and Docker's restart policy starts it
