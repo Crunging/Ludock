@@ -41,7 +41,7 @@ func TestUsersPageNeedsAnAdministrator(t *testing.T) {
 }
 
 // Members can't share, administrators can't grant administrator-only actions,
-// and an old form can't replace a newer grant or restore a removed one.
+// and an old form can't share a replacement or change a newer grant.
 // While Docker is offline, an administrator can only remove access and
 // new shares default to view only.
 func TestSharingRefusesForgedRequests(t *testing.T) {
@@ -68,26 +68,30 @@ func TestSharingRefusesForgedRequests(t *testing.T) {
 		{"person": {other.User.ID}, "level": {"custom"}},
 		{"person": {p.admin.User.ID}, "level": {"full"}},
 	} {
+		form.Set("bindingRevision", "1")
 		if result := p.adminPost("/servers/"+p.server+"/sharing", form); result.Code < 400 || !strings.Contains(result.Body, "alert--error") {
 			t.Fatal(form, result.Code)
 		}
 	}
 	path := "/servers/" + p.server + "/sharing"
-	form := url.Values{"level": {"custom"}, "capability": {"server.view", "server.update"}}
+	form := url.Values{"level": {"custom"}, "capability": {"server.view", "server.update"}, "bindingRevision": {"1"}}
 	for _, capability := range authz.LevelFull.Capabilities() {
 		form.Add("previous", string(capability))
 	}
 	if result := p.adminPost(path+"/"+member.User.ID, form); result.Code != http.StatusBadRequest {
 		t.Fatal(result.Code)
 	}
-	if result := p.adminPost(path+"/"+other.User.ID, url.Values{"level": {"see"}}); result.Code != http.StatusBadRequest {
+	if result := p.adminPost(path+"/"+other.User.ID, url.Values{"level": {"see"}, "bindingRevision": {"1"}}); result.Code != http.StatusBadRequest {
+		t.Fatal(result.Code)
+	}
+	if result := p.adminPost(path, url.Values{"person": {other.User.ID}, "level": {"see"}, "bindingRevision": {"0"}}); result.Code != http.StatusConflict {
 		t.Fatal(result.Code)
 	}
 	// Neither adding the member again nor saving an older level may replace the grant.
-	if result := p.adminPost(path, url.Values{"person": {member.User.ID}, "level": {"see"}}); result.Code != http.StatusConflict {
+	if result := p.adminPost(path, url.Values{"person": {member.User.ID}, "level": {"see"}, "bindingRevision": {"1"}}); result.Code != http.StatusConflict {
 		t.Fatal(result.Code)
 	}
-	if result := p.adminPost(path+"/"+member.User.ID, url.Values{"previous": {"server.view"}, "level": {"start"}}); result.Code != http.StatusConflict {
+	if result := p.adminPost(path+"/"+member.User.ID, url.Values{"previous": {"server.view"}, "level": {"start"}, "bindingRevision": {"1"}}); result.Code != http.StatusConflict {
 		t.Fatal(result.Code)
 	}
 	if grants, _ := p.app.Authz.UserGrants(ctx, other.User.ID); len(grants) != 0 {
@@ -101,7 +105,7 @@ func TestSharingRefusesForgedRequests(t *testing.T) {
 	if err := p.engine.AddFault("^GET .*/containers/json", 500, false, 0); err != nil {
 		t.Fatal(err)
 	}
-	edit := url.Values{"level": {"see"}, "previous": form["previous"]}
+	edit := url.Values{"level": {"see"}, "previous": form["previous"], "bindingRevision": {"1"}}
 	if result := p.adminPost(path+"/"+member.User.ID, edit); result.Code < 400 || !strings.Contains(result.Body, "Docker") {
 		t.Fatal(result.Code, result.Body)
 	}
@@ -129,14 +133,17 @@ func TestInviteAndShareIsAtomic(t *testing.T) {
 		return p.do("POST", "/servers/"+p.server+"/sharing", p.admin, strings.NewReader(form.Encode()),
 			map[string]string{"HX-Request": "true", "Origin": "https://ludock.example", "Sec-Fetch-Site": "same-origin"})
 	}
-	refused := send(url.Values{"username": {"newbie"}, "level": {"custom"}, "capability": {"server.view", "console.shell"}})
+	refused := send(url.Values{"username": {"newbie"}, "level": {"custom"}, "capability": {"server.view", "console.shell"}, "bindingRevision": {"1"}})
 	if refused.Code != http.StatusBadRequest {
 		t.Fatal(refused.Code, refused.Body.String())
+	}
+	if stale := send(url.Values{"username": {"newbie"}, "level": {"see"}, "bindingRevision": {"0"}}); stale.Code != http.StatusConflict {
+		t.Fatal(stale.Code)
 	}
 	if user, _ := p.app.DB.FindUserByUsername(context.Background(), "newbie"); user != nil {
 		t.Fatal("account made without its access")
 	}
-	shared := send(url.Values{"username": {"newbie"}, "level": {"see"}})
+	shared := send(url.Values{"username": {"newbie"}, "level": {"see"}, "bindingRevision": {"1"}})
 	user, _ := p.app.DB.FindUserByUsername(context.Background(), "newbie")
 	if shared.Code != http.StatusOK || user == nil || user.Role != db.RoleMember || !strings.Contains(shared.Body.String(), `value="https://ludock.example/link/`) {
 		t.Fatal(shared.Code, user, shared.Body.String())

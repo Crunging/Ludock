@@ -152,10 +152,11 @@ paused or the server is unavailable. Choose the server's name to review
 sharing.
 
 On **Sharing**, pick a new level and choose **Save**, or choose **Stop sharing**.
-If someone changed or removed the person's access while the tab was open,
-**Save** shows the current list so you can review it. **Stop sharing** works
-even when Ludock can't reach Docker. If Ludock can't check whether a server
-can control the host, the form suggests **Can see it** for new shares.
+If Docker replaces the container or someone changes the person's access
+while you're editing, Ludock asks you to review the server and its current
+access list before sharing or saving again. **Stop sharing** works even
+when Ludock can't reach Docker. If Ludock can't check whether a server can
+control the host, the form suggests **Can see it** for new shares.
 
 ### Get alerts
 

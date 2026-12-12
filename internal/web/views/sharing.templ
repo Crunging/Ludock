@@ -2,6 +2,7 @@ package views
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
@@ -13,6 +14,7 @@ import (
 type SharingView struct {
 	ServerID, ServerName string
 	BindingStatus        identity.Status
+	BindingRevision      int64
 	SharingPaused        bool
 	// ControlsHost: the container can control the host.
 	ControlsHost      bool
@@ -158,6 +160,7 @@ templ shareRow(v SharingView, share authz.Share) {
 			}
 		</div>
 		<form class="share-row__form" id={ "share-form-" + share.UserID } hx-post={ "/servers/" + v.ServerID + "/sharing/" + share.UserID } hx-target="#sharing" hx-swap="outerHTML" data-lock-while-saving>
+			<input type="hidden" name="bindingRevision" value={ strconv.FormatInt(v.BindingRevision, 10) }/>
 			for _, capability := range share.Capabilities {
 				<input type="hidden" name="previous" value={ string(capability) }/>
 			}
@@ -183,6 +186,7 @@ templ shareRow(v SharingView, share authz.Share) {
 
 templ shareForm(v SharingView) {
 	<form class="settings-card share-form" id="share-form" hx-post={ "/servers/" + v.ServerID + "/sharing" } hx-target="#sharing" hx-swap="outerHTML" data-lock-while-saving>
+		<input type="hidden" name="bindingRevision" value={ strconv.FormatInt(v.BindingRevision, 10) }/>
 		<h3>Share with someone</h3>
 		<div class="form-grid">
 			if len(v.People) > 0 {

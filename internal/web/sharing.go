@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/auth"
@@ -22,7 +23,7 @@ func (s *Server) sharingView(r *http.Request, request *Request, serverID string)
 		return views.SharingView{}, err
 	}
 	v := views.SharingView{ServerID: server.ID, ServerName: server.DisplayName,
-		BindingStatus: server.Status, SharingPaused: server.SharingPaused}
+		BindingStatus: server.Status, BindingRevision: server.BindingRevision, SharingPaused: server.SharingPaused}
 	container, found := current[server.ContainerID]
 	v.ControlsHost = container.ControlsHost
 	v.HostAccessUnknown = discoveryErr != nil || !found
@@ -65,7 +66,10 @@ func (s *Server) sharingResult(w http.ResponseWriter, r *http.Request, request *
 	s.renderResult(w, r, request, err, views.SharingContent(v))
 }
 
-var errNoLevel = apperr.New("INVALID_GRANT", 400, "Choose what they can do")
+var (
+	errNoLevel  = apperr.New("INVALID_GRANT", 400, "Choose what they can do")
+	errOldShare = apperr.New("SHARING_CHANGED", 400, "This form is out of date. Review the current list before saving again.")
+)
 
 // shareServer shares a server with a member, or with someone new: their
 // account, invite link, and access are made together.
@@ -91,12 +95,16 @@ func (s *Server) share(r *http.Request, request *Request, serverID, person, user
 	if !ok {
 		return "", nil, errNoLevel
 	}
+	revision, err := strconv.ParseInt(r.PostFormValue("bindingRevision"), 10, 64)
+	if err != nil {
+		return "", nil, errOldShare
+	}
 	// Discovery applies binding changes, such as paused sharing, first.
 	if _, err := s.App.Servers.RefreshNow(r.Context()); err != nil {
 		return "", nil, err
 	}
 	if person != "new" {
-		if err := s.App.Authz.ShareFrom(r.Context(), request.User(), request.Principal.TokenHash, person, serverID, []authz.Capability{}, capabilities); err != nil {
+		if err := s.App.Authz.ShareFrom(r.Context(), request.User(), request.Principal.TokenHash, person, serverID, &revision, []authz.Capability{}, capabilities); err != nil {
 			return "", nil, err
 		}
 		go s.App.Events.SharingChanged(context.Background(), person, serverID)
@@ -107,7 +115,7 @@ func (s *Server) share(r *http.Request, request *Request, serverID, person, user
 	}
 	user, link, err := s.App.Auth.InviteUser(r.Context(), request.Principal, username, db.RoleMember, request.Client,
 		func(tx *sql.Tx, id string) error {
-			return s.App.Authz.ShareIn(r.Context(), tx, request.User().ID, id, serverID, capabilities)
+			return s.App.Authz.ShareIn(r.Context(), tx, request.User().ID, id, serverID, &revision, capabilities)
 		})
 	if err != nil {
 		return "", nil, err
@@ -128,21 +136,20 @@ func (s *Server) changeShare(w http.ResponseWriter, r *http.Request, request *Re
 	serverID, userID := r.PathValue("id"), r.PathValue("user")
 	level := authz.Level(r.PostFormValue("level"))
 	capabilities, ok := views.ShareCapabilities(level, r.PostForm["capability"])
-	var err error
+	revision, err := strconv.ParseInt(r.PostFormValue("bindingRevision"), 10, 64)
 	if level == "none" {
 		// Revoking a saved grant must still work while Docker is offline.
 		err = s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, nil)
 	} else if !ok {
 		err = errNoLevel
-	} else if len(r.PostForm["previous"]) == 0 {
-		// A form from before the upgrade must not recreate a removed grant.
-		err = apperr.New("INVALID_REQUEST", 400, "This form is out of date. Review the current list before saving again.")
+	} else if err != nil || len(r.PostForm["previous"]) == 0 {
+		err = errOldShare
 	} else if _, err = s.App.Servers.RefreshNow(r.Context()); err == nil {
 		var previous []authz.Capability
 		for _, value := range r.PostForm["previous"] {
 			previous = append(previous, authz.Capability(value))
 		}
-		err = s.App.Authz.ShareFrom(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, previous, capabilities)
+		err = s.App.Authz.ShareFrom(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, &revision, previous, capabilities)
 	}
 	if err == nil {
 		go s.App.Events.SharingChanged(context.Background(), userID, serverID)
