@@ -171,7 +171,7 @@ func backsUp(schedule schedules.Schedule) bool {
 }
 
 type backupTarget struct {
-	ID, Name string
+	ID, Name, Time string
 	// Warn and Wait: a schedule can warn this server's players and wait
 	// for them to leave.
 	Warn, Wait bool
@@ -180,18 +180,22 @@ type backupTarget struct {
 	Suspended bool
 }
 
-// backupTargets lists the servers that can be backed up and have no
-// recurring backup that can run, and the times existing recurring backups use.
-func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []servers.View) ([]backupTarget, []string, error) {
+// A new server can shift the times, and a recreation can change player checks.
+func (t backupTarget) confirmation() string {
+	return fmt.Sprintf("%s/%s/%t/%t", t.ID, t.Time, t.Warn, t.Wait)
+}
+
+// backupTargets assigns times only to servers that need a new schedule.
+func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []servers.View) ([]backupTarget, error) {
 	if settings, _, err := s.App.Backups.SavedSettings(ctx); err != nil || settings == nil {
-		return nil, nil, err
+		return nil, err
 	}
 	var targets []backupTarget
 	var taken []string
 	for _, view := range all {
 		list, err := s.App.Schedules.List(ctx, user, view.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		covered, suspended := false, false
 		for _, schedule := range list {
@@ -209,7 +213,13 @@ func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []
 				Wait: s.App.Players.Source.Lists(view.Container), Suspended: suspended})
 		}
 	}
-	return targets, taken, nil
+	times := backupTimes(taken, len(targets))
+	for i := range targets {
+		if !targets[i].Suspended {
+			targets[i].Time, times = times[0], times[1:]
+		}
+	}
+	return targets, nil
 }
 
 // recoveryTargets lists the monitored servers, not paused for maintenance,
@@ -257,8 +267,7 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 		state.AlertsOn = true
 	}
 	if all, err := s.App.Servers.List(ctx, user); err == nil {
-		if targets, taken, err := s.backupTargets(ctx, user, all); err == nil {
-			times := backupTimes(taken, len(targets))
+		if targets, err := s.backupTargets(ctx, user, all); err == nil {
 			for _, target := range targets {
 				if target.Suspended {
 					state.Suspended = append(state.Suspended, target.ID)
@@ -267,7 +276,7 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 				state.Unbacked = append(state.Unbacked, target.Name)
 				input := schedules.Input{Action: "backup"}
 				input.Considerate(target.Warn, target.Wait)
-				state.BackupOptions = append(state.BackupOptions, views.ConfirmOption{Name: target.ID, Label: target.Name, Help: times[len(state.BackupOptions)] + " · " + views.PlayersPlan(input), Checked: true})
+				state.BackupOptions = append(state.BackupOptions, views.ConfirmOption{Name: target.confirmation(), Label: target.Name, Help: target.Time + " · " + views.PlayersPlan(input), Checked: true})
 			}
 			for _, view := range all {
 				if view.BindingStatus == "active" && !canBeBackedUp(&view) && view.Can(authz.BackupsCreate) {
@@ -332,33 +341,39 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 	}
 	checklistBackups.Lock()
 	defer checklistBackups.Unlock()
-	all, err := s.App.Servers.List(ctx, request.User())
-	var targets []backupTarget
-	var taken []string
-	if err == nil {
-		targets, taken, err = s.backupTargets(ctx, request.User(), all)
+	if _, err := s.App.Servers.RefreshNow(ctx); err != nil {
+		s.fail(w, r, request, err)
+		return
 	}
+	all, err := s.App.Servers.List(ctx, request.User())
 	if err != nil {
 		s.fail(w, r, request, err)
 		return
 	}
-	// Only the servers the confirmation named, which are still eligible.
+	targets, err := s.backupTargets(ctx, request.User(), all)
+	if err != nil {
+		s.fail(w, r, request, err)
+		return
+	}
 	confirmed := r.PostForm["server"]
 	targets = slices.DeleteFunc(targets, func(target backupTarget) bool {
-		return target.Suspended
+		return target.Suspended || !slices.Contains(confirmed, target.confirmation())
 	})
+	if len(targets) != len(confirmed) || len(targets) == 0 {
+		v := s.checklistView(r, request)
+		v.Error = "Backup plans changed. No schedules were added. Please review the current suggestions."
+		s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
+		return
+	}
 	var scheduled []string
 	var failure error
-	for index, at := range backupTimes(taken, len(targets)) {
-		if !slices.Contains(confirmed, targets[index].ID) {
-			continue
-		}
-		input := schedules.Input{Kind: "recurring", Action: "backup", Enabled: true, Time: at, Timezone: timezone,
+	for _, target := range targets {
+		input := schedules.Input{Kind: "recurring", Action: "backup", Enabled: true, Time: target.Time, Timezone: timezone,
 			Days: []int{0, 1, 2, 3, 4, 5, 6}}
-		input.Considerate(targets[index].Warn, targets[index].Wait)
+		input.Considerate(target.Warn, target.Wait)
 		// Each schedule's write checks this session and the administrator
 		// role again, as either may end while earlier ones are made.
-		if _, err := s.App.Schedules.CreateAsAdmin(ctx, request.User(), request.Principal.TokenHash, targets[index].ID, input); err != nil {
+		if _, err := s.App.Schedules.CreateAsAdmin(ctx, request.User(), request.Principal.TokenHash, target.ID, input); err != nil {
 			if public, ok := apperr.As(err); !ok || public.Status == http.StatusUnauthorized || public.Status == http.StatusForbidden {
 				s.fail(w, r, request, err)
 				return
@@ -366,7 +381,7 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 			failure = err
 			continue
 		}
-		scheduled = append(scheduled, targets[index].Name+" at "+at)
+		scheduled = append(scheduled, target.Name+" at "+target.Time)
 	}
 	v := s.checklistView(r, request)
 	if len(scheduled) > 0 {
