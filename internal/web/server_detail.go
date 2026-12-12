@@ -244,7 +244,7 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 		d.Operation = r.URL.Query().Get("operation")
 	}
 	if d.Admin && d.Row.Server.BindingStatus == identity.StatusMissing && !d.Removed {
-		if all, err := s.App.Identity.List(r.Context(), ""); err == nil {
+		if all, err := s.App.Servers.ListForMove(r.Context()); err == nil {
 			if index := slices.IndexFunc(all, func(server identity.Server) bool { return server.ID == d.Row.Server.ID }); index >= 0 {
 				d.TakeOver = s.takeOverOffer(r.Context(), &all[index], all, d.Row.Server.UnrecognizedImage)
 			}

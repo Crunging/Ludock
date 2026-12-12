@@ -55,7 +55,7 @@ func (s *Server) takeOverOffer(ctx context.Context, from *identity.Server, all [
 
 // takeOvers are the offers for Needs attention's missing servers.
 func (s *Server) takeOvers(ctx context.Context, items []attention.Item) map[string]*views.TakeOver {
-	all, err := s.App.Identity.List(ctx, "")
+	all, err := s.App.Servers.ListForMove(ctx)
 	if err != nil {
 		return nil
 	}

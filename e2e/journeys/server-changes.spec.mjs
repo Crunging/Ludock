@@ -176,7 +176,8 @@ test("moving a renamed server keeps its saved name, backups, schedules and shari
     await shareServer(adminPage, ownServer.name, "mover", "Can run it");
     const tabs = adminPage.locator(".section-tabs");
     await tabs.getByRole("link", { name: "Overview" }).click();
-    const renamed = `${ownServer.name} world`;
+    // Another game is already called Survival.
+    const renamed = "Survival";
     const editName = async (value) => {
       await adminPage.getByText("Details", { exact: true }).click();
       await adminPage.getByText("Edit name in Ludock").click();
@@ -206,19 +207,20 @@ test("moving a renamed server keeps its saved name, backups, schedules and shari
 
     await recreate(ownServer.container, { name: `${ownServer.container}-world`, label: [`ludock.name=${renamed}`] });
     ownServer.container += "-world";
+    const destination = `${renamed} (${ownServer.container})`;
     const item = adminPage.locator(".needs-attention li", { hasText: ownServer.name });
     await expect(async () => {
       await adminPage.goto("/");
-      await expect(item).toContainText(`Looks like it was renamed to ${renamed}`, { timeout: 1_000 });
+      await expect(item).toContainText(`Looks like it was renamed to ${destination}`, { timeout: 1_000 });
     }).toPass({ timeout: 15_000 });
     const friend = await session();
     await signIn(friend, "mover", "mover password one");
     await expect(friend.getByText("No shared servers available right now")).toBeVisible();
     await expect(friend.locator("#servers")).not.toContainText(ownServer.name);
-    await item.getByRole("button", { name: `Move them from ${ownServer.name} to ${renamed}` }).click();
-    const confirm = adminPage.getByRole("dialog", { name: `Move ${ownServer.name} to ${renamed}?` });
-    await expect(confirm).toContainText("Its 1 backup, 1 schedule, and sharing with 1 person move to");
-    await confirm.getByRole("button", { name: `Move to ${renamed}` }).click();
+    await item.getByRole("button", { name: `Move them from ${ownServer.name} to ${destination}` }).click();
+    const confirm = adminPage.getByRole("dialog", { name: `Move ${ownServer.name} to ${destination}?` });
+    await expect(confirm).toContainText("Ludock will move 1 backup, 1 schedule, and sharing with 1 person to");
+    await confirm.getByRole("button", { name: `Move to ${destination}` }).click();
     const result = adminPage.locator("#action-error");
     await expect(result).toContainText(`Moved ${ownServer.name} to ${renamed}: 1 backup, 1 schedule, and sharing with 1 person.`);
     await result.getByRole("link", { name: `Open ${ownServer.name}` }).click();
