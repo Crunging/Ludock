@@ -22,6 +22,7 @@ type DetailTab struct{ ID, Label string }
 type ServerDetail struct {
 	PlayerNote           string
 	StoppedEmpty         bool
+	EmptyStopAt          int64
 	Row                  ServerRow
 	Stats                *servers.Stats
 	DiscoveryUnavailable bool
@@ -809,6 +810,16 @@ templ AvailabilityStatus(d ServerDetail) {
 				if a.Policy.Recover && monitor.RecoveryOffered(d.Row.Server.Container) {
 					<dt>Automatic restart</dt>
 					<dd class="recovery-status">@RecoveryStatus(d.Recovery, d.Row.Server.State == "running")</dd>
+				}
+				if d.EmptyStopAt != 0 {
+					<dt>Automatic stop</dt>
+					<dd>
+						if d.EmptyStopAt > d.Now {
+							<span>As early as @Time(d.EmptyStopAt, "", "") unless someone joins.</span>
+						} else {
+							Ludock checks again for players before stopping the server.
+						}
+					</dd>
 				}
 				for _, alert := range d.ResourceAlerts {
 					if alert.Kind == "disk" {

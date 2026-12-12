@@ -464,7 +464,8 @@ func (source *emptyReading) Read(context.Context, identity.Server, players.Ask) 
 }
 
 // Only consecutive counted zeros from this run, covering the whole wait,
-// can queue a stop. A reading between two monitor passes still counts.
+// can queue a stop. A reading between two monitor passes still counts,
+// and fresh zeros keep the same estimated stop time.
 func TestStopWhenEmpty(t *testing.T) {
 	for _, scenario := range []string{"empty", "too soon", "occupied", "nonzero status with empty console", "failed reading", "answer without count", "read skipped",
 		"gap in readings", "stale", "new run", "Docker unavailable", "starting", "exited", "awaiting review", "no query",
@@ -552,6 +553,16 @@ func TestStopWhenEmpty(t *testing.T) {
 				}
 				if i == 3 && scenario == "stale" {
 					at += 180000
+				}
+				if scenario == "empty" {
+					a, err := s.Get(ctx, server.ID)
+					if err != nil {
+						t.Fatal(err)
+					}
+					view := &servers.View{ID: server.ID, Container: c}
+					if stop := s.EmptyStopAt(view, a, at); stop != 301000 {
+						t.Fatalf("at %d, estimated stop at %d", at, stop)
+					}
 				}
 				if err := s.Check(ctx, current, at); err != nil {
 					t.Fatal(err)
