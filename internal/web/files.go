@@ -21,6 +21,7 @@ import (
 	"github.com/Crunging/Ludock/internal/datasize"
 	"github.com/Crunging/Ludock/internal/files"
 	"github.com/Crunging/Ludock/internal/helper"
+	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/textutil"
 	"github.com/Crunging/Ludock/internal/web/views"
 )
@@ -92,7 +93,7 @@ func boolInt(value bool) int {
 
 // filesView lists one folder. Discovery outages and missing access replace
 // the browser with an error.
-func (s *Server) filesView(r *http.Request, request *Request) views.FilesView {
+func (s *Server) filesView(r *http.Request, request *Request, options servers.SnapshotOptions) views.FilesView {
 	query := r.URL.Query()
 	f := views.FilesView{ServerID: r.PathValue("id"), Filter: query.Get("q"), Sort: query.Get("sort"), Path: query.Get("path")}
 	if limit, _ := s.App.Advanced.UploadLimit(r.Context()); limit > 0 {
@@ -105,7 +106,7 @@ func (s *Server) filesView(r *http.Request, request *Request) views.FilesView {
 	if limit, err := strconv.Atoi(query.Get("limit")); err == nil && limit > views.FilePage {
 		f.Limit = min(limit, 1<<20)
 	}
-	snapshot, err := s.App.Servers.Summary(r.Context(), request.User(), f.ServerID)
+	snapshot, err := s.App.Servers.Snapshot(r.Context(), request.User(), f.ServerID, options)
 	if err != nil {
 		f.Error = publicMessage(err)
 		if authz.Hidden(err) {
@@ -125,16 +126,18 @@ func (s *Server) filesView(r *http.Request, request *Request) views.FilesView {
 	}
 	f.CanManage, f.Blocked = can(view, authz.FilesWrite), view.BindingStatus != "active"
 	f.Roots = view.FileRoots
-	if len(f.Roots) == 0 {
-		return f
-	}
-	f.Root = f.Roots[0]
-	if index := slices.IndexFunc(f.Roots, func(root files.Root) bool { return root.ID == query.Get("root") }); index >= 0 {
+	requested := query.Get("root")
+	if index := slices.IndexFunc(f.Roots, func(root files.Root) bool { return root.ID == requested }); index >= 0 {
 		f.Root = f.Roots[index]
-	} else if query.Get("root") != "" && r.Header.Get("HX-Request") != "" {
+	} else if requested != "" && r.Header.Get("HX-Request") != "" {
 		// A stale page's refresh keeps showing only the folder it showed.
+		f.Root.ID = requested
 		f.ListError = "This data folder is no longer available. Reload the page."
 		return f
+	} else if len(f.Roots) == 0 {
+		return f
+	} else {
+		f.Root = f.Roots[0]
 	}
 	action, err := s.startAction(r, request, f.ServerID, authz.FilesRead)
 	if err != nil {
@@ -169,7 +172,8 @@ func (s *Server) filesView(r *http.Request, request *Request) views.FilesView {
 }
 
 func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, request *Request) {
-	f := s.filesView(r, request)
+	// Files has no event stream to catch a start or replacement in Docker.
+	f := s.filesView(r, request, servers.SnapshotOptions{Fresh: true})
 	if f.Hidden != nil {
 		s.fail(w, r, request, f.Hidden)
 		return
@@ -185,12 +189,14 @@ func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, request *Requ
 }
 
 func (s *Server) filesList(w http.ResponseWriter, r *http.Request, request *Request) {
-	f := s.filesView(r, request)
+	source := htmxSource(r)
+	refresh := source == "files-refresh" || source == "files-retry"
+	f := s.filesView(r, request, servers.SnapshotOptions{Fresh: refresh})
 	if f.Error != "" {
 		f.ListError = f.Error
 	}
 	// Keep the address bar on the page, so reloads keep the filter.
-	if htmxSource(r) != "file-list" && f.Root.ID != "" && f.ListError == "" {
+	if source != "file-list" && f.Root.ID != "" && f.ListError == "" {
 		values := url.Values{"root": {f.Root.ID}}
 		if f.Path != "" {
 			values.Set("path", f.Path)
@@ -206,6 +212,10 @@ func (s *Server) filesList(w http.ResponseWriter, r *http.Request, request *Requ
 	status := http.StatusOK
 	if public, ok := apperr.As(f.Hidden); ok {
 		status = public.Status
+	}
+	if refresh && f.ListError == "" {
+		render(w, r, status, views.FilesRefresh(f))
+		return
 	}
 	render(w, r, status, views.FileList(f))
 }
@@ -362,7 +372,7 @@ func (s *Server) fileOutcome(w http.ResponseWriter, r *http.Request, request *Re
 	action.Done()
 	listing := r.Clone(r.Context())
 	listing.URL = &url.URL{Path: r.URL.Path, RawQuery: r.PostFormValue("list")}
-	list := s.filesView(listing, request)
+	list := s.filesView(listing, request, servers.SnapshotOptions{})
 	if list.Error != "" {
 		list.ListError = list.Error
 	}
