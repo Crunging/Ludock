@@ -67,11 +67,14 @@ test.describe("a game that hangs while Ludock restarts", () => {
     await expect(page.locator(".overview-game")).toContainText("Not answering", { timeout: 45_000 });
     await expect(page.locator(".overview-game")).toContainText("the game stopped answering its status check");
     // The container still runs; only the game went quiet.
-    await expect(page.locator(".overview-facts").first()).toContainText("Running");
+    await expect(page.locator(".detail-actions").getByRole("button", { name: "Stop" })).toBeVisible();
     await page.goto("/");
     const attention = page.locator("#attention");
     await expect(attention).toContainText("Game not answering", { timeout: 90_000 });
+    await expect(serverRow(page, "valheim").locator(".server-row__state")).toContainText("Not answering");
+    await expect(page.locator("#fleet")).toContainText("1 not answering");
     await openServer(page, "valheim");
+    await expect(page.locator(".detail-header__identity")).toContainText("Not answering");
     await expect(page.locator("#availability-title + p")).toHaveText("The game isn’t answering.");
     await expect(page.getByRole("region", { name: "Monitoring" }).locator(".metadata-list")).toContainText("Running, but the game isn’t answering");
 
@@ -81,6 +84,7 @@ test.describe("a game that hangs while Ludock restarts", () => {
     const status = page.locator(".recovery-status");
     await expect(status).toContainText("because the game stopped answering", { timeout: 120_000 });
     await expect(status).toContainText("It answered again.", { timeout: 60_000 });
+    await expect(page.locator(".detail-header__identity")).toContainText("Running");
     await page.locator(".section-tabs").getByRole("link", { name: "Activity" }).click();
     await expect(page.getByText("By Ludock, because the game stopped answering").first()).toBeVisible();
     await page.getByRole("link", { name: "Restart" }).first().click();

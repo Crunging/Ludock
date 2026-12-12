@@ -54,13 +54,14 @@ func (s *Server) serverList(r *http.Request, request *Request) views.ServerList 
 			list.Paused = append(list.Paused, authz.PausedMessage(server.DisplayName)+".")
 		}
 	}
-	down := s.downServers(ctx, all)
+	problems, err := s.App.Monitor.Problems(ctx, db.Now())
+	if err != nil {
+		log.Warn("Could not read server outages")
+	}
 	search := strings.ToLower(strings.TrimSpace(list.Search))
 	states := map[string]bool{}
 	for index := range all {
 		view := &all[index]
-		status := views.ServerRow{Server: *view, Down: down[view.ID]}.Status()
-		list.Fleet = append(list.Fleet, views.FleetBlock{Name: view.DisplayName, Label: status.Label, Tone: status.Tone})
 		states[view.State] = true
 		if backupSummary(request.User(), view) {
 			list.ShowBackup = true
@@ -80,6 +81,10 @@ func (s *Server) serverList(r *http.Request, request *Request) views.ServerList 
 	blocked := s.undoBlockedAmong(ctx, all)
 	for index := range all {
 		view := all[index]
+		row := s.serverRow(r, request, view, list.ShowBackup, list.DiscoveryUnavailable)
+		row.ShowPlayers, row.Outage = list.ShowPlayers, problems[view.ID]
+		status := row.Status()
+		list.Fleet = append(list.Fleet, views.FleetBlock{Name: view.DisplayName, Label: status.Label, Tone: status.Tone})
 		if list.State != "" && list.State != "all" && view.State != list.State {
 			continue
 		}
@@ -91,8 +96,6 @@ func (s *Server) serverList(r *http.Request, request *Request) views.ServerList 
 		if !strings.Contains(strings.ToLower(searched), search) {
 			continue
 		}
-		row := s.serverRow(r, request, view, list.ShowBackup, list.DiscoveryUnavailable)
-		row.ShowPlayers, row.Down = list.ShowPlayers, down[view.ID]
 		row.CanBackup = row.CanBackup && !blocked[view.ID]
 		if check := s.App.Checks.Status(ctx, view.ID, view.Container.ID); checks && !list.DiscoveryUnavailable && check != nil {
 			row.ImageUpdate = check.State == update.CheckAvailable
@@ -119,24 +122,6 @@ func (s *Server) undoBlockedAmong(ctx context.Context, list []servers.View) map[
 		}
 	}
 	return blocked
-}
-
-// downServers are the servers that stopped without anyone stopping them and
-// whose outage alert is due, so pages call them down as the alert does.
-func (s *Server) downServers(ctx context.Context, list []servers.View) map[string]bool {
-	problems, err := s.App.Monitor.Problems(ctx, db.Now())
-	if err != nil {
-		log.Warn("Could not read server outages")
-		return nil
-	}
-	down := map[string]bool{}
-	for _, view := range list {
-		// The saved state must still be the one the outage recorded.
-		if problem := problems[view.ID]; problem != nil && problem.State == view.State && views.LifecycleAction(view.State) == "start" {
-			down[view.ID] = true
-		}
-	}
-	return down
 }
 
 // canBeBackedUp: the server has data folders Ludock can reach, and stopping

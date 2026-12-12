@@ -11,6 +11,7 @@ import (
 	"github.com/Crunging/Ludock/internal/helper"
 	"github.com/Crunging/Ludock/internal/monitor"
 	"github.com/Crunging/Ludock/internal/ops"
+	"github.com/Crunging/Ludock/internal/players"
 	"github.com/Crunging/Ludock/internal/selfupdate"
 	"github.com/Crunging/Ludock/internal/servers"
 )
@@ -39,9 +40,7 @@ type ServerRow struct {
 	Game           GameView
 	// ImageUpdate: a newer image is available (shown to administrators).
 	ImageUpdate bool
-	// Down: the server stopped without anyone stopping it, and its outage
-	// alert is due.
-	Down bool
+	Outage *monitor.Problem
 	// Warn: stopping offers to warn players first.
 	Warn bool
 	// Online is how many players are on, when Ludock knows.
@@ -54,8 +53,14 @@ func (r ServerRow) Status() Status {
 		return Status{"Removed from Ludock", "idle"}
 	}
 	status := ServerStatus(r.Server.State, r.Server.Health, r.Server.Exit)
-	if r.Down && status.Tone != "failed" {
-		return Status{"Down", "failed"}
+	// The last monitor tick may predate a restart or a fresh game answer.
+	if problem := r.Outage; problem != nil {
+		if problem.State == monitor.NotAnswering && r.Game.Running && r.Game.State == players.NotAnswering {
+			return Status{"Not answering", "failed"}
+		}
+		if problem.State == r.Server.State && LifecycleAction(r.Server.State) == "start" && status.Tone != "failed" {
+			return Status{"Down", "failed"}
+		}
 	}
 	return status
 }
