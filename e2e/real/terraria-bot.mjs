@@ -84,9 +84,9 @@ function join(release) {
           slot = body[0];
           log(`connected as Terraria${release}, slot ${slot}`);
           const color = u8(128, 128, 128);
-          // Player info for release 326 (1.4.5): slot, seven bytes of looks
-          // before the name, then hair dye, hidden accessories, seven
-          // colors, and flags, all left at 0 or gray.
+          // Releases 326 and 329 use the same player info. After the slot
+          // come seven bytes of looks, the name, hair dye, hidden accessories,
+          // seven colors and flags. Leave the appearance at 0 or gray.
           send(4, u8(slot, 0, 0, 0, 0, 0, 0, 0), string(name), u8(0, 0, 0, 0), color, color, color, color, color, color, color, u8(0, 0, 0));
           send(68, string(randomUUID()));
           send(16, u8(slot), i16(100), i16(100));
@@ -126,9 +126,12 @@ function join(release) {
   });
 }
 
-// Without a release number, try them until the server takes one.
-// Terraria 1.4.5.8 is release 326.
-const releases = releaseArg ? [Number(releaseArg)] : [326, ...Array.from({ length: 200 }, (_, index) => 420 - index)];
+// Each mismatch costs a connection. Try the releases used by the rig
+// (1.4.6.2 and 1.4.5.8) first, then nearby releases for newer images.
+const current = 329;
+const nearby = Array.from({ length: 200 }, (_, index) => 420 - index)
+  .sort((a, b) => Math.abs(a - current) - Math.abs(b - current));
+const releases = releaseArg ? [Number(releaseArg)] : new Set([current, 326, ...nearby]);
 for (const release of releases) {
   const result = await join(release);
   if (result.socket) {
