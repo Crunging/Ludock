@@ -121,7 +121,13 @@ func TestAddressLabelAndConnectPorts(t *testing.T) {
 		if got := inspectTest(t, s, custom).Container.ConnectPort; got != 30042 {
 			t.Errorf("running=%v: join port %d", running, got)
 		}
+		direct := engine.AddContainer(fakedocker.GameOptions{Name: "direct", Image: "escaping/core-keeper-dedicated", Running: running,
+			Env: []string{"SERVER_PORT=9100"}, Ports: ports("8080/tcp=|30000", "9100/tcp=|30001", "9100/udp=|30002")})
+		if got := inspectTest(t, s, direct).Container.ConnectPort; got != 30002 {
+			t.Errorf("running=%v: Core Keeper join port %d", running, got)
+		}
 	}
+	enabled := map[string]string{"ludock.enable": "true"}
 	for _, c := range []struct {
 		image  string
 		labels map[string]string
@@ -135,7 +141,11 @@ func TestAddressLabelAndConnectPorts(t *testing.T) {
 		{"itzg/minecraft-server", nil, []string{"25565/tcp=::1|25565", "25565/tcp=0.0.0.0|30001"}, 30001},
 		{"itzg/minecraft-server", nil, []string{"25565/tcp=0.0.0.0|30000-30010"}, 0},
 		{"itzg/minecraft-server", nil, []string{"25565/tcp=127.0.0.1|25565", "25565/tcp=::1|25565", "25575/tcp=0.0.0.0|25575"}, 0},
-		{"example/custom-game", map[string]string{"ludock.enable": "true"}, []string{"8080/tcp=127.0.0.1|8080", "7777/udp=|7777"}, 7777},
+		{"escaping/core-keeper-dedicated", nil, []string{"8080/tcp=|30000"}, 0},
+		{"example/custom-game", enabled, []string{"8080/tcp=127.0.0.1|8080", "7777/udp=|7777"}, 7777},
+		{"example/custom-game", enabled, []string{"7777/tcp=|31111", "7777/udp=::|31111"}, 31111},
+		{"example/custom-game", enabled, []string{"27020/tcp=|30000", "7777/udp=|31111"}, 0},
+		{"example/custom-game", enabled, []string{"27020/tcp=|30000", "7777/udp=|"}, 0},
 	} {
 		id := engine.AddContainer(fakedocker.GameOptions{Name: "game", Image: c.image, Labels: c.labels, Ports: ports(c.ports...)})
 		if got := inspectTest(t, s, id).Container.ConnectPort; got != c.want {

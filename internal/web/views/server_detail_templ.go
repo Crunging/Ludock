@@ -1425,7 +1425,7 @@ func OverviewLive(d ServerDetail) templ.Component {
 				}
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 102, "No public port")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 102, "No join address")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

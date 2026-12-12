@@ -79,7 +79,7 @@ type Container struct {
 	// detection when valid.
 	AddressLabel *games.Address
 	// ConnectPort is the published port for the game's own port, or the
-	// first published port for other images.
+	// only public port number for other images.
 	ConnectPort int
 	AddressHint string
 	Console     *Console
@@ -622,44 +622,71 @@ type binding struct {
 	hostIP string
 }
 
-// Only a mapping of the game's own port and protocol can be offered to
-// players. Other ports may be for administration.
+// Other ports may be for administration. Without a game preset, the
+// published mappings must agree on a single port to offer to players.
 func connectPort(bindings []binding, integration *games.Integration, env map[string]string) (int, string) {
+	const invalid = "The configured game port is invalid. Check that it’s a number from 1 to 65535."
 	var gamePort *games.Port
 	if integration != nil {
 		gamePort = integration.GamePort
-		// These games take players on the status port. A label overriding
-		// just the status check doesn't change where players connect.
 		switch integration.GameType {
+		case "core-keeper":
+			raw := strings.TrimSpace(env["SERVER_PORT"])
+			if raw == "" {
+				return 0, "Core Keeper uses a game ID by default. In direct connection mode, Ludock looks for the UDP port set by SERVER_PORT."
+			}
+			port, err := strconv.ParseUint(raw, 10, 16)
+			if err != nil || port == 0 {
+				return 0, invalid
+			}
+			gamePort = &games.Port{Port: int(port), Protocol: "udp"}
 		case "minecraft", "cs2", "enshrouded":
+			// These games take players on the status port. A label overriding
+			// just the status check doesn't change where players connect.
 			port := *gamePort
 			port.Port = integration.Query.QueryPort(env)
+			if port.Port == 0 {
+				return 0, invalid
+			}
 			gamePort = &port
 		}
 	}
-	local := false
+	local, unassigned := false, false
+	public := 0
 	for _, b := range bindings {
-		if b.Public <= 0 || (gamePort != nil && (b.Private != gamePort.Port || b.Type != gamePort.Protocol)) {
+		if gamePort != nil && (b.Private != gamePort.Port || b.Type != gamePort.Protocol) {
 			continue
 		}
 		if addr, err := netip.ParseAddr(b.hostIP); err == nil && addr.IsLoopback() {
 			local = true
 			continue
 		}
-		return b.Public, ""
+		if b.Public == 0 {
+			unassigned = true
+			continue
+		}
+		if gamePort != nil {
+			return b.Public, ""
+		}
+		if public != 0 && public != b.Public {
+			return 0, "Docker publishes several ports. Ludock can’t tell which one players use."
+		}
+		public = b.Public
 	}
 	const automatic = " Docker shows automatically assigned ports only while the server runs."
 	switch {
+	case unassigned:
+		return 0, "Start the server to see which ports Docker assigns."
+	case public != 0:
+		return public, ""
 	case local:
 		return 0, "Only the host computer can reach the published port. If players use a proxy or tunnel, give them its address."
 	case gamePort == nil:
 		return 0, "Docker reports no public port." + automatic
-	case gamePort.Port == 0:
-		return 0, "The configured game port is invalid. Check that it’s a number from 1 to 65535."
 	}
 	// Only preset numbers are public. A custom port came from the environment.
 	port := "the configured " + strings.ToUpper(gamePort.Protocol) + " game port"
-	if gamePort.Port == integration.GamePort.Port {
+	if integration.GamePort != nil && gamePort.Port == integration.GamePort.Port {
 		port = strings.ToUpper(gamePort.Protocol) + " port " + strconv.Itoa(gamePort.Port)
 	}
 	return 0, "Ludock found no mapping for " + port + "." + automatic
@@ -684,8 +711,7 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 	var bindings []binding
 	ports := info.NetworkSettings.Ports
 	// Docker releases the live mappings on stop. A fixed host port still identifies the address players will use.
-	configured := len(ports) == 0 && !IsRunning(info)
-	if configured {
+	if len(ports) == 0 && !IsRunning(info) {
 		ports = info.Host.PortBindings
 	}
 	for containerPort, published := range ports {
@@ -695,8 +721,9 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 		}
 		for _, entry := range published {
 			public, err := strconv.Atoi(entry.HostPort)
-			if configured && (err != nil || public <= 0) {
-				continue
+			// A stopped game may have a dynamic port alongside a fixed admin port.
+			if err != nil || public < 1 || public > 65535 {
+				public = 0
 			}
 			bindings = append(bindings, binding{Port{parseLeadingInt(port), public, kind}, entry.HostIP})
 		}
@@ -729,7 +756,9 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 	}
 	// Host addresses stay internal; only ports are shown.
 	for _, b := range bindings {
-		container.Ports = append(container.Ports, b.Port)
+		if b.Public > 0 {
+			container.Ports = append(container.Ports, b.Port)
+		}
 	}
 	if created, err := time.Parse(time.RFC3339Nano, info.Created); err == nil {
 		container.Created = created.UnixMilli()

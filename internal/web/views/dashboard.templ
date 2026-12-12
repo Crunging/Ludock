@@ -515,7 +515,7 @@ templ ServerCard(row ServerRow) {
 				if row.Address != "" {
 					@CopyAddress(row.Address, server.DisplayName)
 				} else {
-					<span class="muted">No public port</span>
+					<span class="muted">No join address</span>
 				}
 			</div>
 			if row.ShowBackup {
