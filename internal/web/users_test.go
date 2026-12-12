@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/authz"
@@ -41,7 +42,8 @@ func TestUsersPageNeedsAnAdministrator(t *testing.T) {
 
 // Members can't share, administrators can't grant administrator-only actions,
 // and an old form can't replace a newer grant or restore a removed one.
-// While Docker is offline, an administrator can only remove access.
+// While Docker is offline, an administrator can only remove access and
+// new shares default to view only.
 func TestSharingRefusesForgedRequests(t *testing.T) {
 	t.Parallel()
 	p := newPages(t)
@@ -94,6 +96,8 @@ func TestSharingRefusesForgedRequests(t *testing.T) {
 	if grants, _ := p.app.Authz.UserGrants(ctx, member.User.ID); len(grants) != 1 || authz.LevelOf(grants[0].Capabilities) != authz.LevelFull {
 		t.Fatal(grants)
 	}
+	// Expire the previous discovery before Docker goes offline.
+	p.app.Servers.Now = func() time.Time { return time.Now().Add(time.Minute) }
 	if err := p.engine.AddFault("^GET .*/containers/json", 500, false, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +105,10 @@ func TestSharingRefusesForgedRequests(t *testing.T) {
 	if result := p.adminPost(path+"/"+member.User.ID, edit); result.Code < 400 || !strings.Contains(result.Body, "Docker") {
 		t.Fatal(result.Code, result.Body)
 	}
-	if result := p.adminPost(path+"/"+member.User.ID, url.Values{"level": {"none"}}); result.Code != http.StatusOK {
-		t.Fatal(result.Code)
+	result := p.adminPost(path+"/"+member.User.ID, url.Values{"level": {"none"}})
+	if result.Code != http.StatusOK || !strings.Contains(result.Body, "can’t check whether this server") ||
+		!strings.Contains(result.Body, `<option value="see" selected`) {
+		t.Fatal(result.Code, result.Body)
 	}
 	if grant, err := p.app.Authz.UserGrant(ctx, member.User.ID, p.server); err != nil || grant != nil {
 		t.Fatal(grant, err)

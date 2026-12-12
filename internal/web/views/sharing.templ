@@ -12,7 +12,8 @@ import (
 type SharingView struct {
 	ServerID, ServerName string
 	// ControlsHost: the container can control the host.
-	ControlsHost bool
+	ControlsHost      bool
+	HostAccessUnknown bool
 	Shares               []authz.Share
 	// People are enabled members it isn't shared with yet.
 	People        []db.User
@@ -79,7 +80,7 @@ func ShareCapabilities(level authz.Level, custom []string) (capabilities []authz
 
 func (v SharingView) draftLevel() authz.Level {
 	if v.DraftLevel == "" {
-		if v.ControlsHost {
+		if v.ControlsHost || v.HostAccessUnknown {
 			return authz.LevelSee
 		}
 		return authz.LevelRun
@@ -99,6 +100,10 @@ templ SharingContent(v SharingView) {
 		if v.ControlsHost {
 			<div class="alert alert--warning" role="note" id="sharing-host-warning">
 				This container can control the host: it is privileged or can reach Docker or the host’s system folders. Anyone who can use its console or change its files could take over this whole machine. Share it only as <strong>Can see it</strong>, or with people you would trust with the host.
+			</div>
+		} else if v.HostAccessUnknown {
+			<div class="alert alert--warning" role="note">
+				Ludock can’t check whether this server can control the host. Review its settings in Docker before giving anyone more than <strong>Can see it</strong>.
 			</div>
 		}
 		if v.Error != "" {
