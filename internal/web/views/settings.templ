@@ -560,7 +560,7 @@ templ BackupSettingsSaved(b BackupSettingsView) {
 }
 
 // BackupStorage follows backups and copies made while the page is open.
-templ BackupStorage(status backups.StorageStatus) {
+templ BackupStorage(status backups.StorageStatus, coverage BackupCoverage) {
 	<section class="backup-storage" aria-label="Backup storage" id="backup-storage" hx-get="/fragments/settings/backup-storage" hx-trigger="every 60s" hx-swap="outerMorph">
 		<dl class="backup-storage__values">
 			<div class="backup-storage__folder"><dt>Saved in</dt><dd><code>{ status.Destination }</code></dd></div>
@@ -616,6 +616,7 @@ templ BackupStorage(status backups.StorageStatus) {
 				</div>
 			}
 		</dl>
+		@backupCoverage(coverage)
 		if len(status.Removed) > 0 {
 			<p class="backup-storage__removed">
 				Servers removed from Ludock still have backups here. Delete them on each server’s Backups tab when you no longer need them:

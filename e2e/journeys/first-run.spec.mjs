@@ -129,6 +129,15 @@ test("a new install lists what's left to set up, and does it in a click", async 
     await expect(schedule).toContainText("Waits up to 30 minutes for everyone to leave, then goes ahead");
     await expect(schedule).toContainText("Warns players 5 and 1 minutes before");
 
+    // Scheduling a backup doesn't mean the server already has one.
+    await page.goto("/settings");
+    const coverage = page.locator("#backup-coverage");
+    await expect(coverage.locator("summary")).toContainText("Latest backup found for 0 of 4 servers · 2 scheduled");
+    await coverage.locator("summary").click();
+    await expect(coverage.locator("li", { hasText: "enshrouded" })).toContainText("No data folders");
+    await coverage.locator("li", { hasText: "Survival" }).getByRole("link", { name: /Next/ }).click();
+    await expect(schedule).toContainText("04:00, every day");
+
     // Automatic restart: one click, after saying what it does, turns it on
     // for each monitored server whose game can answer.
     await page.goto("/");

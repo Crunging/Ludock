@@ -1165,6 +1165,13 @@ td > .cancel-form { display: block; margin-top: 6px; }
 .backup-storage__values dd { font-family: var(--display); font-size: 21px; font-weight: 600; }
 .backup-storage__issues { color: var(--halt-text); font-size: 14px; }
 .backup-storage__removed { font-size: 14px; }
+.backup-coverage { max-width: none; margin: 4px 0 0; }
+.backup-coverage ul { list-style: none; padding: 0; }
+.backup-coverage li { display: grid; grid-template-columns: 1fr 1.4fr 1.2fr; gap: 12px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.backup-coverage small { display: block; margin-top: 4px; }
+@media (max-width: 680px) {
+  .backup-coverage li { grid-template-columns: 1fr; gap: 5px; }
+}
 .admin-root-options { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .admin-root-options .secondary-btn { max-width: 100%; white-space: normal; text-align: left; }
 .backup-storage__folder { grid-column: 1 / -1; }

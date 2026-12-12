@@ -337,13 +337,16 @@ func TestBackupSpaceCountsArchivesFound(t *testing.T) {
 	storage := func() string {
 		return p.do("GET", "/fragments/settings/backup-storage", p.admin, nil, nil).Body.String()
 	}
-	if page := storage(); !strings.Contains(page, "<dd>7 B") || strings.Contains(page, "As recorded") {
+	if _, err := p.app.DB.Exec("UPDATE backups SET created_at=2 WHERE id=?", lost); err != nil {
+		t.Fatal(err)
+	}
+	if page := storage(); !strings.Contains(page, "<dd>7 B") || strings.Contains(page, "As recorded") || !strings.Contains(page, "Latest file missing or incomplete") {
 		t.Fatal(page)
 	}
 	if err := os.Rename(folder, folder+"-away"); err != nil {
 		t.Fatal(err)
 	}
-	if page := storage(); !strings.Contains(page, "<dd>14 B") || !strings.Contains(page, "As recorded; a folder can’t be read") {
+	if page := storage(); !strings.Contains(page, "<dd>14 B") || !strings.Contains(page, "As recorded; a folder can’t be read") || !strings.Contains(page, "Couldn’t check latest file") {
 		t.Fatal(page)
 	}
 	if page := p.do("GET", "/servers/"+p.server+"?tab=backups", p.admin, nil, nil).Body.String(); !strings.Contains(page, "2 backups use 14 B. As recorded; a folder can’t be read.") {

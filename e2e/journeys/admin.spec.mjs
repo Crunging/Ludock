@@ -100,7 +100,7 @@ test("changing the public address and backup limits", async ({ page }) => {
   // under one Advanced area.
   await page.goto("/settings");
   await expect(page.locator(".settings-page h2")).toHaveText(["Server address", "Notifications", "Backups", "Advanced"]);
-  await expect(page.locator("details.disclosure:not(.notification-alerts)")).toHaveCount(1);
+  await expect(page.locator(".settings-section > details.disclosure")).toHaveCount(1);
   const backups = page.locator("#backup-settings-form");
   const storage = page.locator("#backup-storage");
   await expect(storage).toContainText("Saved in");

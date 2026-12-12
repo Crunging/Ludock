@@ -403,7 +403,7 @@ func (s *Server) saveBackupSettings(w http.ResponseWriter, r *http.Request, requ
 
 func (s *Server) backupStorage(w http.ResponseWriter, r *http.Request, request *Request) {
 	status := s.App.Backups.Status(r.Context())
-	s.renderAdmin(w, r, request, http.StatusOK, views.BackupStorage(status))
+	s.renderAdmin(w, r, request, http.StatusOK, views.BackupStorage(status, s.backupCoverage(r.Context(), request.User(), status.Latest)))
 }
 
 // destination is the destination named in the path; false means the
