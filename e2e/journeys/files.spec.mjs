@@ -646,9 +646,13 @@ test("selecting several entries and deleting them", async ({ page, ownServer }) 
   const bar = page.locator("[data-selection-bar]");
   await expect(bar).toContainText("0 selected");
   await expect(bar.getByRole("button", { name: "Delete…" })).toBeDisabled();
-  await page.getByRole("checkbox", { name: "Select 2026-01.log" }).check();
-  await page.getByRole("checkbox", { name: "Select 2026-02.log" }).check();
+  await page.getByRole("checkbox", { name: "Select all shown" }).check();
+  await expect(bar).toContainText("3 selected");
+  const filter = page.getByLabel("Filter filenames");
+  await filter.fill("2026-");
   await expect(bar).toContainText("2 selected");
+  await filter.clear();
+  await expect(page.getByRole("checkbox", { name: "Select latest.log" })).toBeVisible();
   await page.getByLabel("Sort by").selectOption("name-desc");
   await expect(page.locator(".file-row__name").first()).toHaveText("latest.log");
   await bar.getByRole("button", { name: "Delete…" }).click();
