@@ -456,6 +456,8 @@ templ OverviewLive(d ServerDetail) {
 								}
 							</summary>
 							<form class="stack-form" method="post" hx-post={ "/servers/" + server.ID + "/player-note" } hx-target="#player-note-result">
+								<input type="hidden" name="bindingRevision" value={ strconv.FormatInt(server.BindingRevision, 10) }/>
+								<input type="hidden" name="previousNote" value={ strconv.Quote(d.PlayerNote) }/>
 								<label>Note for players<textarea name="note" rows="3" maxlength="500" aria-describedby="player-note-help">{ "\n" + d.PlayerNote }</textarea></label>
 								<p id="player-note-help" class="muted">Everyone this server is shared with can see this note. Up to 500 characters. Leave blank to clear.</p>
 								<button class="secondary-btn" type="submit">Save note</button>
