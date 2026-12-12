@@ -93,6 +93,20 @@ func TestSharingRefusesForgedRequests(t *testing.T) {
 	if grants, _ := p.app.Authz.UserGrants(ctx, member.User.ID); len(grants) != 1 || authz.LevelOf(grants[0].Capabilities) != authz.LevelFull {
 		t.Fatal(grants)
 	}
+	// While Docker is offline, only removing access may go ahead.
+	if err := p.engine.AddFault("^GET .*/containers/json", 500, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	edit := url.Values{"level": {"see"}, "previous": form["previous"]}
+	if result := p.adminPost(path+"/"+member.User.ID, edit); result.Code < 400 || !strings.Contains(result.Body, "Docker") {
+		t.Fatal(result.Code, result.Body)
+	}
+	if result := p.adminPost(path+"/"+member.User.ID, url.Values{"level": {"none"}}); result.Code != http.StatusOK {
+		t.Fatal(result.Code)
+	}
+	if grant, err := p.app.Authz.UserGrant(ctx, member.User.ID, p.server); err != nil || grant != nil {
+		t.Fatal(grant, err)
+	}
 	if self := p.adminPost("/users/"+p.admin.User.ID+"/delete", url.Values{}); self.Code < 400 {
 		t.Fatal("deleted own account", self.Code)
 	}

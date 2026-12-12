@@ -144,7 +144,8 @@ effect at once, including in pages and consoles the person has open.
 
 On **Sharing**, pick a new level and choose **Save**, or choose **Stop sharing**.
 If someone changed or removed the person's access while the tab was open,
-**Save** shows the current list so you can review it.
+**Save** shows the current list so you can review it. **Stop sharing** works
+even when Ludock can't reach Docker.
 
 ### Get alerts
 
