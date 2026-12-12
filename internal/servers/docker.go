@@ -701,6 +701,10 @@ func parseLeadingInt(value string) int {
 	return number
 }
 
+// A typed confirmation must match the page, which collapses ASCII spaces
+// and line breaks but keeps non-breaking and full-width spaces.
+var nameSpacing = regexp.MustCompile(`\s+`)
+
 func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, error) {
 	id, err := validContainerID(info.ID)
 	if err != nil {
@@ -737,9 +741,8 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 		GameType: gameType, GameName: games.DisplayName(gameType), Labels: games.ApprovedLabels(labels),
 		AutoRemove: info.Host.AutoRemove,
 	}
-	// Typed confirmations must match the spacing people see on the page.
-	if display := strings.Join(strings.Fields(labels[games.LabelName]), " "); display != "" {
-		container.DisplayName = display
+	if display := strings.TrimSpace(labels[games.LabelName]); display != "" {
+		container.DisplayName = nameSpacing.ReplaceAllString(display, " ")
 	}
 	if info.State.Health != nil {
 		container.Status += " (" + info.State.Health.Status + ")"
