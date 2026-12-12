@@ -39,9 +39,8 @@ func TestUsersPageNeedsAnAdministrator(t *testing.T) {
 	}
 }
 
-// Requests the Sharing tab never sends: a member, even one with full
-// access, can't share or change access, and an administrator can't give a
-// member what only administrators do.
+// Members can't share, administrators can't grant administrator-only actions,
+// and an old form can't replace a newer grant or restore a removed one.
 func TestSharingRefusesForgedRequests(t *testing.T) {
 	t.Parallel()
 	p := newPages(t)
@@ -78,7 +77,7 @@ func TestSharingRefusesForgedRequests(t *testing.T) {
 	if result := p.adminPost(path+"/"+member.User.ID, form); result.Code != http.StatusBadRequest {
 		t.Fatal(result.Code)
 	}
-	if result := p.adminPost(path+"/"+member.User.ID, url.Values{"level": {"see"}}); result.Code != http.StatusBadRequest {
+	if result := p.adminPost(path+"/"+other.User.ID, url.Values{"level": {"see"}}); result.Code != http.StatusBadRequest {
 		t.Fatal(result.Code)
 	}
 	// Neither adding the member again nor saving an older level may replace the grant.

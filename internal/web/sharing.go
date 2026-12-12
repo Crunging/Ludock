@@ -133,7 +133,8 @@ func (s *Server) changeShare(w http.ResponseWriter, r *http.Request, request *Re
 	if !ok {
 		err = errNoLevel
 	} else if level != "none" && len(r.PostForm["previous"]) == 0 {
-		err = apperr.New("INVALID_REQUEST", 400, "Reload the page to review this person’s access.")
+		// A form from before the upgrade must not recreate a removed grant.
+		err = apperr.New("INVALID_REQUEST", 400, "This form is out of date. Review the current list before saving again.")
 	} else if _, err = s.App.Servers.RefreshNow(r.Context()); err == nil {
 		if level == "none" {
 			err = s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, nil)
