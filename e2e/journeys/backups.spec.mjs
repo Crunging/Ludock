@@ -507,8 +507,9 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await row.getByRole("link", { name: /^Second copy passed/ }).click();
   const [intact] = await Promise.all([page.waitForEvent("download"), second.click()]);
   expect(readFileSync(await intact.path())).toEqual(readFileSync(copy));
-  await expect(page.locator("#selected-operation").getByRole("link", { name: "Browse second copy" })).toBeVisible();
-  await (await menuItem(row, "link", "Browse second copy")).click();
+  const browse = await menuItem(row, "link", "Browse second copy");
+  await expect(page.locator("#selected-operation").getByRole("link", { name: "Browse second copy" })).toHaveAttribute("href", await browse.getAttribute("href"));
+  await browse.click();
   await expect(page.locator(".backup-browser")).toContainText("browsing the second copy");
   await page.getByRole("link", { name: "village", exact: true }).click();
   const file = page.locator("#backup-folder .file-row", { hasText: "level.dat" });
@@ -524,6 +525,7 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await page.getByRole("link", { name: "Dismiss" }).click();
   await expect(row.getByRole("link", { name: /^Check failed/ })).toBeVisible();
   await expect(rows.getByRole("link", { name: /^Second copy passed/ })).toHaveCount(0);
+  await expect(row.getByRole("link", { name: "Download", exact: true, includeHidden: true })).toHaveAttribute("href", href);
 
   // Deleting the backup deletes its copy too.
   await (await menuItem(row, "button", "Delete")).click();
