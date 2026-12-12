@@ -224,12 +224,14 @@ Panel choices, sharing, and schedules survive the container being recreated
 
 ## Addresses
 
-The address on the server list is the host from **Settings → Server address**,
-or the one in your browser until it's set, with the host port published for
-the game's own port and protocol. Ports published only on loopback are
-ignored. Without a game preset, Ludock shows an address only when there's
-one distinct host port. If Docker assigns the port at startup, start the
-server to see it.
+In **Settings → Server address**, enter a host name or IP address without
+a port. IPv6 addresses work with or without brackets. Leave the field
+empty to use the host from your browser.
+
+Ludock adds the host port published for the game's own port and protocol.
+It ignores ports published only on loopback. Without a game preset,
+Ludock shows an address only when there's one distinct host port. If
+Docker assigns the port at startup, start the server to see it.
 
 Core Keeper uses a game ID by default. For direct connections, Ludock looks
 for the UDP port set by `SERVER_PORT`. Minecraft: Bedrock Edition connects

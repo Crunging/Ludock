@@ -85,11 +85,20 @@ test("checking the Docker connection under Settings", async ({ page }) => {
 test("changing the public address and backup limits", async ({ page }) => {
   await page.goto("/settings");
   const connection = page.locator("#connection-form");
-  await connection.getByLabel("Public address").fill("not a host!");
-  await connection.getByRole("button", { name: "Save address" }).click();
+  const address = connection.getByLabel("Public address");
+  const saveAddress = connection.getByRole("button", { name: "Save address" });
+  await address.fill("[2001:db8::1]");
+  await saveAddress.click();
+  await expect(connection.locator(".alert--success")).toBeVisible();
+  await address.fill("192.168.1.256");
+  await saveAddress.click();
   await expect(connection.locator(".alert--error")).toBeVisible();
-  await connection.getByLabel("Public address").fill("Play.Example.com");
-  await connection.getByRole("button", { name: "Save address" }).click();
+  await page.goto("/");
+  await expect(serverRow(page, "Survival")).toContainText("[2001:db8::1]:25565");
+
+  await page.goto("/settings");
+  await address.fill("Play.Example.com");
+  await saveAddress.click();
   await expect(connection.locator(".alert--success")).toHaveText("Server address saved.");
 
   await page.goto("/");
