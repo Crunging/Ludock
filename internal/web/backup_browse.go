@@ -24,7 +24,8 @@ import (
 // scan, which can take a while.
 func (s *Server) backupBrowser(r *http.Request, serverID, backupID string, check func() error) *views.BackupBrowser {
 	query := r.URL.Query()
-	browser := &views.BackupBrowser{ServerID: serverID, Path: query.Get("path"), Limit: views.FilePage}
+	browser := &views.BackupBrowser{ServerID: serverID, Path: query.Get("path"),
+		Limit: views.FilePage, CopyOnly: query.Get("copy") == "1"}
 	if limit, err := strconv.Atoi(query.Get("limit")); err == nil && limit > views.FilePage {
 		browser.Limit = min(limit, 1<<20)
 	}
@@ -33,7 +34,7 @@ func (s *Server) backupBrowser(r *http.Request, serverID, backupID string, check
 		browser.Error = publicMessage(err)
 		return browser
 	}
-	folder, err := s.App.Backups.ArchiveFolder(backup)
+	folder, err := s.App.Backups.ReadFolder(backup, browser.CopyOnly)
 	if err != nil {
 		// The look can take seconds; access is confirmed again first.
 		if refused := check(); refused != nil {
@@ -104,7 +105,7 @@ func (s *Server) downloadBackupFile(w http.ResponseWriter, r *http.Request, requ
 		s.fail(w, r, request, err)
 		return
 	}
-	folder, err := s.App.Backups.ArchiveFolder(backup)
+	folder, err := s.App.Backups.ReadFolder(backup, query.Get("copy") == "1")
 	if err != nil {
 		s.fail(w, r, request, err)
 		return

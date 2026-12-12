@@ -156,21 +156,25 @@ func (s *Service) Get(ctx context.Context, serverID, id string) (*Backup, error)
 	return backup, err
 }
 
-// A download of the second copy must never fall back to a damaged original.
+// ReadFolder never falls back to the original for a second-copy request.
+// On a backup already marked FolderAway, copyFolder can return the original's folder.
+func (s *Service) ReadFolder(backup *Backup, copyOnly bool) (string, error) {
+	if !copyOnly {
+		return s.ArchiveFolder(backup)
+	}
+	folder, err := s.copyFolder(backup)
+	if errors.Is(err, errArchiveMissing) || (err == nil && folder == backup.destination) {
+		return "", fail("INVALID_BACKUP", "The second copy is unavailable. Check the backup again.")
+	}
+	return folder, err
+}
+
 func (s *Service) Open(ctx context.Context, serverID, id string, copyOnly bool) (io.ReadCloser, error) {
 	backup, err := s.Get(ctx, serverID, id)
 	if err != nil {
 		return nil, err
 	}
-	var folder string
-	if copyOnly {
-		folder, err = s.copyFolder(backup)
-		if errors.Is(err, errArchiveMissing) {
-			return nil, fail("INVALID_BACKUP", "The second copy is unavailable. Check the backup again.")
-		}
-	} else {
-		folder, err = s.ArchiveFolder(backup)
-	}
+	folder, err := s.ReadFolder(backup, copyOnly)
 	if err != nil {
 		return nil, err
 	}

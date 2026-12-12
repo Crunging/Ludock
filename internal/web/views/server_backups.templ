@@ -568,6 +568,7 @@ templ Renamed(name, target string, field templ.Component) {
 type BackupBrowser struct {
 	ServerID, ServerName string
 	Backup               backups.Backup
+	CopyOnly             bool
 	Roots                []backups.Root
 	Root                 backups.Root
 	Path                 string
@@ -613,7 +614,10 @@ func rootList(roots []backups.Root) string {
 }
 
 func (b BackupBrowser) values(path string) url.Values {
-	values := url.Values{"browse": {b.Backup.ID}, "root": {b.Root.ID}}
+	values := url.Values{"root": {b.Root.ID}}
+	if b.CopyOnly {
+		values.Set("copy", "1")
+	}
 	if path != "" {
 		values.Set("path", path)
 	}
@@ -621,7 +625,7 @@ func (b BackupBrowser) values(path string) url.Values {
 }
 
 func (b BackupBrowser) folderURL(path string) templ.SafeURL {
-	return detailURL(b.ServerID, "tab=backups&"+b.values(path).Encode())
+	return detailURL(b.ServerID, "tab=backups&browse="+b.Backup.ID+"&"+b.values(path).Encode())
 }
 
 func (b BackupBrowser) rootURL(root backups.Root) templ.SafeURL {
@@ -643,7 +647,7 @@ func (b BackupBrowser) child(name string) string {
 }
 
 func (b BackupBrowser) fileURL(name string) templ.SafeURL {
-	values := url.Values{"root": {b.Root.ID}, "path": {b.child(name)}}
+	values := b.values(b.child(name))
 	return templ.SafeURL("/servers/" + b.ServerID + "/backups/" + b.Backup.ID + "/file?" + values.Encode())
 }
 
@@ -683,7 +687,9 @@ templ BackupBrowserView(b BackupBrowser) {
 		if b.WithoutBackup {
 			<p class="section-note">A safety backup can’t run. <a class="text-link" href={ detailURL(b.ServerID, "tab=backups") }>Check the backup folders</a> before replacing any files.</p>
 		}
-		if b.Backup.FromCopy {
+		if b.CopyOnly && b.Backup.FromCopy {
+			@Alert("info", "You’re browsing the second copy of this backup.")
+		} else if b.Backup.FromCopy {
 			@Alert("warning", "This backup is missing or damaged in the backup folder, so Ludock is reading the second copy.")
 		}
 		if b.Fit.Moved {
