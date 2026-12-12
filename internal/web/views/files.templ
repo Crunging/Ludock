@@ -305,8 +305,9 @@ templ FileList(f FilesView) {
 			for index, entry := range f.Entries {
 				<div class="file-row">
 					<div class="file-row__name">
-						// A morph must keep a check with its filename and the same server binding.
-						<input id={ "pick-" + int64Text(f.BindingRevision) + "-" + url.QueryEscape(entry.Name) } class="file-row__select" type="checkbox" name="name" value={ entry.Name } aria-label={ "Select " + entry.Name } data-file-select/>
+						// A morph can reuse a checked box for another row or a folder that replaced a file.
+						{{ pickID := "pick-" + int64Text(f.BindingRevision) + "-" + entry.Type + "-" + url.QueryEscape(entry.Name) }}
+						<input id={ pickID } class="file-row__select" type="checkbox" name="name" value={ entry.Name } aria-label={ "Select " + entry.Name } data-file-select/>
 						@fileIcon(entry.Type)
 						switch entry.Type {
 							case "directory":
