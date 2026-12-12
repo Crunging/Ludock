@@ -461,7 +461,7 @@ func (s *Server) saveJoinAddress(w http.ResponseWriter, r *http.Request, request
 	if address != "" {
 		parsed := games.ParseAddress(address)
 		if parsed == nil {
-			s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Enter the host name or IP address players use, with a port if needed. For example, play.example.com:30000."))
+			s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Enter the address players use, with a port if needed, such as play.example.com:30000. Docker’s 0.0.0.0 and :: won’t work here."))
 			return
 		}
 		address = views.ConnectAddress(&servers.Connection{Host: parsed.Host, Port: parsed.Port}, "")

@@ -172,7 +172,7 @@ func (s *Service) SetConnectionHost(ctx context.Context, adminID, tokenHash, hos
 	if strings.TrimSpace(host) != "" {
 		var ok bool
 		if normalized, ok = games.ConnectionHost(host); !ok {
-			return apperr.New("INVALID_REQUEST", 400, "Enter a host name or IP address, such as play.example.com or 203.0.113.10.")
+			return apperr.New("INVALID_REQUEST", 400, "Enter a host name or IP address players can reach, such as play.example.com or 203.0.113.10. Docker’s 0.0.0.0 and :: won’t work here.")
 		}
 	}
 	// The administrator is checked again in the transaction that saves it.

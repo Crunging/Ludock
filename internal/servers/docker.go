@@ -639,6 +639,8 @@ type binding struct {
 	hostIP string
 }
 
+const invalidAddressLabel = "Ludock ignored the invalid ludock.address label. Use the address players enter, such as play.example.com:25565. Leave out URL prefixes, paths and Docker’s 0.0.0.0 or ::."
+
 // Other ports may be for administration. Without a game preset, the
 // published mappings must agree on a single port to offer to players.
 func connectPort(bindings []binding, integration *games.Integration, env map[string]string) (int, string) {
@@ -794,7 +796,7 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 		container.AddressLabel = games.ParseAddress(address)
 		container.AddressHint = ""
 		if container.AddressLabel == nil {
-			container.AddressHint = "Ludock ignored the invalid address label. Use a host name or IP address with an optional port, without a URL prefix or path."
+			container.AddressHint = invalidAddressLabel
 		}
 	}
 	if adapter := games.ResolveAdapter(gameType, container.Labels); adapter != nil {
@@ -1268,7 +1270,7 @@ func (o *Observer) Diagnostics(ctx context.Context) ([]Diagnostic, error) {
 		case invalidIdentity:
 			diagnostic("INVALID_COMPOSE_IDENTITY", "Not added: its Compose labels name a project, service, or replica number but not all three. Fix them where the container is defined.")
 		case eligibility.Eligible && hasAddress && games.ParseAddress(address) == nil:
-			diagnostic("INVALID_ADDRESS_LABEL", "Ludock ignored its ludock.address label. Use a host name or IP address with an optional port, such as play.example.com:25565 or [2001:db8::1]:2456.")
+			diagnostic("INVALID_ADDRESS_LABEL", invalidAddressLabel)
 		}
 	}
 	return result, nil

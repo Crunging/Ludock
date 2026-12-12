@@ -60,7 +60,7 @@ test("sharing a server with someone new by invite link, and what they can see", 
   await expect(address).toHaveValue("");
   await address.fill("0.0.0.0:25565");
   await saveAddress.click();
-  await expect(admin.locator("#join-address-result .alert--error")).toBeVisible();
+  await expect(admin.locator("#join-address-result .alert--error")).toContainText("0.0.0.0 and ::");
   await address.fill("play.example.com:30000");
   await saveAddress.click();
   await expect(copy).toHaveAttribute("data-copy", "play.example.com:30000");

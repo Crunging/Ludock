@@ -231,11 +231,13 @@ one server, such as `play.example.com:30000`, `mc.example.com`, or
 again, or automatic detection if the label is absent or invalid. Neither
 choice changes Docker or opens a port.
 
+If Docker lists `0.0.0.0` or `::`, the port listens on all interfaces.
+For a join address, a label or the public address in Settings, use the
+host's IP address or a name players can reach.
+
 In **Settings → Server address**, enter a host name or IP address without
 a port. IPv6 addresses work with or without brackets. Leave the field
-empty to use the host from your browser. If Docker lists `0.0.0.0` or `::`,
-the port listens on all interfaces. Use the host's IP address or a name
-players can reach instead.
+empty to use the host from your browser.
 
 Ludock adds the host port published for the game's own port and protocol.
 It ignores ports published only on loopback. Without a game preset,
@@ -250,7 +252,8 @@ If the address is missing, open **Overview → Connect → Why no address?**
 as an administrator. Check the game port and protocol against the mapping
 in **Details**. If several ports could be the right one, the server uses
 host networking, or players join through a proxy, enter the address they
-use. **Check address label** offers the same field for an invalid label.
+use. Ludock ignores invalid addresses. Choose **Check saved address** or
+**Check address label** to correct the address in Ludock.
 
 ## Limits
 
