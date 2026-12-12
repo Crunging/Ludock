@@ -208,10 +208,12 @@ test.describe("a game its owner labeled in although it can control the host", ()
     const warning = page.locator("#sharing-host-warning");
     await expect(warning).toContainText("This container can control the host");
     await expect(warning).toContainText("Share it only as Can see it, or with people you would trust with the host.");
+    await expect(page.locator("#share-form select[name=level]")).toHaveValue("see");
     // An ordinary server carries no warning.
     await openServer(page, "Survival");
     await page.locator(".section-tabs").getByRole("link", { name: "Sharing" }).click();
     await expect(page.locator("#sharing")).toBeVisible();
     await expect(page.locator("#sharing-host-warning")).toHaveCount(0);
+    await expect(page.locator("#share-form select[name=level]")).toHaveValue("run");
   });
 });
