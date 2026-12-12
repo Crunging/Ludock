@@ -431,14 +431,16 @@ templ OverviewLive(d ServerDetail) {
 				<dd>
 					if d.Row.Address != "" {
 						@CopyAddress(d.Row.Address, server.DisplayName)
-						if server.Connection.Source != "label" && server.Connection.Host == "" {
+						if server.Connection.Host == "" {
 							<span class="muted">Using this page’s address</span>
 						}
 					} else {
 						No join address
 					}
 				</dd>
-				@addressHelp(server, d.Admin)
+				if d.Admin && server.BindingStatus == "active" {
+					@joinAddressEditor(d.Row)
+				}
 				if d.PlayerNote != "" {
 					<dt>Note for players</dt>
 					<dd class="player-note">{ d.PlayerNote }</dd>
@@ -600,9 +602,15 @@ templ overviewDetails(d ServerDetail) {
 				<dt>Health check</dt>
 				<dd>{ healthStates[server.Health] }</dd>
 			}
-			if d.Row.Address != "" && server.Connection.Source == "label" {
-				<dt>Address</dt>
-				<dd>Set by the ludock.address label</dd>
+			if server.Connection != nil {
+				switch server.Connection.Source {
+					case "panel":
+						<dt>Address</dt>
+						<dd>Set in Ludock for this server</dd>
+					case "label":
+						<dt>Address</dt>
+						<dd>Set by the ludock.address label</dd>
+				}
 			}
 			if d.Admin {
 				<dt>Ports</dt>
@@ -1255,20 +1263,46 @@ templ removeButton(server servers.View, detail string) {
 	</div>
 }
 
-templ addressHelp(server servers.View, admin bool) {
-	if admin && server.AddressHint != "" {
-		<dd>
-			<details id={ "address-help-" + server.ID } data-keep-open>
-				<summary class="text-link">
-					if server.Connection == nil {
-						Why no address?
-					} else {
-						Check address label
-					}
-				</summary>
-				<p class="section-note">{ server.AddressHint }</p>
-				<p>For host networking, a proxy or another address, set the <code>ludock.address</code> label to what players type (for example, <code>play.example.com:30000</code>) and recreate the container. This only changes what Ludock displays.</p>
-			</details>
-		</dd>
+templ joinAddressEditor(row ServerRow) {
+	{{ server := row.Server }}
+	// An automatic address must stay automatic when the form is saved untouched.
+	{{ saved := "" }}
+	if server.Connection != nil && server.Connection.Source == "panel" {
+		{{ saved = row.Address }}
 	}
+	<dd>
+		<details id={ "address-help-" + server.ID } data-keep-draft>
+			<summary class="text-link">
+				switch {
+					case server.AddressHint == "":
+						Edit join address
+					case server.Connection == nil:
+						Why no address?
+					default:
+						Check address label
+				}
+			</summary>
+			if server.AddressHint != "" {
+				<p class="section-note">{ server.AddressHint }</p>
+			}
+			<form class="stack-form" method="post" hx-post={ "/servers/" + server.ID + "/join-address" } hx-target="#join-address-result">
+				<input type="hidden" name="bindingRevision" value={ strconv.FormatInt(server.BindingRevision, 10) }/>
+				<input type="hidden" name="previousAddress" value={ saved }/>
+				<label>
+					Join address
+					<input name="address" value={ saved } maxlength="300" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="play.example.com:30000" aria-describedby="join-address-help"/>
+				</label>
+				<p class="muted" id="join-address-help">
+					Enter exactly what players type for this server. This only changes what Ludock shows.
+					if server.AddressLabel != nil {
+						Leave blank to use the <code>ludock.address</code> label.
+					} else {
+						Leave blank to detect the address automatically.
+					}
+				</p>
+				<button class="secondary-btn" type="submit">Save address</button>
+				<div id="join-address-result" aria-live="polite"></div>
+			</form>
+		</details>
+	</dd>
 }

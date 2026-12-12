@@ -185,9 +185,8 @@ func (s *Service) SetConnectionHost(ctx context.Context, adminID, tokenHash, hos
 	})
 }
 
-// Connection is the address players use. A "label" source is the owner's
-// exact ludock.address; "detected" uses the published game port, with an
-// empty host until an administrator sets one.
+// Connection is the address players use. A per-server "panel" address takes
+// precedence over the "label", then the "detected" address with the published port.
 type Connection struct {
 	Host   string
 	Port   int
@@ -305,7 +304,10 @@ func (s *Service) view(ctx context.Context, d *details, logical identity.Server,
 	}
 	// Labels configure integration internals and are never shown.
 	view.Labels = map[string]string{}
-	if container != nil && container.AddressLabel != nil {
+	if saved := games.ParseAddress(logical.JoinAddress); logical.Status == identity.StatusActive && saved != nil {
+		view.Connection = &Connection{Host: saved.Host, Port: saved.Port, Source: "panel"}
+		view.AddressHint = ""
+	} else if container != nil && container.AddressLabel != nil {
 		view.Connection = &Connection{Host: container.AddressLabel.Host, Port: container.AddressLabel.Port, Source: "label"}
 	} else if container != nil && container.ConnectPort > 0 {
 		if d.host == nil {

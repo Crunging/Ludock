@@ -335,6 +335,7 @@ func (j *Jobs) TakeOver(ctx context.Context, actor *db.SessionUser, tokenHash, f
 			"UPDATE operations SET server_id=?1 WHERE server_id=?2",
 			"UPDATE audit_log SET target_id=?1 WHERE target_type='server' AND target_id=?2",
 			"UPDATE logical_servers SET player_note=(SELECT player_note FROM logical_servers WHERE id=?2) WHERE id=?1 AND player_note=''",
+			"UPDATE logical_servers SET join_address=(SELECT join_address FROM logical_servers WHERE id=?2) WHERE id=?1 AND join_address=''",
 			"DELETE FROM availability WHERE server_id=?2",
 			"DELETE FROM logical_servers WHERE id=?2",
 		} {

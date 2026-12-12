@@ -17,6 +17,7 @@ import (
 	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
+	"github.com/Crunging/Ludock/internal/games"
 	"github.com/Crunging/Ludock/internal/history"
 	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/monitor"
@@ -425,16 +426,42 @@ func (s *Server) configureAvailability(w http.ResponseWriter, r *http.Request, r
 	render(w, r, http.StatusOK, views.Alert("success", "Monitoring settings saved."))
 }
 
+func (s *Server) saveJoinAddress(w http.ResponseWriter, r *http.Request, request *Request) {
+	address := strings.TrimSpace(r.PostFormValue("address"))
+	revision, err := strconv.ParseInt(r.PostFormValue("bindingRevision"), 10, 64)
+	if err != nil || !r.PostForm.Has("address") || !r.PostForm.Has("previousAddress") {
+		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Reload the page to edit the join address."))
+		return
+	}
+	if address != "" {
+		parsed := games.ParseAddress(address)
+		if parsed == nil {
+			s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Enter the host name or IP address players use, with a port if needed. For example, play.example.com:30000."))
+			return
+		}
+		address = views.ConnectAddress(&servers.Connection{Host: parsed.Host, Port: parsed.Port}, "")
+	}
+	// Live refreshes preserve an open draft, even after a replacement or another admin's edit.
+	s.saveJoinDetail(w, r, request, "server.address.changed",
+		"UPDATE logical_servers SET join_address=? WHERE id=? AND status='active' AND join_address=? AND binding_revision=?",
+		address, r.PathValue("id"), r.PostFormValue("previousAddress"), revision)
+}
+
 func (s *Server) savePlayerNote(w http.ResponseWriter, r *http.Request, request *Request) {
-	ctx := r.Context()
-	id := r.PathValue("id")
 	note := strings.ReplaceAll(r.PostFormValue("note"), "\r\n", "\n")
 	if !utf8.ValidString(note) || strings.ContainsRune(note, '\x00') || utf8.RuneCountInString(note) > 500 {
 		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Enter a note of up to 500 characters."))
 		return
 	}
+	s.saveJoinDetail(w, r, request, "server.note.changed",
+		"UPDATE logical_servers SET player_note=? WHERE id=?", note, r.PathValue("id"))
+}
+
+func (s *Server) saveJoinDetail(w http.ResponseWriter, r *http.Request, request *Request, action, update string, args ...any) {
+	ctx := r.Context()
+	id := r.PathValue("id")
 	err := s.App.DB.AdminMutation(ctx, request.User().ID, request.Principal.TokenHash, db.Now(), func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "UPDATE logical_servers SET player_note=? WHERE id=?", note, id)
+		result, err := tx.ExecContext(ctx, update, args...)
 		if err != nil {
 			return err
 		}
@@ -443,15 +470,19 @@ func (s *Server) savePlayerNote(w http.ResponseWriter, r *http.Request, request 
 			return err
 		}
 		if count == 0 {
+			if action == "server.address.changed" {
+				return apperr.New("ADDRESS_CHANGED", 409, "The server or its join address changed. Reload to see the latest address before saving.")
+			}
 			return apperr.New("NOT_FOUND", 404, "Server not found")
 		}
-		return s.App.DB.WriteAudit(ctx, tx, db.AuditEntry{UserID: request.User().ID, Action: "server.note.changed",
+		return s.App.DB.WriteAudit(ctx, tx, db.AuditEntry{UserID: request.User().ID, Action: action,
 			TargetType: "server", TargetID: id, IPAddress: request.Client.IP})
 	})
 	if err != nil {
 		s.fail(w, r, request, authz.AdminMutationError(err))
 		return
 	}
+	go s.App.Events.Changed(context.Background(), id)
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusOK)
 }

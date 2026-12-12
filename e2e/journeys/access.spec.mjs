@@ -48,13 +48,31 @@ test("sharing a server with someone new by invite link, and what they can see", 
   await pal.getByRole("button", { name: "Save and sign in" }).click();
   await expect(pal.locator(".server-row")).toHaveCount(1);
   const row = serverRow(pal, "Survival");
-  await expect(row.getByRole("button", { name: "Copy address for Survival" })).toBeVisible();
+  const copy = row.getByRole("button", { name: "Copy address for Survival" });
+  await expect(copy).toBeVisible();
+  const detected = await copy.getAttribute("data-copy");
+
+  // A friend with the page already open gets the address they can use.
+  const editAddress = admin.getByText("Edit join address", { exact: true });
+  const address = admin.getByRole("textbox", { name: "Join address" });
+  const saveAddress = admin.getByRole("button", { name: "Save address" });
+  await editAddress.click();
+  await expect(address).toHaveValue("");
+  await address.fill("play.example.com:30000");
+  await saveAddress.click();
+  await expect(copy).toHaveAttribute("data-copy", "play.example.com:30000");
   await expect(row.getByRole("button", { name: "Stop" })).toHaveCount(0);
   await expect(row.getByRole("link", { name: "Console" })).toHaveCount(0);
   await pal.getByRole("link", { name: "Survival", exact: true }).click();
   await expect(pal.locator(".section-tabs").getByRole("link")).toHaveText(["Overview", "Activity"]);
   await expect(pal.locator(".player-note")).toHaveText(note, { useInnerText: true });
-  await expect(pal.locator("[name=note], [data-keep-draft]")).toHaveCount(0);
+  await expect(pal.locator("[name=note], [name=address], [data-keep-draft]")).toHaveCount(0);
+  await expect(pal.locator(".copy-address code")).toHaveText("play.example.com:30000");
+  await editAddress.click();
+  await expect(address).toHaveValue("play.example.com:30000");
+  await address.fill("");
+  await saveAddress.click();
+  await expect(pal.locator(".copy-address code")).toHaveText(detected);
   await admin.getByText("Edit note for players", { exact: true }).click();
   await expect(editor).toHaveValue(note);
   await editor.fill("");
