@@ -90,6 +90,12 @@ test("a new game pauses shared access until an administrator confirms it", async
     await expect(notice.getByRole("heading", { name: "This server changed in Docker" })).toBeVisible();
     await expect(adminPage.locator("#sharing-help")).toContainText("An administrator must confirm the change");
 
+    const level = adminPage.getByLabel("Access for friend");
+    await level.selectOption("see");
+    await adminPage.locator(".share-row").getByRole("button", { name: "Save" }).click();
+    await expect(adminPage.locator("#sharing .alert--error")).toContainText("The server changed in Docker");
+    await expect(level).toHaveValue("custom");
+
     // The administrator keeps full use of the server and sees why sharing
     // is paused.
     // Pages reuse discovery for two seconds; Docker's events refresh it.

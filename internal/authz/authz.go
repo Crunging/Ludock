@@ -584,12 +584,12 @@ func (s *Service) Sharing(ctx context.Context, serverID string) ([]Share, error)
 // actor's session and administrator role are rechecked inside the
 // transaction.
 func (s *Service) Share(ctx context.Context, actor *db.SessionUser, tokenHash, userID, serverID string, capabilities []Capability) error {
-	return s.ShareFrom(ctx, actor, tokenHash, userID, serverID, nil, capabilities)
+	return s.ShareFrom(ctx, actor, tokenHash, userID, serverID, nil, nil, capabilities)
 }
 
-// ShareFrom checks the access shown when the form opened. An empty slice
-// expects no access. A nil slice skips the check for an explicit removal.
-func (s *Service) ShareFrom(ctx context.Context, actor *db.SessionUser, tokenHash, userID, serverID string, previous, capabilities []Capability) error {
+// ShareFrom checks the binding and access shown when the form opened.
+// An empty slice expects no access. An explicit removal skips both checks.
+func (s *Service) ShareFrom(ctx context.Context, actor *db.SessionUser, tokenHash, userID, serverID string, revision *int64, previous, capabilities []Capability) error {
 	administrator, err := s.AssertAdministrator(ctx, actor)
 	if err != nil {
 		return err
@@ -608,7 +608,7 @@ func (s *Service) ShareFrom(ctx context.Context, actor *db.SessionUser, tokenHas
 				return apperr.New("SHARING_CHANGED", 409, "This person’s access changed. Review the current list before saving again.")
 			}
 		}
-		return s.ShareIn(ctx, tx, administrator.ID, userID, serverID, capabilities)
+		return s.ShareIn(ctx, tx, administrator.ID, userID, serverID, revision, capabilities)
 	})
 	if err != nil {
 		return AdminMutationError(err)
@@ -618,7 +618,7 @@ func (s *Service) ShareFrom(ctx context.Context, actor *db.SessionUser, tokenHas
 }
 
 // ShareIn is Share inside a db.AdminMutation, such as one creating the member.
-func (s *Service) ShareIn(ctx context.Context, tx *sql.Tx, adminID, userID, serverID string, input []Capability) error {
+func (s *Service) ShareIn(ctx context.Context, tx *sql.Tx, adminID, userID, serverID string, revision *int64, input []Capability) error {
 	capabilities, err := validCapabilities(input)
 	if err != nil {
 		return err
@@ -634,13 +634,18 @@ func (s *Service) ShareIn(ctx context.Context, tx *sql.Tx, adminID, userID, serv
 	if db.Role(role) != db.RoleMember {
 		return invalidGrant("Administrators can already use every server")
 	}
-	var exists int
-	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM logical_servers WHERE id = ? AND NOT ("+identity.RemovedServer+")",
-		serverID).Scan(&exists); err != nil {
+	var current int64
+	err = tx.QueryRowContext(ctx, "SELECT binding_revision FROM logical_servers WHERE id = ? AND NOT ("+identity.RemovedServer+")",
+		serverID).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrServerNotFound
+	}
+	if err != nil {
 		return err
 	}
-	if exists == 0 {
-		return ErrServerNotFound
+	// A replacement before the first grant has no sharing to pause.
+	if revision != nil && current != *revision {
+		return apperr.New("SHARING_CHANGED", 409, "The server changed in Docker. Review it before sharing again.")
 	}
 	details := map[string]any{"userId": userID, "capabilities": capabilities}
 	if len(capabilities) == 0 {
