@@ -213,6 +213,10 @@ templ DetailUpdate(d ServerDetail) {
 		@Partial("#server-tabs", "outerMorph") {
 			@serverTabs(d)
 		}
+	} else if d.Tab == "sharing" {
+		@Partial("#sharing-help", "outerMorph") {
+			@sharingHelp(d.Row.Server.BindingStatus, d.Row.Server.SharingPaused)
+		}
 	}
 }
 

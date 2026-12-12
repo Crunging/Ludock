@@ -140,8 +140,12 @@ link beside the address. Everyone you share the server with can read it.
 
 **Custom** picks exactly which of those actions someone has. Restoring,
 downloading, and deleting backups, updates, the Shell, monitoring settings, and
-adding or removing servers stay with administrators. Changes to sharing take
-effect at once, including in pages and consoles the person has open.
+adding or removing servers stay with administrators.
+
+Changes apply to pages and consoles your friend already has open. Ludock
+saves their access even if they can't use the server yet. It needs to find
+exactly one matching container, and if sharing is paused, an administrator
+must confirm the change to the game or data folders.
 
 On **Sharing**, pick a new level and choose **Save**, or choose **Stop sharing**.
 If someone changed or removed the person's access while the tab was open,

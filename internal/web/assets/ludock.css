@@ -1116,6 +1116,7 @@ td > .cancel-form { display: block; margin-top: 6px; }
 .user-row__reach ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .user-row__reach li { overflow-wrap: anywhere; }
 .sharing { display: grid; gap: 18px; }
+.sharing > .section-lede,
 .sharing > .section-note { margin: 0; }
 .share-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .share-row {

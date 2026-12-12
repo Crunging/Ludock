@@ -21,7 +21,8 @@ func (s *Server) sharingView(r *http.Request, request *Request, serverID string)
 	if err != nil {
 		return views.SharingView{}, err
 	}
-	v := views.SharingView{ServerID: server.ID, ServerName: server.DisplayName}
+	v := views.SharingView{ServerID: server.ID, ServerName: server.DisplayName,
+		BindingStatus: server.Status, SharingPaused: server.SharingPaused}
 	container, found := current[server.ContainerID]
 	v.ControlsHost = container.ControlsHost
 	v.HostAccessUnknown = discoveryErr != nil || !found
@@ -99,7 +100,7 @@ func (s *Server) share(r *http.Request, request *Request, serverID, person, user
 			return "", nil, err
 		}
 		go s.App.Events.SharingChanged(context.Background(), person, serverID)
-		return "Shared with " + s.username(r, person, "them") + ". They can use it right away.", nil, nil
+		return "Shared with " + s.username(r, person, "them") + ".", nil, nil
 	}
 	if _, ok := auth.RequestOrigin(r); !ok {
 		return "", nil, errNoOrigin
