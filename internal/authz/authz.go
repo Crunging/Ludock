@@ -364,36 +364,41 @@ func PausedMessage(name string) string {
 	return name + " is paused until an administrator confirms a change to it"
 }
 
-// Paused lists the servers shared with a member that a change to their game
-// or data folders paused.
-func (s *Service) Paused(ctx context.Context, actor *db.SessionUser) ([]identity.Server, error) {
+// InactiveShares names only servers waiting for confirmation. Other
+// unavailable shares change the empty list without identifying a server.
+func (s *Service) InactiveShares(ctx context.Context, actor *db.SessionUser) (paused []identity.Server, unavailable bool, err error) {
 	user, err := s.CurrentActor(ctx, actor)
 	if err != nil || user == nil || user.Role == db.RoleAdmin {
-		return nil, err
+		return nil, false, err
 	}
 	// The pause outlasts the container being gone for a while, such as
 	// between a compose down and up.
 	rows, err := s.DB.QueryContext(ctx, `SELECT g.capabilities_json, `+identity.ServerColumns("s")+` FROM server_grants g
-    JOIN logical_servers s ON s.id = g.server_id WHERE g.user_id = ? AND s.sharing_paused = 1 AND NOT (`+identity.RemovedServer+`)
+    JOIN logical_servers s ON s.id = g.server_id WHERE g.user_id = ? AND (s.sharing_paused = 1 OR s.status <> 'active')
+      AND NOT (`+identity.RemovedServer+`)
     ORDER BY s.panel_name, s.id`, user.ID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer rows.Close()
-	var paused []identity.Server
 	for rows.Next() {
 		var raw string
 		server, err := identity.ScanServer(rows, &raw)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		unpaused := *server
 		unpaused.Status, unpaused.SharingPaused = identity.StatusActive, false
-		if slices.Contains(roleCapabilities(user, &unpaused, parseCapabilities(raw)), ServerView) {
+		if !slices.Contains(roleCapabilities(user, &unpaused, parseCapabilities(raw)), ServerView) {
+			continue
+		}
+		if server.SharingPaused {
 			paused = append(paused, *server)
+		} else {
+			unavailable = true
 		}
 	}
-	return paused, rows.Err()
+	return paused, unavailable, rows.Err()
 }
 
 // unseen is why a server is hidden from a member: paused for them, their
@@ -409,7 +414,7 @@ func (s *Service) unseen(ctx context.Context, actor *db.SessionUser, server *ide
 	if user == nil || user.Role == db.RoleAdmin {
 		return ErrServerNotFound
 	}
-	paused, err := s.Paused(ctx, user)
+	paused, _, err := s.InactiveShares(ctx, user)
 	if err != nil {
 		return err
 	}

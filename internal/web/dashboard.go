@@ -52,10 +52,11 @@ func (s *Server) serverList(r *http.Request, request *Request, fullPage bool) vi
 	}
 	list.Total = len(all)
 	if !list.Admin {
-		paused, err := s.App.Authz.Paused(ctx, request.User())
+		paused, unavailable, err := s.App.Authz.InactiveShares(ctx, request.User())
 		if err != nil {
-			log.Warn("Could not list paused servers")
+			log.Warn("Could not read unavailable shares")
 		}
+		list.ShareUnavailable = unavailable
 		for _, server := range paused {
 			list.Paused = append(list.Paused, authz.PausedMessage(server.DisplayName)+".")
 		}
