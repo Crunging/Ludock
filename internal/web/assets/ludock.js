@@ -250,6 +250,7 @@
       button.removeAttribute("data-idle-label");
       button.disabled = false;
       if (button.matches("[data-save-changes]") && button.form) updateSave(button);
+      if (button.form) confirmations(button.form);
     }
     var form = ctx.request.form;
     if (ctx.response && ctx.response.status < 400 && form && form.matches("dialog form[data-close-on-success]")) {
@@ -342,7 +343,7 @@
     (root || document).querySelectorAll("input[data-confirm-value]").forEach(function (input) {
       var name = input.getAttribute("data-confirm-value");
       var button = input.form && input.form.querySelector("button[type=submit]");
-      if (button) button.disabled = input.value !== name;
+      if (button) button.disabled = button.hasAttribute("data-idle-label") || input.value !== name;
       var wrong = input.value !== "" && input.value !== name && (input === left || name.indexOf(input.value) !== 0);
       var note = input.parentElement.querySelector("[data-confirm-mismatch]");
       if (wrong && !note) {
