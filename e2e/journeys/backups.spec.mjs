@@ -443,7 +443,7 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   const rows = page.locator("#backup-list tbody tr");
   const href = await rows.first().getByRole("link", { name: "Download", includeHidden: true }).getAttribute("href");
   const id = href.split("/")[4];
-  const row = page.locator("#backup-list tbody tr", { has: page.locator(`a[href="${href}"]`) });
+  const row = page.locator("#backup-list tbody tr", { has: page.locator(`a[href^="${href}"]`) });
   await expect(async () => {
     await page.reload();
     await expect(row).toContainText("Second copy saved", { timeout: 1_000 });
@@ -503,10 +503,12 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await expect(second).toBeVisible();
   await page.getByRole("link", { name: "Dismiss" }).click();
   await expect(page.locator("#selected-operation")).toHaveCount(0);
+  await expect(row.getByRole("link", { name: "Download second copy", includeHidden: true })).toHaveAttribute("href", `${href}?copy=1`);
   await row.getByRole("link", { name: /^Second copy passed/ }).click();
   const [intact] = await Promise.all([page.waitForEvent("download"), second.click()]);
   expect(readFileSync(await intact.path())).toEqual(readFileSync(copy));
-  await page.locator("#selected-operation").getByRole("link", { name: "Browse second copy" }).click();
+  await expect(page.locator("#selected-operation").getByRole("link", { name: "Browse second copy" })).toBeVisible();
+  await (await menuItem(row, "link", "Browse second copy")).click();
   await expect(page.locator(".backup-browser")).toContainText("browsing the second copy");
   await page.getByRole("link", { name: "village", exact: true }).click();
   const file = page.locator("#backup-folder .file-row", { hasText: "level.dat" });
