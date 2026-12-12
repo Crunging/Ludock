@@ -1,11 +1,11 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/attention"
@@ -75,11 +75,11 @@ func (s *Server) takeOvers(ctx context.Context, items []attention.Item) map[stri
 // then removes the missing one.
 func (s *Server) takeOver(w http.ResponseWriter, r *http.Request, request *Request) {
 	ctx := r.Context()
-	from, to := r.PathValue("id"), r.PostFormValue("to")
-	// A suggestion is for the target as the page showed it; a pick has none.
-	revision, err := strconv.ParseInt(cmp.Or(r.PostFormValue("bindingRevision"), "-1"), 10, 64)
-	if err != nil || !identity.ValidID(from) || !identity.ValidID(to) {
-		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Choose the server it is now."))
+	from := r.PathValue("id")
+	to, binding, _ := strings.Cut(r.PostFormValue("to"), "/")
+	revision, err := strconv.ParseInt(binding, 10, 64)
+	if err != nil || revision < 0 || !identity.ValidID(from) || !identity.ValidID(to) {
+		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Reload the page and choose the server it is now."))
 		return
 	}
 	done, err := s.App.Jobs.TakeOver(ctx, request.User(), request.Principal.TokenHash, from, to, revision, request.Client.IP)

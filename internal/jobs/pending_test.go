@@ -147,8 +147,9 @@ func TestTakeOverFinishesStoppedRestore(t *testing.T) {
 				t.Fatal(err)
 			}
 			var renamed string
-			f.jobs.DB.QueryRow("SELECT id FROM logical_servers WHERE id<>? AND status='active'", f.serverID).Scan(&renamed)
-			if _, err := f.jobs.TakeOver(ctx, f.admin, f.adminSession, f.serverID, renamed, -1, ""); err != nil {
+			var revision int64
+			f.jobs.DB.QueryRow("SELECT id, binding_revision FROM logical_servers WHERE id<>? AND status='active'", f.serverID).Scan(&renamed, &revision)
+			if _, err := f.jobs.TakeOver(ctx, f.admin, f.adminSession, f.serverID, renamed, revision, ""); err != nil {
 				t.Fatal(err)
 			}
 			f.serverID = renamed
