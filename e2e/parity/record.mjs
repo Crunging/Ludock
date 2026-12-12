@@ -93,6 +93,7 @@ export async function record({ page, line, observer, ready, bot, commandsBin, fi
   const addr = await texts(row.locator(".copy-address code"));
   line("connect", addr.length ? addr[0].replace(/^(?:127\.0\.0\.1|localhost)(?=:|$)/, "<host>") : "no public port");
   const checklist = page.locator(".checklist__item");
+  await expect(checklist.first()).toBeAttached(wait);
   for (const item of await checklist.all()) {
     const label = await item.locator("strong").first().textContent();
     if (/backup|back up|restart|address|add the servers/i.test(label)) {
