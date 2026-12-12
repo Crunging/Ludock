@@ -216,11 +216,12 @@ type View struct {
 	BindingRevision int64
 	CustomName      string
 	DetectedName    string
-	// SharingPaused is set only on administrators' views.
-	SharingPaused   bool
-	Permissions     []authz.Capability
-	ActiveOperation *ActiveOperation
-	LatestBackup    *BackupSummary
+	// SharingPaused and UnrecognizedImage are set only on administrators' views.
+	SharingPaused     bool
+	UnrecognizedImage bool
+	Permissions       []authz.Capability
+	ActiveOperation   *ActiveOperation
+	LatestBackup      *BackupSummary
 	// NoDataFolders: Docker shows no writable data folder Ludock could back
 	// up, which only the server's own definition can change.
 	NoDataFolders bool
@@ -293,11 +294,14 @@ func (s *Service) readDetails(ctx context.Context, actor *db.SessionUser, server
 	return d, rows.Err()
 }
 
-func (s *Service) view(ctx context.Context, d *details, logical identity.Server, permissions []authz.Capability, container *Container) *View {
+func (s *Service) view(ctx context.Context, d *details, logical identity.Server, permissions []authz.Capability, current map[string]Container) *View {
 	view := &View{ID: logical.ID, BindingStatus: logical.Status, BindingRevision: logical.BindingRevision, Permissions: permissions,
-		SharingPaused: d.admin && logical.SharingPaused}
-	if container != nil {
-		view.Container = *container
+		SharingPaused:     d.admin && logical.SharingPaused,
+		UnrecognizedImage: d.admin && current != nil && logical.Status == identity.StatusMissing && s.Observer.UnrecognizedImage(logical.ExternalIdentity)}
+	var container *Container
+	if found, ok := current[logical.ContainerID]; ok && logical.ContainerID != "" {
+		container = &found
+		view.Container = found
 		view.DisplayName = logical.DisplayName
 		s.present(ctx, logical.ID, &view.Container)
 	} else {
@@ -380,11 +384,7 @@ func (s *Service) listViews(ctx context.Context, actor *db.SessionUser, current 
 		if !slices.Contains(permissions[server.ID], authz.ServerView) {
 			continue
 		}
-		var container *Container
-		if found, ok := current[server.ContainerID]; ok && server.ContainerID != "" {
-			container = &found
-		}
-		views = append(views, *s.view(ctx, d, server, permissions[server.ID], container))
+		views = append(views, *s.view(ctx, d, server, permissions[server.ID], current))
 	}
 	return views, nil
 }
@@ -494,11 +494,10 @@ func (s *Service) snapshot(ctx context.Context, actor *db.SessionUser, id string
 	if err != nil {
 		return nil, err
 	}
-	var container *Container
-	if found, ok := current[logical.ContainerID]; ok && !unavailable && logical.ContainerID != "" {
-		container = &found
+	if unavailable {
+		current = nil
 	}
-	view := s.view(ctx, d, *logical, permissions, container)
+	view := s.view(ctx, d, *logical, permissions, current)
 	if unavailable {
 		view.State, view.Status, view.Health, view.StateSince, view.Exit = "unknown", "Live status unavailable", "", 0, nil
 		stats = nil

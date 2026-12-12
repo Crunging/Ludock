@@ -29,7 +29,8 @@ type Item struct {
 	ServerID   string
 	ServerName string
 	// binding
-	BindingStatus identity.Status
+	BindingStatus     identity.Status
+	UnrecognizedImage bool
 	// availability
 	State string
 	// OutageStartedAt is when the outage began as Docker reports it.
@@ -90,7 +91,8 @@ type Service struct {
 	// Notify, when set, raises destinations that are failing.
 	Notify *notify.Service
 	// Refresh reconciles discovery first.
-	Refresh func(ctx context.Context) error
+	Refresh           func(ctx context.Context) error
+	UnrecognizedImage func(external string) bool
 	// Ludock, when set, is a failed update of Ludock itself for
 	// administrators, with Reason, Version, and Since, or nil.
 	Ludock func(ctx context.Context) *Item
@@ -134,6 +136,9 @@ func (s *Service) List(ctx context.Context, actor *db.SessionUser, now int64) (*
 		if server.Status != identity.StatusActive {
 			item := base
 			item.ID, item.Kind, item.BindingStatus = "binding:"+server.ID, "binding", server.Status
+			if !unavailable && server.Status == identity.StatusMissing && current != nil && current.Role == db.RoleAdmin && s.UnrecognizedImage != nil {
+				item.UnrecognizedImage = s.UnrecognizedImage(server.ExternalIdentity)
+			}
 			result.Items = append(result.Items, item)
 		}
 		if server.SharingPaused && current != nil && current.Role == db.RoleAdmin {

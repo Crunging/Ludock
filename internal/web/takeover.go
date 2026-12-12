@@ -19,7 +19,7 @@ import (
 // the active server Ludock found after it with the same game and data
 // folders, which is very likely it under a new name, or else the active
 // servers of its game. It is nil when nothing is plausible.
-func (s *Server) takeOverOffer(ctx context.Context, from *identity.Server, all []identity.Server) *views.TakeOver {
+func (s *Server) takeOverOffer(ctx context.Context, from *identity.Server, all []identity.Server, unrecognizedImage bool) *views.TakeOver {
 	if from == nil || from.Status != identity.StatusMissing {
 		return nil
 	}
@@ -36,7 +36,8 @@ func (s *Server) takeOverOffer(ctx context.Context, from *identity.Server, all [
 			offer.Others = append(offer.Others, target)
 		}
 	}
-	if len(likely) == 1 {
+	// A container still using the old identity makes a rename uncertain.
+	if len(likely) == 1 && !unrecognizedImage {
 		offer.Likely = &likely[0]
 	} else {
 		offer.Others = append(likely, offer.Others...)
@@ -61,7 +62,7 @@ func (s *Server) takeOvers(ctx context.Context, items []attention.Item) map[stri
 	offers := map[string]*views.TakeOver{}
 	for _, item := range items {
 		if index := slices.IndexFunc(all, func(server identity.Server) bool { return server.ID == item.ServerID }); index >= 0 && item.Kind == "binding" {
-			if offer := s.takeOverOffer(ctx, &all[index], all); offer != nil && offer.Likely != nil {
+			if offer := s.takeOverOffer(ctx, &all[index], all, item.UnrecognizedImage); offer != nil && offer.Likely != nil {
 				offers[item.ServerID] = offer
 			}
 		}

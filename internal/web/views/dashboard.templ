@@ -492,10 +492,11 @@ templ ServerCard(row ServerRow) {
 			<a class="server-row__name" id={ "server-" + server.ID } href={ templ.SafeURL("/servers/" + server.ID) }>{ server.DisplayName }</a>
 			<span class="server-row__game">{ server.GameName }</span>
 			// A server without exactly one container has no Docker state of its own.
-			if guidance := StateGuidance(server.State, row.CanStop); guidance != "" && BindingNote(string(server.BindingStatus)) == "" {
+			{{ note := BindingNote(server.BindingStatus, server.UnrecognizedImage) }}
+			if guidance := StateGuidance(server.State, row.CanStop); guidance != "" && note == "" {
 				<p class="server-row__note">{ guidance }</p>
 			}
-			if note := BindingNote(string(server.BindingStatus)); note != "" {
+			if note != "" {
 				<p class="server-row__warning">{ note }</p>
 			} else if server.SharingPaused {
 				<p class="server-row__note">Changed in Docker. Sharing is paused until you confirm.</p>
@@ -668,7 +669,7 @@ var scheduleReasons = map[string]string{
 	"owner_access_removed":  "The owner no longer has schedule access.",
 	"action_access_removed": "The owner no longer has access to this action.",
 	"sharing_paused":        "Waiting for an administrator to confirm the server’s change.",
-	"binding_unavailable":   "Ludock can’t find the server in Docker.",
+	"binding_unavailable":   "The schedule waits until Ludock can manage this server again.",
 	"unavailable":           "Review the schedule settings and server state.",
 }
 
@@ -701,6 +702,9 @@ func describeAttention(item attention.Item) attentionText {
 	case "schedule":
 		return attentionText{ActionLabel(item.Action) + " schedule suspended", path + "?tab=schedules&schedule=" + item.ScheduleID, "Review schedule"}
 	case "binding":
+		if item.UnrecognizedImage {
+			return attentionText{"Image not recognized", "/?add=1#missing-server", "Review containers"}
+		}
 		title := "Server missing in Docker"
 		if item.BindingStatus == "ambiguous" {
 			title = "More than one container for this server"
@@ -793,7 +797,11 @@ templ attentionDetail(item attention.Item) {
 		case "memory":
 			<span class="muted">Over { WholePercent(item.Percent) } of its memory limit since @Time(item.Since, "", "")<span>.</span></span>
 		case "binding":
-			<span class="muted">Check it with the tool that runs it, such as Compose or Portainer, then refresh.</span>
+			if item.UnrecognizedImage {
+				<span class="muted">Docker lists a matching container. Check the game before adding it back.</span>
+			} else {
+				<span class="muted">Check it with the tool that runs it, such as Compose or Portainer, then refresh.</span>
+			}
 		case "sharing":
 			<span class="muted">Its game or data folders changed. People you shared it with can’t use it until you confirm.</span>
 		default:

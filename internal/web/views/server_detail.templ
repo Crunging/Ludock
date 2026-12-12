@@ -290,8 +290,13 @@ templ DetailLive(d ServerDetail) {
 			}
 		} else if d.Removed {
 			@Alert("info", RemovedNote)
+		} else if server.UnrecognizedImage {
+			<div class="alert alert--error" role="alert">
+				{ BindingNote(server.BindingStatus, server.UnrecognizedImage) }
+				<a class="text-link" href="/?add=1#missing-server">Review containers</a>
+			</div>
 		} else {
-			<div class="alert alert--error" role="alert">{ BindingNote(string(server.BindingStatus)) } Controls come back once Docker has exactly one container for it.</div>
+			<div class="alert alert--error" role="alert">{ BindingNote(server.BindingStatus, server.UnrecognizedImage) } Controls come back once Docker has exactly one container for it.</div>
 		}
 		if server.SharingPaused && server.BindingStatus == identity.StatusActive {
 			@ConfirmChange(server.ID, server.BindingRevision)
@@ -336,11 +341,14 @@ const UndoBlockedNote = "An earlier restore of this server stopped partway, and 
 	"Put them back as they were where the server is defined, such as in Compose, then undo the restore from Needs attention."
 
 // BindingNote explains a server without exactly one container, or is empty.
-func BindingNote(status string) string {
+func BindingNote(status identity.Status, unrecognized bool) string {
 	switch status {
-	case "missing":
+	case identity.StatusMissing:
+		if unrecognized {
+			return "Docker lists a matching container, but Ludock doesn’t recognize its image."
+		}
 		return "Ludock can’t find this server’s container in Docker."
-	case "ambiguous":
+	case identity.StatusAmbiguous:
 		return "More than one container claims to be this server."
 	}
 	return ""
@@ -783,7 +791,7 @@ templ AvailabilityStatus(d ServerDetail) {
 					if d.DiscoveryUnavailable {
 						Unknown: Ludock can’t reach Docker
 					} else if server.BindingStatus != identity.StatusActive {
-						{ BindingNote(string(server.BindingStatus)) }
+						{ BindingNote(server.BindingStatus, server.UnrecognizedImage) }
 					} else if server.State != "running" {
 						{ lastSeenLabel(server.State) }
 					} else if a.State.LastState == monitor.NotAnswering {
@@ -856,7 +864,7 @@ func outageAdvice(row ServerRow) (lead, logs, tail string) {
 			act = ""
 		}
 	case "missing", "ambiguous":
-		return BindingNote(row.Server.State), "", ""
+		return BindingNote(identity.Status(row.Server.State), row.Server.UnrecognizedImage), "", ""
 	case "unknown", "":
 		return "Ludock can’t read its state from Docker right now.", "", ""
 	default:
@@ -1271,7 +1279,7 @@ templ RemoveServer(server servers.View) {
 			<p class="muted">Its <code>ludock.enable: "true"</code> label keeps this server in Ludock. To take it out, set the label to <code>"false"</code> where the container is defined and recreate it.</p>
 		} else if server.BindingStatus == identity.StatusMissing && server.LatestBackup != nil {
 			<p class="muted">{ servers.RemoveKeepsBackups }</p>
-		} else if server.BindingStatus == identity.StatusMissing {
+		} else if server.BindingStatus == identity.StatusMissing && !server.UnrecognizedImage {
 			<p class="muted">Ludock can’t find this server in Docker. Removing it takes it off the server list. If its container is created again with the same name, or the same Compose project and service, you can add it back from the server list, with its sharing and schedules.</p>
 			@removeButton(server, "It’s missing in Docker, so nothing changes there. It comes back only if you add its container again from the server list.")
 		} else {
