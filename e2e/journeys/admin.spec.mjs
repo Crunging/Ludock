@@ -82,7 +82,13 @@ test("checking the Docker connection under Settings", async ({ page }) => {
   await expect(page.getByRole("cell", { name: "Minecraft", exact: true })).toBeVisible();
 });
 
-test("changing the public address and backup limits", async ({ page }) => {
+test("changing the public address and backup limits", async ({ page, session }) => {
+  const dashboard = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
+  await dashboard.goto("/");
+  const survival = serverRow(dashboard, "Survival");
+  const detected = new URL(dashboard.url()).hostname + ":25565";
+  await expect(survival).toContainText(detected);
+
   await page.goto("/settings");
   const connection = page.locator("#connection-form");
   const address = connection.getByLabel("Public address");
@@ -93,16 +99,12 @@ test("changing the public address and backup limits", async ({ page }) => {
   await address.fill("192.168.1.256");
   await saveAddress.click();
   await expect(connection.locator(".alert--error")).toBeVisible();
-  await page.goto("/");
-  await expect(serverRow(page, "Survival")).toContainText("[2001:db8::1]:25565");
+  await expect(survival).toContainText("[2001:db8::1]:25565");
 
-  await page.goto("/settings");
   await address.fill("Play.Example.com");
   await saveAddress.click();
   await expect(connection.locator(".alert--success")).toHaveText("Server address saved.");
-
-  await page.goto("/");
-  await expect(serverRow(page, "Survival")).toContainText("play.example.com:25565");
+  await expect(survival).toContainText("play.example.com:25565");
 
   // Backup storage set itself up: the everyday tab says where backups go
   // and what they use, with the address and alerts; everything else waits
@@ -177,6 +179,7 @@ test("changing the public address and backup limits", async ({ page }) => {
   await page.locator("#connection-form").getByLabel("Public address").fill("");
   await page.locator("#connection-form").getByRole("button", { name: "Save address" }).click();
   await expect(page.locator("#connection-form .alert--success")).toHaveText("Server address cleared.");
+  await expect(survival).toContainText(detected);
 });
 
 test("someone made an administrator while a deletion is answering stays one", async ({ page }) => {

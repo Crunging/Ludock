@@ -161,8 +161,8 @@ func TestChangedReachesOnlyViewers(t *testing.T) {
 	}
 }
 
-// Alerts, a revoked share, and changes to servers with saved shares
-// reach different viewers without naming the servers.
+// Alerts, sharing changes and the public address reach different viewers
+// without naming the servers.
 func TestRefreshReachesIntendedViewers(t *testing.T) {
 	f := setup(t)
 	owner, allowed, denied := f.client(f.admin), f.client(f.friend), f.client(f.stranger)
@@ -188,6 +188,13 @@ func TestRefreshReachesIntendedViewers(t *testing.T) {
 		t.Fatal(events)
 	}
 	if len(owner.events()) != 3 || len(denied.events()) != 1 {
+		t.Fatal(owner.events(), denied.events())
+	}
+	f.hub.PublicAddressChanged(ctx)
+	if events := allowed.events(); len(events) != 2 || events[1].Action != "refresh" || events[1].ServerID != "" {
+		t.Fatal(events)
+	}
+	if len(owner.events()) != 4 || len(denied.events()) != 1 {
 		t.Fatal(owner.events(), denied.events())
 	}
 }

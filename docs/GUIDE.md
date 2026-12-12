@@ -399,7 +399,9 @@ core, and (for administrators) the ports, container, and image.
 
 By default, Ludock uses the host from **Settings → Server address** (or the
 one in your browser until you set it) and the port the container publishes
-for the game. For Minecraft Java, Counter-Strike 2, and Enshrouded, Ludock
+for the game. Saving or clearing that host updates open server lists and
+**Overview** pages. Servers with their own address keep it.
+For Minecraft Java, Counter-Strike 2, and Enshrouded, Ludock
 also checks for a custom game port in the container's environment.
 For port forwarding, a tunnel, or a Minecraft SRV record, set the address
 under **Overview → Connect**. This only changes what Ludock shows.

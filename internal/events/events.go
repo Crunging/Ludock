@@ -373,6 +373,22 @@ func (h *Hub) ServerListChanged(ctx context.Context, serverID string) {
 	})
 }
 
+// PublicAddressChanged asks each open page to recompute its own join
+// addresses. A cleared address depends on the host each viewer used.
+func (h *Hub) PublicAddressChanged(ctx context.Context) {
+	h.forEachViewer(ctx, func(subscriber *Subscriber, user *db.SessionUser) {
+		if user.Role != db.RoleAdmin {
+			grants, err := h.Authz.UserGrants(ctx, user.ID)
+			if err != nil || !slices.ContainsFunc(grants, func(grant authz.Grant) bool {
+				return subscriber.showsPlayers(grant.ServerID) && slices.Contains(grant.Capabilities, authz.ServerView)
+			}) {
+				return
+			}
+		}
+		subscriber.Send(Event{Action: "refresh", Time: time.Now().Unix()})
+	})
+}
+
 // NotifyAdmins tells administrators' open pages that something outside any one
 // server changed, such as whether alerts are being delivered.
 func (h *Hub) NotifyAdmins(ctx context.Context) {
