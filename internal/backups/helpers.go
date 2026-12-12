@@ -41,6 +41,26 @@ type Plan struct {
 // ErrNoRoots refuses a backup of a server with no data folder to copy.
 var ErrNoRoots = fail("NO_BACKUP_ROOTS", "Ludock found no data folder it can back up for this server. Its game data must be in a writable volume or folder mounted into its container.")
 
+var errNestedMount = fail("NESTED_BACKUP_MOUNT", "One of the server’s data folders has another mount inside it, which Ludock can’t back up as one folder. List folders without one inside in the ludock.files label, then try again.")
+
+// KnownProblem reports only what discovery or an earlier mount check established.
+// Preflight and the job still check the live server.
+func (s *Service) KnownProblem(id string, revision int64, c *servers.Container) *apperr.Error {
+	switch {
+	case c.AutoRemove:
+		return servers.ErrAutoRemove
+	case c.FolderProblem != nil:
+		return c.FolderProblem
+	case len(c.FileRoots) == 0:
+		return ErrNoRoots
+	case c.NestedMount:
+		return errNestedMount
+	case s.HostMounted(id, revision):
+		return ErrHostMount
+	}
+	return nil
+}
+
 // PlanRoots maps each data root to a private alias. Roots that contain a
 // nested mount or overlap on the Docker host are refused: they would collide
 // during restore staging.
@@ -56,7 +76,7 @@ func PlanRoots(context *servers.Context, own self.Info, readOnly bool) (*Plan, e
 	for _, root := range plan.Roots {
 		mounts := context.Observation.Mounts
 		if files.HoldsMount(root.Path, mounts) {
-			return nil, fail("NESTED_BACKUP_MOUNT", "One of the server’s data folders has another mount inside it, which Ludock can’t back up as one folder. List folders without one inside in the ludock.files label, then try again.")
+			return nil, errNestedMount
 		}
 		source := writableOwnerMount(mounts, root.Path)
 		if source == nil {

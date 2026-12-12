@@ -33,7 +33,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 		CanRead: can(view, authz.BackupsRead), CanCreate: can(view, authz.BackupsCreate),
 		CanRestore: can(view, authz.BackupsRestore), CanDelete: can(view, authz.BackupsDelete),
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable || d.UndoBlocked, Gone: view.BindingStatus == identity.StatusMissing && !d.DiscoveryUnavailable,
-		Active: view.ActiveOperation != nil, LatestBackup: view.LatestBackup, NoData: view.NoDataFolders, BindingRevision: view.BindingRevision,
+		Active: view.ActiveOperation != nil, LatestBackup: view.LatestBackup, NoData: view.NoDataFolders && view.FolderProblem == nil, BindingRevision: view.BindingRevision,
 		Warn: warnOffer(view.Container), Running: view.Container.State == "running", DeletedOnStop: view.AutoRemove}
 	if view.Refuses(ops.KindBackup) || d.UndoBlocked {
 		b.CanCreate = false
@@ -286,11 +286,8 @@ func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *R
 		return
 	}
 	// The --rm refusal comes first: adding a data folder wouldn't lift it.
-	if err = resolved.Container.Refusal(ops.KindBackup); err == nil && len(resolved.Container.FileRoots) == 0 {
-		err = backups.ErrNoRoots
-	}
-	if err != nil {
-		s.fail(w, r, request, err)
+	if problem := s.App.Backups.KnownProblem(resolved.Logical.ID, resolved.Logical.BindingRevision, &resolved.Container); problem != nil {
+		s.fail(w, r, request, problem)
 		return
 	}
 	var input map[string]any
@@ -487,7 +484,7 @@ func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Re
 	}
 	view := &d.Row.Server
 	u := views.UpdateView{ServerID: id, ServerName: view.DisplayName, CanBackup: canBeBackedUp(view) && can(view, authz.BackupsCreate) && !d.UndoBlocked,
-		NoData:  view.NoDataFolders,
+		NoData: view.NoDataFolders, BackupBlocked: view.BackupProblem != nil,
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable || d.UndoBlocked, Gone: view.BindingStatus == identity.StatusMissing && !d.DiscoveryUnavailable,
 		Active: view.ActiveOperation != nil, Recreate: r.URL.Query().Get("recreate") == "1", Warn: warnOffer(view.Container), Running: view.Container.State == "running",
 		DeletedOnStop: view.Refuses(ops.KindUpdate), Removed: d.Removed}
@@ -597,8 +594,8 @@ func (s *Server) queueUpdate(w http.ResponseWriter, r *http.Request, request *Re
 	}
 	// Refused before the image is pulled, which a form opened earlier or a
 	// forged request would otherwise wait through.
-	if createBackup && len(resolved.Container.FileRoots) == 0 {
-		s.fail(w, r, request, backups.ErrNoRoots)
+	if problem := s.App.Backups.KnownProblem(id, resolved.Logical.BindingRevision, &resolved.Container); createBackup && problem != nil {
+		s.fail(w, r, request, problem)
 		return
 	}
 	if _, err := s.App.Updates.Check(r.Context(), resolved); err != nil {

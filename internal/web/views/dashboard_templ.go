@@ -1970,7 +1970,7 @@ func ServerCard(row ServerRow) templ.Component {
 						return templ_7745c5c3_Err
 					}
 				}
-			} else if server.NoDataFolders || server.Refuses(ops.KindBackup) {
+			} else if server.BackupProblem != nil || server.NoDataFolders || server.Refuses(ops.KindBackup) {
 				if row.BackupsTab {
 					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 147, "<a class=\"text-link\" href=\"")
 					if templ_7745c5c3_Err != nil {

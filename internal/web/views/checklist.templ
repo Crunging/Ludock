@@ -228,7 +228,9 @@ templ checklistAction(item ChecklistItem) {
 				<a class="secondary-btn" href="/settings#notification-settings-title">Set up notifications</a>
 			}
 		case ChecklistBackups:
-			if len(item.IDs) == 0 {
+			if len(item.IDs) == 0 && len(item.Suspended)==0 {
+    <a class="secondary-btn" href={ detailURL(item.NoData[0], "tab=backups") }>Review backups</a>
+   } else if len(item.IDs) == 0 {
 				<a class="secondary-btn" href={ detailURL(item.Suspended[0], "tab=schedules") }>Review schedule</a>
 			} else {
 				<form id="checklist-backups" hidden>

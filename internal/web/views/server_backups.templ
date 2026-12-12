@@ -842,6 +842,7 @@ type UpdateView struct {
 	CanBackup            bool
 	// NoData: the server has no data folders, so no backup can come first.
 	NoData bool
+ BackupBlocked bool
 	Blocked, Active      bool
 	// Gone: the server's container is missing, so there is nothing to update;
 	// Removed: an administrator removed it from Ludock.
@@ -1023,8 +1024,10 @@ templ UpdateForm(u UpdateView) {
 			<input type="checkbox" name="createBackup" value="true" id="update-backup" checked?={ u.CanBackup } disabled?={ !u.CanBackup }/>
 			Back up first
 		</label>
-		if u.NoData {
-			<p class="muted check-help">This server has no data folders Ludock can reach, so there is nothing to back up first.</p>
+		if u.BackupBlocked && !u.NoData {
+   <p class="muted check-help">A backup can’t run. <a class="text-link" href={ detailURL(u.ServerID, "tab=backups") }>Check the backup folders</a> before updating.</p>
+  } else if u.NoData {
+   <p class="muted check-help">This server has no data folders Ludock can reach, so there is nothing to back up first.</p>
 		} else {
 			<p class="muted check-help">The server stays stopped during the backup. If it was stopped before, it stays stopped after.</p>
 		}

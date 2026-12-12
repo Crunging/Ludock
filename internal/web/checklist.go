@@ -16,7 +16,7 @@ import (
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/monitor"
 	"github.com/Crunging/Ludock/internal/notify"
-	"github.com/Crunging/Ludock/internal/ops"
+
 	"github.com/Crunging/Ludock/internal/schedtime"
 	"github.com/Crunging/Ludock/internal/schedules"
 	"github.com/Crunging/Ludock/internal/servers"
@@ -85,7 +85,7 @@ func checklistItems(state checklistState) []views.ChecklistItem {
 	if !state.AlertsOn {
 		add(views.ChecklistItem{Key: views.ChecklistAlerts, Destination: state.Unproven, Reason: state.UnprovenReason})
 	}
-	if len(state.Unbacked) > 0 || len(state.Suspended) > 0 {
+	if len(state.Unbacked) > 0 || len(state.Suspended) > 0 || len(state.NoData) > 0 {
 		add(views.ChecklistItem{Key: views.ChecklistBackups, Names: state.Unbacked, IDs: state.UnbackedIDs,
 			Warn: state.UnbackedWarn, Wait: state.UnbackedWait, NoData: state.NoData, NoDataNames: state.NoDataNames,
 			Suspended: state.Suspended})
@@ -210,8 +210,7 @@ func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []
 				}
 			}
 		}
-		if !covered && view.BindingStatus == "active" && len(view.FileRoots) > 0 && !view.Refuses(ops.KindBackup) && !view.NestedMount &&
-			!s.App.Backups.HostMounted(view.ID, view.BindingRevision) && view.Can(authz.BackupsCreate) {
+		if !covered && view.BindingStatus == "active" && canBeBackedUp(&view) && view.Can(authz.BackupsCreate) {
 			targets = append(targets, backupTarget{ID: view.ID, Name: view.DisplayName, Warn: canWarn(&view),
 				Wait: s.App.Players.Source.Lists(view.Container), Suspended: suspended})
 		}
@@ -274,7 +273,7 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 				}
 			}
 			for _, view := range all {
-				if view.BindingStatus == "active" && (view.NoDataFolders || view.Refuses(ops.KindBackup)) && view.Can(authz.BackupsCreate) {
+				if view.BindingStatus == "active" && !canBeBackedUp(&view) && view.Can(authz.BackupsCreate) {
 					state.NoData = append(state.NoData, view.ID)
 					state.NoDataNames = append(state.NoDataNames, view.DisplayName)
 				}

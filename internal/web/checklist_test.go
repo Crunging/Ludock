@@ -169,7 +169,7 @@ func TestChecklistBackupsSkipSuspendedSchedules(t *testing.T) {
 	checklist := func() string {
 		return p.do("GET", "/fragments/checklist", p.admin, nil, map[string]string{"HX-Request": "true"}).Body.String()
 	}
-	if body := checklist(); strings.Contains(body, "Back up your servers") {
+	if body := checklist(); !strings.Contains(body, "Ludock can’t back up minecraft") || strings.Contains(body, `hx-post="/checklist/backups"`) {
 		t.Fatal(body)
 	}
 	if err := dbtest.UpdateUserAccess(ctx, p.app.DB, other.User.ID, db.RoleAdmin, true); err != nil {

@@ -530,7 +530,7 @@ templ ServerCard(row ServerRow) {
 						if note := SafetyNote(server.LatestBackup.Reason); note != "" {
 							<small class="muted">{ note }</small>
 						}
-					} else if server.NoDataFolders || server.Refuses(ops.KindBackup) {
+					} else if server.BackupProblem != nil || server.NoDataFolders || server.Refuses(ops.KindBackup) {
 						if row.BackupsTab {
 							<a class="text-link" href={ detailURL(server.ID, "tab=backups") }>Can’t back up</a>
 						} else {
