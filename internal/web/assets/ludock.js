@@ -176,6 +176,7 @@
   document.addEventListener("htmx:before:request", function (event) {
     var ctx = event.detail.ctx, button = busyButton(ctx.sourceElement);
     if (!button || button.hasAttribute("data-idle-label")) return;
+    if (button.dataset.focusAfter && button.matches(":focus-visible")) ctx.refocus = button.dataset.focusAfter;
     button.setAttribute("data-idle-label", button.textContent);
     button.textContent = button.getAttribute("data-busy-label");
     button.disabled = true;

@@ -54,6 +54,8 @@ themselves. For any other container, such as an ich777, LinuxGSM, or custom
 image:
 
 1. On **Servers**, open **Missing a server?** below the list.
+   If you changed anything in Docker while the list was open, choose
+   **Refresh containers**.
 2. Pick the game if Ludock didn't guess it, and choose **Add**. If the
    container's `ludock.game` label already sets the game, just choose **Add**.
 

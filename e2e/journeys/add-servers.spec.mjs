@@ -7,7 +7,6 @@ import { freshStack } from "../setup.mjs";
 // itself.
 
 async function openAddServers(page) {
-  await page.goto("/");
   await page.getByText("Missing a server?").click();
   const panel = page.locator("#add-servers");
   await expect(panel.getByRole("heading", { name: "Add a server" })).toBeVisible();
@@ -46,10 +45,16 @@ async function friendWithSatisfactory(page) {
 
 test("adding a server Ludock doesn't recognize, from the server list", async ({ session }) => {
   const page = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
-  const panel = await openAddServers(page);
+  await page.goto("/");
   await expect(page.locator(".server-row")).toHaveCount(4);
+  // The owner can change the container in Docker while the dashboard is open.
+  await dockerAction("satisfactory", "start");
+  const panel = await openAddServers(page);
   const satisfactory = candidate(panel, "satisfactory");
   await expect(satisfactory).toContainText("ich777/steamcmd:satisfactory");
+  await expect(satisfactory).toContainText("Running");
+  await dockerAction("satisfactory", "stop");
+  await panel.getByRole("button", { name: "Refresh containers" }).click();
   await expect(satisfactory).toContainText("Stopped · Ports 7777/udp");
   // The game is suggested from the image's tag.
   await expect(satisfactory.getByLabel("Game for satisfactory")).toHaveValue("satisfactory");
@@ -79,6 +84,7 @@ test("adding a server Ludock doesn't recognize, from the server list", async ({ 
 
 test("a game that can control the host isn't added, and says how to add it", async ({ session }) => {
   const page = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
+  await page.goto("/");
   const panel = await openAddServers(page);
   // Factorio's image is recognized, but it mounts the Docker socket.
   await expect(serverRow(page, "factorio")).toHaveCount(0);
@@ -97,6 +103,7 @@ test("a game that can control the host isn't added, and says how to add it", asy
 
 test("a container its owner labeled ludock.enable: \"false\" can't be added", async ({ session }) => {
   const page = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
+  await page.goto("/");
   const panel = await openAddServers(page);
   await expect(candidate(panel, "valheim-old")).toHaveCount(0);
   const servers = await page.locator(".server-row").count();
@@ -155,6 +162,7 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
 
   // The container is untouched and offered again; adding it brings back its
   // sharing.
+  await page.goto("/");
   let panel = await openAddServers(page);
   const satisfactory = candidate(panel, "satisfactory");
   await expect(satisfactory).toContainText("Running");
