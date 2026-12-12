@@ -167,6 +167,7 @@ func TestAttentionSettlesFailuresByALaterSuccess(t *testing.T) {
 		// The mark, not the words, keeps work listed.
 		{"21", "update", "failed", "Saved update state couldn’t be read.", needsAdmin, "{}"},
 		{"22", "backup", "failed", "Only an administrator can do that.", "{}", "{}"},
+		{"23", "backup_check", "failed", "The backup archive is damaged.", "{}", "{}"},
 		{"05", "restart", "succeeded", "", `{"forceStopped":true}`, "{}"},
 		{"13", "restart", "failed", "The server didn't start again.", `{"forceStopped":true}`, "{}"},
 		{"06", "start", "interrupted", "Ludock restarted while this ran. Check the server before trying again.", "{}", "{}"},

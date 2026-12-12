@@ -73,7 +73,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   mkdirSync(join(ownServer.data, aside));
   await (await menuItem(rows.first(), "button", "Check backup")).click();
   await page.getByRole("dialog", { name: "Check this backup?" }).getByRole("button", { name: "Check backup" }).click();
-  await expect(page.locator("#selected-operation")).toContainText("Ludock verified the archive contents and checksum.");
+  await expect(page.locator("#selected-operation")).toContainText("Ludock verified the original archive");
   await expect(page.locator("#selected-operation")).toContainText("Backup from");
   expect(existsSync(join(ownServer.data, aside))).toBe(true);
   await page.getByRole("link", { name: "Dismiss" }).click();
