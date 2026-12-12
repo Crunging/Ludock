@@ -520,6 +520,7 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; margin: 0; 
 .needs-attention__actions { flex: none; display: flex; gap: 10px; align-items: center; white-space: nowrap; }
 .needs-attention__warning, .needs-attention__error { margin-bottom: 10px; color: var(--ink-2); font-size: 15px; }
 .needs-attention__expand { margin-top: 12px; }
+#checklist { overflow-wrap: anywhere; }
 .checklist { margin-bottom: 22px; padding: 16px 18px; border-radius: var(--radius-lg); background: var(--block); border: 1px solid var(--line); }
 .checklist__title { font-family: var(--font); font-size: 16px; font-weight: 700; margin-bottom: 10px; }
 .checklist .alert { margin-bottom: 10px; }
@@ -665,7 +666,7 @@ dialog h2 { font-size: 22px; margin-bottom: 10px; overflow-wrap: anywhere; }
 dialog[open] { animation: rise 0.16s ease-out; }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 .lifecycle-confirmation p { color: var(--ink-2); font-size: 15px; }
-.lifecycle-confirmation__option { margin-top: 16px; }
+.lifecycle-confirmation__option { margin-top: 16px; overflow-wrap: anywhere; }
 .lifecycle-confirmation__help { margin-top: 4px; padding-left: 28px; font-size: 14px; }
 .lifecycle-confirmation__actions, .file-action-dialog__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 24px; }
 .file-action-dialog__description { color: var(--ink-2); font-size: 15px; display: grid; gap: 6px; }

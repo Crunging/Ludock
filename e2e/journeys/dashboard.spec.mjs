@@ -1,4 +1,4 @@
-import { test, expect, asAdmin, serverRow, addServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, addServer, fake } from "./fixtures.mjs";
 
 asAdmin();
 
@@ -96,13 +96,16 @@ test("a stop answered after a refresh still reaches the page", async ({ page }) 
   await signIn;
 });
 
-test("cancelling a restart from the More menu keeps the keyboard in place", async ({ page }) => {
+test("cancelling a restart from the More menu keeps the keyboard in place", async ({ page, ownServer }) => {
+  // Two servers share a name. The confirmation should say which one would restart.
+  await fake("/fake/recreate", { container: ownServer.container, label: "ludock.name=Survival" });
   await page.goto("/");
-  const survival = serverRow(page, "Survival");
+  await expect(serverRow(page, `Survival (${ownServer.container})`)).toBeVisible();
+  const survival = serverRow(page, "Survival (minecraft)");
   const more = survival.getByRole("button", { name: /More actions/ });
   await more.click();
   await survival.getByRole("button", { name: "Restart…" }).click();
-  await expect(page.getByRole("dialog", { name: "Restart Survival?" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Restart Survival (minecraft)?" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(more).toBeFocused();
