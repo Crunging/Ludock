@@ -126,7 +126,12 @@ type Server struct {
 	LastSeenAt    int64
 }
 
-type Store struct{ DB *db.DB }
+type Store struct {
+	DB *db.DB
+	// Only the duplicate may emit a Docker event. Notify the original
+	// server's viewers once the new binding status has committed.
+	AmbiguityChanged func(serverID string)
+}
 
 // Matches session activity: coarse enough that polling causes no routine writes.
 const lastSeenWriteInterval = 60_000
@@ -461,6 +466,7 @@ func (s *Store) Apply(ctx context.Context, observations []Observation, hostID st
 			fingerprints[key] = fingerprint
 		}
 	}
+	var ambiguityChanges []string
 	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
 		existing, err := listServers(ctx, tx, hostID, true)
 		if err != nil {
@@ -479,6 +485,7 @@ func (s *Store) Apply(ctx context.Context, observations []Observation, hostID st
 				id := NewUUID()
 				containerID, gameType, status, revision, fingerprint := any(o.ContainerID), o.GameType, StatusActive, 1, fingerprints[external]
 				if ambiguous {
+					ambiguityChanges = append(ambiguityChanges, id)
 					containerID, gameType, status, revision, fingerprint = nil, "unknown", StatusAmbiguous, 0, ""
 				}
 				if _, err := tx.ExecContext(ctx, `INSERT INTO logical_servers
@@ -528,7 +535,11 @@ func (s *Store) Apply(ctx context.Context, observations []Observation, hostID st
 			}
 		}
 		for _, server := range existing {
-			if _, ok := groups[server.ExternalIdentity]; ok || (server.Status == StatusMissing && server.ContainerID == "") {
+			matches := len(groups[server.ExternalIdentity])
+			if (server.Status == StatusAmbiguous) != (matches > 1) {
+				ambiguityChanges = append(ambiguityChanges, server.ID)
+			}
+			if matches != 0 || (server.Status == StatusMissing && server.ContainerID == "") {
 				continue
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE logical_servers SET status = 'missing', container_id = NULL WHERE id = ?", server.ID); err != nil {
@@ -537,6 +548,11 @@ func (s *Store) Apply(ctx context.Context, observations []Observation, hostID st
 		}
 		return nil
 	})
+	if err == nil && s.AmbiguityChanged != nil {
+		for _, id := range ambiguityChanges {
+			s.AmbiguityChanged(id)
+		}
+	}
 	return err
 }
 

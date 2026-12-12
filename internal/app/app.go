@@ -152,6 +152,7 @@ func New(cfg config.Config, database *db.DB, setup *auth.Setup) (*App, error) {
 		_, err := serverService.RefreshNow(ctx)
 		return err
 	}}
+	store.AmbiguityChanged = func(serverID string) { go a.Events.ServerListChanged(context.Background(), serverID) }
 	monitoring.Changed = func(serverID string) { go a.Events.Changed(context.Background(), serverID) }
 	runner.Changed = monitoring.Changed
 	a.Players = &players.Service{Servers: serverService, Identity: store,
