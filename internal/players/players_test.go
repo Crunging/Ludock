@@ -396,7 +396,10 @@ func TestMonitoredReadsSlowWhenUnwatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { engine.Close() })
-	engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server", Running: true})
+	id := engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server", Running: true})
+	engine.Update(id, func(c *fakedocker.Container) {
+		c.State.StartedAt = time.Now().Add(-15 * time.Second).UTC().Format(time.RFC3339Nano)
+	})
 	players, server := gameService(t, engine)
 	current, _ := players.Servers.Refresh(ctx)
 	source := &countingSource{Source: players.Source}
@@ -435,6 +438,15 @@ func TestMonitoredReadsSlowWhenUnwatched(t *testing.T) {
 	players.Poll(ctx, all)
 	if source.reads != 4 || source.lists != 2 {
 		t.Fatal("reads:", source.reads, "lists:", source.lists)
+	}
+	// A game that was still booting at the first attempt gets another
+	// chance on the next tick, but only if a page shows its players.
+	players.readings[server] = &Reading{ContainerID: id, StartedAt: source.run.StateSince, CheckedAt: source.run.StateSince + 100, Failed: true}
+	players.Poll(ctx, other)
+	players.Poll(ctx, all)
+	players.Poll(ctx, all)
+	if source.reads != 5 || source.lists != 3 {
+		t.Fatal("after a startup miss, reads:", source.reads, "lists:", source.lists)
 	}
 }
 

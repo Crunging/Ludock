@@ -93,8 +93,16 @@ const (
 	Silent
 )
 
+// A game can take a while to open its console after Docker reports a start.
+// Give it one polling interval unless it answered or we know what's wrong.
+func (r *Reading) Starting() bool {
+	return r.Failed && r.ConsoleProblem == "" && r.lastSuccess == nil && r.AnsweredAt == 0 &&
+		r.StartedAt > 0 && r.CheckedAt >= r.StartedAt && r.CheckedAt-r.StartedAt < Interval.Milliseconds()
+}
+
 func (r *Reading) same(other *Reading) bool {
 	return other != nil && r.ContainerID == other.ContainerID && r.StartedAt == other.StartedAt && r.Failed == other.Failed &&
+		r.Starting() == other.Starting() &&
 		(r.QueryOnline == nil) == (other.QueryOnline == nil) && r.Online == other.Online && r.Max == other.Max && slices.Equal(r.Names, other.Names) && slices.Equal(r.IDs, other.IDs) &&
 		r.Via == other.Via && r.ConsoleProblem == other.ConsoleProblem &&
 		r.Answer == other.Answer && (r.AnsweredAt == 0) == (other.AnsweredAt == 0)
@@ -410,18 +418,21 @@ func (s *Service) Poll(ctx context.Context, watched func(serverID string) bool) 
 		}
 		listed[server.ID] = true
 		watched := watched != nil && watched(server.ID)
-		due := Interval
-		if !watched {
-			due = IdleInterval
-		}
 		// A game whose health check is still starting isn't taking players.
 		if container.Health == "starting" || !(watched || (monitored[server.ID] && container.Query != nil)) {
 			continue
 		}
 		// A query-only reading doesn't stand in for the list a page shows.
-		if reading := s.Get(server.ID, container); reading != nil && now.Sub(time.UnixMilli(reading.CheckedAt)) < due-early &&
-			!(watched && reading.partial) {
-			continue
+		if reading := s.Get(server.ID, container); reading != nil && !(watched && reading.partial) {
+			due := Interval
+			if !watched {
+				due = IdleInterval
+			} else if reading.Starting() {
+				due = 15 * time.Second
+			}
+			if now.Sub(time.UnixMilli(reading.CheckedAt)) < due-early {
+				continue
+			}
 		}
 		s.start(ctx, server, watched, false, &wait)
 	}
