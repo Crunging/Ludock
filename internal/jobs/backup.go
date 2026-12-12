@@ -241,11 +241,12 @@ func (j *Jobs) runBackupCheck(ctx context.Context, job *ops.Context) (*ops.Resul
 		if err != nil {
 			return nil, err
 		}
-		guidance := "Ludock verified the original archive’s contents and checksum. No files were restored."
+		result := &ops.Result{Guidance: "Ludock verified the original archive’s contents and checksum. No files were restored."}
 		if backup.FromCopy {
-			guidance = "The original is unavailable or damaged. Ludock verified the contents and checksum of the second copy."
+			result.CheckedCopyID = backup.ID
+			result.Guidance = "The original is unavailable or damaged. Ludock verified the contents and checksum of the second copy."
 		}
-		return &ops.Result{Guidance: guidance}, nil
+		return result, nil
 	})
 }
 

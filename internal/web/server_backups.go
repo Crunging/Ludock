@@ -474,7 +474,7 @@ func (s *Server) downloadBackup(w http.ResponseWriter, r *http.Request, request 
 		s.fail(w, r, request, err)
 		return
 	}
-	archive, err := s.App.Backups.Open(ctx, id, backupID)
+	archive, err := s.App.Backups.Open(ctx, id, backupID, r.URL.Query().Get("copy") == "1")
 	if err == nil {
 		if err = check(); err != nil {
 			archive.Close()

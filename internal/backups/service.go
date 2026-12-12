@@ -156,12 +156,21 @@ func (s *Service) Get(ctx context.Context, serverID, id string) (*Backup, error)
 	return backup, err
 }
 
-func (s *Service) Open(ctx context.Context, serverID, id string) (io.ReadCloser, error) {
+// A download of the second copy must never fall back to a damaged original.
+func (s *Service) Open(ctx context.Context, serverID, id string, copyOnly bool) (io.ReadCloser, error) {
 	backup, err := s.Get(ctx, serverID, id)
 	if err != nil {
 		return nil, err
 	}
-	folder, err := s.ArchiveFolder(backup)
+	var folder string
+	if copyOnly {
+		folder, err = s.copyFolder(backup)
+		if errors.Is(err, errArchiveMissing) {
+			return nil, fail("INVALID_BACKUP", "The second copy is unavailable. Check the backup again.")
+		}
+	} else {
+		folder, err = s.ArchiveFolder(backup)
+	}
 	if err != nil {
 		return nil, err
 	}

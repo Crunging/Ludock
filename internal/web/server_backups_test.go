@@ -245,6 +245,10 @@ func TestArchiveAccessNeedsAnAdministrator(t *testing.T) {
 	if response := p.do("GET", backup+"/download", p.admin, nil, nil); response.Code != http.StatusOK || response.Body.String() != "archive" {
 		t.Fatal(response.Code)
 	}
+	// A link to a second copy that's gone must never return the original.
+	if response := p.do("GET", backup+"/download?copy=1", p.admin, nil, nil); response.Code != http.StatusConflict {
+		t.Fatal(response.Code, response.Body.String())
+	}
 	if response := p.do("GET", "/servers/"+p.server+"?tab=backups", operator, nil, nil); response.Code != http.StatusNotFound {
 		t.Fatal(response.Code)
 	}

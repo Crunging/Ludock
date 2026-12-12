@@ -1113,23 +1113,27 @@ templ SelectedOperation(a ActivityView) {
 
 func ActiveStatus(status string) bool { return status == "queued" || status == "running" }
 
-// backupDownload offers the backup a finished operation made, if any.
 templ backupDownload(operation *ops.Job) {
-	if id, label := newBackup(operation); id != "" {
+	if path, label := operationDownload(operation); path != "" {
 		<p class="inline-actions">
-			<a class="secondary-btn" href={ templ.SafeURL("/servers/" + operation.ServerID + "/backups/" + id + "/download") } download>{ label }</a>
+			<a class="secondary-btn" href={ templ.SafeURL(path) } download>{ label }</a>
 		</p>
 	}
 }
 
-func newBackup(operation *ops.Job) (id, label string) {
+func operationDownload(operation *ops.Job) (path, label string) {
+	base := "/servers/" + operation.ServerID + "/backups/"
 	switch {
-	case operation.Status != "succeeded":
+	case operation.Status != ops.Succeeded:
 		return "", ""
+	case operation.Result.CheckedCopyID != "":
+		return base + operation.Result.CheckedCopyID + "/download?copy=1", "Download second copy"
 	case operation.Result.SafetyBackupID != "":
-		return operation.Result.SafetyBackupID, "Download the backup taken before this restore"
+		return base + operation.Result.SafetyBackupID + "/download", "Download the backup taken before this restore"
+	case operation.Result.BackupID != "":
+		return base + operation.Result.BackupID + "/download", "Download backup"
 	}
-	return operation.Result.BackupID, "Download backup"
+	return "", ""
 }
 
 // OperationList is a table of operations; showContext adds the server and
