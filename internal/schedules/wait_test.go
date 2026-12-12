@@ -588,7 +588,7 @@ func TestScheduleWritesRecheckTheSession(t *testing.T) {
 			},
 		}
 		if actor == admin {
-			writes["checklist"] = func() error { _, err := f.s.CreateAsAdmin(ctx, actor, token, f.serverID, base); return err }
+			writes["checklist"] = func() error { _, err := f.s.CreateAsAdmin(ctx, actor, token, f.serverID, -1, base); return err }
 		}
 		for name, write := range writes {
 			if err := write(); !apperr.Is(err, "AUTHENTICATION_REQUIRED") {

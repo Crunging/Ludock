@@ -42,6 +42,10 @@ click, and goes away once done.
   manage looks like a game.
 - **Protect your sign-in** sets up two-factor sign-in. It's optional.
 
+If a selected server is recreated while you're confirming nightly backups
+or automatic restarts, Ludock asks you to review the suggestions again,
+even if the server kept its name.
+
 An item comes back if it becomes true again, such as a new server without
 backups. **Dismiss** hides it for every administrator, except **Protect your
 sign-in**, which you dismiss just for yourself. To bring suggestions back,

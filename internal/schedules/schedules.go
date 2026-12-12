@@ -489,12 +489,12 @@ func payloadSize(input any) error {
 
 // Create saves a schedule owned by actor, signed in with tokenHash.
 func (s *Service) Create(ctx context.Context, actor *db.SessionUser, tokenHash, serverID string, data Input) (*Schedule, error) {
-	return s.create(ctx, actor, tokenHash, serverID, data, false)
+	return s.create(ctx, actor, tokenHash, serverID, -1, data, false)
 }
 
 // CreateAsAdmin is Create for work only an administrator may ask for.
-func (s *Service) CreateAsAdmin(ctx context.Context, actor *db.SessionUser, tokenHash, serverID string, data Input) (*Schedule, error) {
-	return s.create(ctx, actor, tokenHash, serverID, data, true)
+func (s *Service) CreateAsAdmin(ctx context.Context, actor *db.SessionUser, tokenHash, serverID string, revision int64, data Input) (*Schedule, error) {
+	return s.create(ctx, actor, tokenHash, serverID, revision, data, true)
 }
 
 func (s *Service) checkBackup(ctx context.Context, actor *db.SessionUser, serverID string, data Input) error {
@@ -511,7 +511,7 @@ func (s *Service) checkBackup(ctx context.Context, actor *db.SessionUser, server
 	return nil
 }
 
-func (s *Service) create(ctx context.Context, actor *db.SessionUser, tokenHash, serverID string, data Input, admin bool) (*Schedule, error) {
+func (s *Service) create(ctx context.Context, actor *db.SessionUser, tokenHash, serverID string, revision int64, data Input, admin bool) (*Schedule, error) {
 	if err := payloadSize(data); err != nil {
 		return nil, err
 	}
@@ -530,7 +530,7 @@ func (s *Service) create(ctx context.Context, actor *db.SessionUser, tokenHash, 
 	if err := assertRunAhead(data, db.Now()); err != nil {
 		return nil, err
 	}
-	binding, err := s.Identity.ResolveBinding(ctx, serverID, -1)
+	binding, err := s.Identity.ResolveBinding(ctx, serverID, revision)
 	if err != nil {
 		return nil, err
 	}

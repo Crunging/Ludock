@@ -52,7 +52,7 @@ func (f *fixture) recoveryRestart(t *testing.T, hung func() bool, options ...boo
 
 func (f *fixture) setRecovery(t *testing.T, on bool) {
 	t.Helper()
-	if err := f.jobs.Monitor.SetRecovery(ctx, f.admin.ID, f.adminSession, f.serverID, on); err != nil {
+	if err := f.jobs.Monitor.SetRecovery(ctx, f.admin.ID, f.adminSession, f.serverID, 1, on); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -100,7 +100,7 @@ func TestRecoveryRestartSkipsUnlessStillWanted(t *testing.T) {
 		"paused":        {policy: func(p *monitor.Policy) { p.Maintenance = true }, status: ops.Failed},
 		"not monitored": {policy: func(p *monitor.Policy) { p.Enabled = false }, status: ops.Failed},
 		"turned off while running": {status: ops.Failed, hung: func(f *fixture) bool {
-			if err := f.jobs.Monitor.SetRecovery(ctx, f.admin.ID, f.adminSession, f.serverID, false); err != nil {
+			if err := f.jobs.Monitor.SetRecovery(ctx, f.admin.ID, f.adminSession, f.serverID, 1, false); err != nil {
 				panic(err)
 			}
 			return true

@@ -96,7 +96,7 @@ func TestRecoveryTurnedOffDuringACheck(t *testing.T) {
 	s, events, serverID, _ := recovering(t, nil)
 	s.Check(ctx, run("running", 500), 1000)
 	hookAt(t, "read", func() {
-		if err := s.SetRecovery(ctx, "admin", "test-session-admin", serverID, false); err != nil {
+		if err := s.SetRecovery(ctx, "admin", "test-session-admin", serverID, 1, false); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -178,7 +178,7 @@ func TestServerWithoutAMonitoringRow(t *testing.T) {
 	if overview, err := s.Overview(ctx, server.ID); err != nil || *overview.Availability != *availability || len(overview.Resources) != 0 {
 		t.Fatalf("%+v %v", overview, err)
 	}
-	if err := s.SetRecovery(ctx, "admin", "test-session-admin", server.ID, true); err != nil {
+	if err := s.SetRecovery(ctx, "admin", "test-session-admin", server.ID, server.BindingRevision, true); err != nil {
 		t.Fatal(err)
 	}
 	want := DefaultPolicy()

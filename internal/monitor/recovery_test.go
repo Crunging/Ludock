@@ -327,7 +327,7 @@ func TestSetRecoveryKeepsThePolicy(t *testing.T) {
 	s, _, serverID, game := recovering(t, func(p *Policy) { p.DiskPercent = 70 })
 	hang(t, s, serverID, game, 1000, 500)
 	session := "test-session-admin"
-	if err := s.SetRecovery(ctx, "admin", session, serverID, false); err != nil {
+	if err := s.SetRecovery(ctx, "admin", session, serverID, 1, false); err != nil {
 		t.Fatal(err)
 	}
 	availability, _ := s.Get(ctx, serverID)
@@ -335,7 +335,7 @@ func TestSetRecoveryKeepsThePolicy(t *testing.T) {
 	if availability.Policy.Recover || availability.Policy.DiskPercent != 70 || state.Pending || availability.State.OutageStartedAt == 0 {
 		t.Fatalf("%+v %+v", availability, state)
 	}
-	if err := s.SetRecovery(ctx, "admin", "stale", serverID, true); err == nil {
+	if err := s.SetRecovery(ctx, "admin", "stale", serverID, 1, true); err == nil {
 		t.Fatal("saved without a valid session")
 	}
 }
@@ -412,7 +412,7 @@ func TestRecoveryPausesFromARestartTurnedOffMidway(t *testing.T) {
 	s, _, serverID, game := recovering(t, nil)
 	jobs := hang(t, s, serverID, game, 1000, 500)
 	for _, on := range []bool{false, true} {
-		if err := s.SetRecovery(ctx, "admin", "test-session-admin", serverID, on); err != nil {
+		if err := s.SetRecovery(ctx, "admin", "test-session-admin", serverID, 1, on); err != nil {
 			t.Fatal(err)
 		}
 	}
