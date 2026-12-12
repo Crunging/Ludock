@@ -386,7 +386,7 @@ func (s *Service) listViews(ctx context.Context, actor *db.SessionUser, current 
 	if err != nil {
 		return nil, err
 	}
-	if d.admin && current != nil {
+	if d.admin {
 		distinguishListNames(logical, current)
 	}
 	var views []View
@@ -399,6 +399,17 @@ func (s *Service) listViews(ctx context.Context, actor *db.SessionUser, current 
 	return views, nil
 }
 
+// The published container map is immutable. Pages that show saved data
+// can use its names without waiting on Docker.
+func (s *Service) lastContainers() map[string]Container {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.last == nil {
+		return nil
+	}
+	return s.last.result
+}
+
 // ListForMove uses the dashboard's naming rules. Without a Docker listing
 // the administrator may have no way to tell the destinations apart.
 func (s *Service) ListForMove(ctx context.Context) ([]identity.Server, error) {
@@ -406,26 +417,24 @@ func (s *Service) ListForMove(ctx context.Context) ([]identity.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	last := s.last
-	s.mu.Unlock()
-	if last == nil {
+	current := s.lastContainers()
+	if current == nil {
 		return nil, nil
 	}
 	// A concurrent discovery can change bindings between the two reads.
 	for i := range logical {
-		if logical[i].Status == identity.StatusActive && last.result[logical[i].ContainerID].Name == "" {
+		if logical[i].Status == identity.StatusActive && current[logical[i].ContainerID].Name == "" {
 			return nil, nil
 		}
 	}
-	distinguishListNames(logical, last.result)
+	distinguishListNames(logical, current)
 	return logical, nil
 }
 
 // Saved names and labels can coincide. Keep the extra container name
 // local to admin lists so it never changes what an owner types to confirm a restore.
 func distinguishListNames(logical []identity.Server, current map[string]Container) {
-	if len(logical) < 2 {
+	if current == nil || len(logical) < 2 {
 		return
 	}
 	count := make(map[string]int, len(logical))
@@ -460,9 +469,12 @@ func (s *Service) Names(ctx context.Context, actor *db.SessionUser) ([]Name, err
 	if err != nil {
 		return nil, err
 	}
-	_, permissions, err := s.Authz.EffectiveAll(ctx, actor, logical)
-	if err != nil {
+	user, permissions, err := s.Authz.EffectiveAll(ctx, actor, logical)
+	if err != nil || user == nil {
 		return nil, err
+	}
+	if user.Role == db.RoleAdmin {
+		distinguishListNames(logical, s.lastContainers())
 	}
 	var names []Name
 	for _, server := range logical {
