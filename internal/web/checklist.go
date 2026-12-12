@@ -35,18 +35,11 @@ var checklistKeys = []string{views.ChecklistAlerts, views.ChecklistBackups, view
 type checklistState struct {
 	// AlertsOn: a destination is on and hasn't only failed. Otherwise
 	// Unproven is one that is on but has never delivered, and Reason why.
-	AlertsOn       bool
-	Unproven       notify.Destination
-	UnprovenReason string
-	// Unbacked names the servers a nightly backup would cover; of those,
-	// UnbackedWarn can warn players and UnbackedWait can wait for them.
-	// NoData are the IDs of servers it can't back up and NoDataNames their
-	// names. Suspended are the IDs of servers whose only backup schedules
-	// are suspended.
-	Unbacked, UnbackedIDs, NoData, NoDataNames, Suspended []string
-	UnbackedWarn, UnbackedWait                            int
-	// Unrecovered names the servers automatic restart could be turned on for.
-	Unrecovered, UnrecoveredIDs []string
+	AlertsOn                                              bool
+	Unproven                                              notify.Destination
+	UnprovenReason                                        string
+	Unbacked, Unrecovered, NoData, NoDataNames, Suspended []string
+	BackupOptions, RecoveryOptions                        []views.ConfirmOption
 	// LocalHost is the loopback or private host players are shown, or "".
 	LocalHost string
 	// Unmanaged names containers that look like games Ludock doesn't manage.
@@ -86,12 +79,11 @@ func checklistItems(state checklistState) []views.ChecklistItem {
 		add(views.ChecklistItem{Key: views.ChecklistAlerts, Destination: state.Unproven, Reason: state.UnprovenReason})
 	}
 	if len(state.Unbacked) > 0 || len(state.Suspended) > 0 || len(state.NoData) > 0 {
-		add(views.ChecklistItem{Key: views.ChecklistBackups, Names: state.Unbacked, IDs: state.UnbackedIDs,
-			Warn: state.UnbackedWarn, Wait: state.UnbackedWait, NoData: state.NoData, NoDataNames: state.NoDataNames,
+		add(views.ChecklistItem{Key: views.ChecklistBackups, Names: state.Unbacked, Options: state.BackupOptions, NoData: state.NoData, NoDataNames: state.NoDataNames,
 			Suspended: state.Suspended})
 	}
 	if len(state.Unrecovered) > 0 {
-		add(views.ChecklistItem{Key: views.ChecklistRecovery, Names: state.Unrecovered, IDs: state.UnrecoveredIDs})
+		add(views.ChecklistItem{Key: views.ChecklistRecovery, Names: state.Unrecovered, Options: state.RecoveryOptions})
 	}
 	if state.LocalHost != "" {
 		add(views.ChecklistItem{Key: views.ChecklistAddress, Host: state.LocalHost, Loopback: loopbackHost(state.LocalHost)})
@@ -257,20 +249,17 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 		state.AlertsOn = true
 	}
 	if all, err := s.App.Servers.List(ctx, user); err == nil {
-		if targets, _, err := s.backupTargets(ctx, user, all); err == nil {
+		if targets, taken, err := s.backupTargets(ctx, user, all); err == nil {
+			times := backupTimes(taken, len(targets))
 			for _, target := range targets {
 				if target.Suspended {
 					state.Suspended = append(state.Suspended, target.ID)
 					continue
 				}
 				state.Unbacked = append(state.Unbacked, target.Name)
-				state.UnbackedIDs = append(state.UnbackedIDs, target.ID)
-				if target.Warn {
-					state.UnbackedWarn++
-				}
-				if target.Wait {
-					state.UnbackedWait++
-				}
+				input := schedules.Input{Action: "backup"}
+				input.Considerate(target.Warn, target.Wait)
+				state.BackupOptions = append(state.BackupOptions, views.ConfirmOption{Name: target.ID, Label: target.Name, Help: times[len(state.BackupOptions)] + " · " + views.PlayersPlan(input), Checked: true})
 			}
 			for _, view := range all {
 				if view.BindingStatus == "active" && !canBeBackedUp(&view) && view.Can(authz.BackupsCreate) {
@@ -282,7 +271,7 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 		if targets, err := s.recoveryTargets(ctx, all); err == nil {
 			for _, target := range targets {
 				state.Unrecovered = append(state.Unrecovered, target.Name)
-				state.UnrecoveredIDs = append(state.UnrecoveredIDs, target.ID)
+				state.RecoveryOptions = append(state.RecoveryOptions, views.ConfirmOption{Name: target.ID, Label: target.Name, Checked: true})
 			}
 		}
 		// Players see the page's host until an address is saved.
@@ -345,11 +334,14 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 	// Only the servers the confirmation named, which are still eligible.
 	confirmed := r.PostForm["server"]
 	targets = slices.DeleteFunc(targets, func(target backupTarget) bool {
-		return target.Suspended || !slices.Contains(confirmed, target.ID)
+		return target.Suspended
 	})
 	var scheduled []string
 	var failure error
 	for index, at := range backupTimes(taken, len(targets)) {
+		if !slices.Contains(confirmed, targets[index].ID) {
+			continue
+		}
 		input := schedules.Input{Kind: "recurring", Action: "backup", Enabled: true, Time: at, Timezone: timezone,
 			Days: []int{0, 1, 2, 3, 4, 5, 6}}
 		input.Considerate(targets[index].Warn, targets[index].Wait)

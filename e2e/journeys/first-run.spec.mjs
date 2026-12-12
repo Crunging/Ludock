@@ -109,13 +109,15 @@ test("a new install lists what's left to set up, and does it in a click", async 
     // Backups: one click, after saying what it does, schedules a staggered
     // nightly backup for each server that can be backed up.
     await item(page, "Back up your servers").getByRole("button", { name: "Back up every night" }).click();
-    const dialog = page.getByRole("dialog", { name: "Back up 2 servers every night?" });
+    const dialog = page.getByRole("dialog", { name: "Back up the selected servers every night?" });
     await expect(dialog).toContainText("for everyone to leave");
     await expect(dialog).toContainText("Each running server goes offline for a few minutes during its backup, then goes back to how it was.");
     await dialog.getByRole("button", { name: "Back up every night" }).click();
     await expect(checklist.locator(".alert--success")).toHaveText(
       "Nightly backups scheduled: Survival at 04:00, valheim at 04:15 (Europe/Berlin).");
-    await expect(item(page, "Back up your servers")).toHaveCount(0);
+    await expect(backups).toContainText("Ludock can’t back up enshrouded and palworld");
+    await backups.getByRole("button", { name: "Dismiss" }).click();
+    await expect(backups).toHaveCount(0);
     await page.getByRole("link", { name: "Survival", exact: true }).click();
     await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
     const schedule = page.locator("#schedule-list tbody tr");
@@ -133,10 +135,16 @@ test("a new install lists what's left to set up, and does it in a click", async 
     const restarts = item(page, "Restart servers that stop answering");
     await expect(restarts).toContainText("enshrouded, Survival, and valheim wait for someone to restart them if their game stops answering while they run");
     await restarts.getByRole("button", { name: "Restart automatically" }).click();
-    const confirm = page.getByRole("dialog", { name: /^Restart these \d servers if their game stops answering\?$/ });
+    const confirm = page.getByRole("dialog", { name: "Restart the selected servers if their game stops answering?" });
     await expect(confirm).toContainText("Ludock restarts it the way the Restart button does, at most 3 times in 6 hours.");
-    await confirm.getByRole("button", { name: "Turn on automatic restart" }).click();
-    await expect(checklist.locator(".alert--success")).toHaveText("Automatic restart is on for enshrouded, Survival, and valheim.");
+    const enable = confirm.getByRole("button", { name: "Turn on automatic restart" });
+    for (const box of await confirm.getByRole("checkbox").all()) await box.uncheck();
+    await expect(enable).toBeDisabled();
+    await confirm.getByRole("checkbox", { name: "Survival" }).check();
+    await enable.click();
+    await expect(checklist.locator(".alert--success")).toHaveText("Automatic restart is on for Survival.");
+    await expect(restarts).toContainText("enshrouded and valheim wait");
+    await restarts.getByRole("button", { name: "Dismiss" }).click();
     await expect(restarts).toHaveCount(0);
     await page.getByRole("link", { name: "Survival", exact: true }).click();
     await expect(page.getByLabel("Restart it if the game stops answering")).toBeChecked();
