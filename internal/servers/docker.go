@@ -521,7 +521,7 @@ func (o *Observer) Inspect(ctx context.Context, id string) (*Observed, *docker.C
 // serviceName is what a server Compose made and no label names is called:
 // its service, and the number of any replica after the first.
 func serviceName(labels map[string]string) (name string, ok bool) {
-	if labels[games.LabelName] != "" {
+	if strings.TrimSpace(labels[games.LabelName]) != "" {
 		return "", false
 	}
 	_, service, number, ok := games.ComposeLabels(labels)
@@ -701,6 +701,10 @@ func parseLeadingInt(value string) int {
 	return number
 }
 
+// A typed confirmation must match the page, which collapses ASCII spaces
+// and line breaks but keeps non-breaking and full-width spaces.
+var nameSpacing = regexp.MustCompile(`\s+`)
+
 func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, error) {
 	id, err := validContainerID(info.ID)
 	if err != nil {
@@ -737,8 +741,8 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 		GameType: gameType, GameName: games.DisplayName(gameType), Labels: games.ApprovedLabels(labels),
 		AutoRemove: info.Host.AutoRemove,
 	}
-	if display := labels[games.LabelName]; display != "" {
-		container.DisplayName = display
+	if display := strings.TrimSpace(labels[games.LabelName]); display != "" {
+		container.DisplayName = nameSpacing.ReplaceAllString(display, " ")
 	}
 	if info.State.Health != nil {
 		container.Status += " (" + info.State.Health.Status + ")"

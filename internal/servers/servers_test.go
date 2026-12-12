@@ -627,7 +627,10 @@ func TestServerNames(t *testing.T) {
 			{"server", nil, "server"},
 			{"lab-arena-1", compose("lab", "arena", "1"), "lab-arena-1"},
 			{"arena", nil, "arena"},
-			{"labelled", map[string]string{"ludock.name": "arena (lab)"}, "arena (lab)"},
+			{"labelled", map[string]string{"ludock.name": "  arena  \t(lab)\n"}, "arena (lab)"},
+			{"friends", map[string]string{"ludock.name": "マイクラ\u3000サーバー"}, "マイクラ\u3000サーバー"},
+			{"blank-world-1", map[string]string{"com.docker.compose.project": "blank", "com.docker.compose.service": "world",
+				"com.docker.compose.container-number": "1", "ludock.name": " \t\n"}, "world"},
 			{"named-minecraft-1", map[string]string{"com.docker.compose.project": "named", "com.docker.compose.service": "minecraft",
 				"com.docker.compose.container-number": "1", "ludock.name": "Friends"}, "Friends"},
 		}

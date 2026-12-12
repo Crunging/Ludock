@@ -95,9 +95,9 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(restore.getByText("The name must match exactly, including capitals and spaces.")).toBeVisible();
   await typed.fill(ownServer.name);
   await expect(restore.getByText("The name must match exactly, including capitals and spaces.")).toBeHidden();
-  // A rename while the form is open needs a fresh confirmation.
+  // A rename while the form is open needs the new name as the page shows it.
+  await fake("/fake/recreate", { container: ownServer.container, label: `ludock.name=${ownServer.name}   world` });
   ownServer.name += " world";
-  await fake("/fake/recreate", { container: ownServer.container, label: `ludock.name=${ownServer.name}` });
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(ownServer.name);
   await submit.click();
   await expect(restore).toContainText(`This server is now called ${ownServer.name}.`);
