@@ -654,11 +654,8 @@ func (r *Runtime) stdin(ctx context.Context, containerID, command string, out Ou
 	if err := ready(); err != nil {
 		return err
 	}
-	if !info.Config.OpenStdin {
-		return notConfigured("This server’s console input is closed. Add stdin_open: true where the container is defined and recreate it.")
-	}
-	if info.Config.StdinOnce {
-		return notConfigured("This server’s console input closes after one connection. Turn off StdinOnce where the container is defined and recreate it.")
+	if problem := games.StdinProblem(info.Config.OpenStdin, info.Config.StdinOnce); problem != "" {
+		return notConfigured(problem)
 	}
 	conn, err := r.Docker.Attach(ctx, containerID, docker.AttachOptions{Stream: true, Stdin: true})
 	if err != nil {

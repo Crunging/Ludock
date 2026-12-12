@@ -512,7 +512,10 @@ templ OverviewLive(d ServerDetail) {
 			<dl class="overview-facts overview-facts--wide">
 				@PlayersFact(d.Row.Players)
 			</dl>
-			if moderation := d.Row.Players.Moderation; moderation != nil && moderation.Lists != nil {
+			if d.Admin && server.ConsoleOff != "" {
+    <p class="muted">{ server.ConsoleOff } Player warnings are unavailable.</p>
+   }
+   if moderation := d.Row.Players.Moderation; moderation != nil && moderation.Lists != nil {
 				@PlayerListsDisclosure(server.ID)
 			}
 		</section>

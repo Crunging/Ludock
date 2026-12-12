@@ -113,6 +113,14 @@ func TestAddressLabelAndConnectPorts(t *testing.T) {
 	if strings.Contains(fmt.Sprint(observed.Observation), "ludock.address") {
 		t.Fatal("address label affects identity")
 	}
+	for _, running := range []bool{false, true} {
+		custom := engine.AddContainer(fakedocker.GameOptions{Name: "custom", Image: "itzg/minecraft-server", Running: running,
+			Env: []string{"SERVER_PORT=25566"}, Labels: map[string]string{"ludock.query.port": "25567"},
+			Ports: ports("25566/tcp=0.0.0.0|30042", "25567/tcp=0.0.0.0|30043")})
+		if got := inspectTest(t, s, custom).Container.ConnectPort; got != 30042 {
+			t.Errorf("running=%v: join port %d", running, got)
+		}
+	}
 	for _, c := range []struct {
 		image  string
 		labels map[string]string

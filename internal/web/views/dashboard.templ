@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Crunging/Ludock/internal/attention"
+	"github.com/Crunging/Ludock/internal/games"
 	"github.com/Crunging/Ludock/internal/helper"
 	"github.com/Crunging/Ludock/internal/monitor"
 	"github.com/Crunging/Ludock/internal/ops"
@@ -23,19 +24,19 @@ type ServerRow struct {
 	Address    string
 	ShowBackup bool
 	// Controls are off while Docker state is unavailable or work is active.
-	Disabled       bool
-	CanStart       bool
-	CanStop        bool
-	CanRestart     bool
-	CanBackup      bool
-	CanFiles       bool
-	ConsoleLabel   string // "", "Console", "Logs", or "Shell"
-	BackupSummary  bool
+	Disabled      bool
+	CanStart      bool
+	CanStop       bool
+	CanRestart    bool
+	CanBackup     bool
+	CanFiles      bool
+	ConsoleLabel  string // "", "Console", "Logs", or "Shell"
+	BackupSummary bool
 	// BackupsTab: the viewer can open the server's Backups tab.
-	BackupsTab     bool
-	ShowPlayers    bool
-	Players        PlayersView
-	Game           GameView
+	BackupsTab  bool
+	ShowPlayers bool
+	Players     PlayersView
+	Game        GameView
 	// ImageUpdate: a newer image is available (shown to administrators).
 	ImageUpdate bool
 	// Down: the server stopped without anyone stopping it, and its outage
@@ -82,14 +83,14 @@ type FleetBlock struct{ Name, Label, Tone string }
 
 type ServerList struct {
 	// Fleet is every server the viewer can see, whatever the filters.
-	Fleet                []FleetBlock
-	Rows                 []ServerRow
-	Total                int
-	Search, State        string
-	States               []string
-	Admin                bool
-	Username             string
-	ShowBackup           bool
+	Fleet         []FleetBlock
+	Rows          []ServerRow
+	Total         int
+	Search, State string
+	States        []string
+	Admin         bool
+	Username      string
+	ShowBackup    bool
 	// ShowPlayers: some server in the list can list its players.
 	ShowPlayers          bool
 	DiscoveryUnavailable bool
@@ -205,14 +206,18 @@ templ AddServers(v AddServersView) {
 						</div>
 						<form class="add-servers__form" hx-post="/servers/add" hx-target="#add-servers" hx-swap="outerHTML">
 							<input type="hidden" name="container" value={ container.ID }/>
-							<label>
-								<span class="sr-only">Game for { container.Name }</span>
-								<select name="game">
-									for _, game := range GameChoices() {
-										<option value={ game.Type } selected?={ game.Type == container.Game }>{ game.Name }</option>
-									}
-								</select>
-							</label>
+							if container.FixedGame {
+								<span>{ games.DisplayName(container.Game) } <small class="muted">(set by label)</small></span>
+							} else {
+								<label>
+									<span class="sr-only">Game for { container.Name }</span>
+									<select name="game">
+										for _, game := range GameChoices() {
+											<option value={ game.Type } selected?={ game.Type == container.Game }>{ game.Name }</option>
+										}
+									</select>
+								</label>
+							}
 							<button class="secondary-btn" type="submit" aria-label={ "Add " + container.Name } data-busy-label="Adding…">Add</button>
 						</form>
 					</li>
@@ -340,7 +345,17 @@ func (list ServerList) filterable() bool {
 templ serverFilters(list ServerList) {
 	<form
 		class="list-toolbar"
-		id="server-filters" role="search" aria-label="Filter servers" method="get" action="/" hx-get="/fragments/servers" hx-target="#servers" hx-swap="innerMorph" hx-sync="#servers:queue last" hx-trigger="submit, input changed delay:250ms target:input">
+		id="server-filters"
+		role="search"
+		aria-label="Filter servers"
+		method="get"
+		action="/"
+		hx-get="/fragments/servers"
+		hx-target="#servers"
+		hx-swap="innerMorph"
+		hx-sync="#servers:queue last"
+		hx-trigger="submit, input changed delay:250ms target:input"
+	>
 		<label class="search-field">
 			<span class="sr-only">Find a server</span>
 			<input name="search" value={ list.Search } placeholder="Find a server…" type="search"/>
@@ -432,8 +447,8 @@ templ ServerListFragment(list ServerList) {
 		<div class="empty-state">
 			if list.Admin {
 				<h2 class="empty-state__title">No game servers found</h2>
-				<p class="empty-state__description">Ludock looks for game containers on the Docker host it’s connected to.</p>
-				<a href="/settings/system" class="secondary-btn dashboard-empty-action">Check the Docker connection</a>
+				<p class="empty-state__description">Ludock adds games it recognizes automatically. If yours is already running in Docker, choose it from the list below.</p>
+				<a href="#missing-server" class="secondary-btn dashboard-empty-action">Review containers</a>
 			} else {
 				<h2 class="empty-state__title">No servers shared with you yet</h2>
 				<p class="empty-state__description">You’re signed in as { list.Username }. Ask an administrator to share the servers you need.</p>
@@ -619,8 +634,8 @@ type AttentionView struct {
 	Items                []attention.Item
 	DiscoveryUnavailable bool
 	DockerProblem        string
-	Admin        bool
-	Error        string
+	Admin                bool
+	Error                string
 	// TakeOvers are the moves offered for missing servers, by server ID.
 	TakeOvers map[string]*TakeOver
 }

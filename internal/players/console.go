@@ -57,7 +57,7 @@ func (c *GameSource) Read(ctx context.Context, server identity.Server, ask Ask) 
 	container := observed.Container
 	adapter := games.ResolveAdapter(container.GameType, container.Labels)
 	probe := console.Probe{Query: container.Query}
-	lists := adapter != nil && adapter.Players != nil
+	lists := container.Console != nil && adapter != nil && adapter.Players != nil
 	if lists && ask.Players {
 		probe.Adapter, probe.Command = adapter, adapter.Players.Command
 	}

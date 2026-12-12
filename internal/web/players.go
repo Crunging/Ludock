@@ -27,7 +27,7 @@ var (
 
 // moderation is the server's console moderation, or nil.
 func moderation(container servers.Container) *games.Moderation {
-	if adapter := games.ResolveAdapter(container.GameType, container.Labels); adapter != nil {
+	if adapter := games.ResolveAdapter(container.GameType, container.Labels); container.Console != nil && adapter != nil {
 		return adapter.Moderation
 	}
 	return nil

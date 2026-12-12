@@ -81,6 +81,7 @@ type Container struct {
 	// first published port for other images.
 	ConnectPort int
 	Console     *Console
+	ConsoleOff  string
 	// Query asks the game itself whether it answers, or is nil.
 	Query *games.StatusQuery
 	// QueryOff says in plain words why the game's status query is off in
@@ -709,18 +710,32 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 	if _, present := labels[games.LabelAddress]; present {
 		container.AddressLabel = games.ParseAddress(labels[games.LabelAddress])
 	}
+	env := info.Config.Environment()
 	var gamePort *games.Port
 	if integration := games.Lookup(gameType); integration != nil {
 		gamePort = integration.GamePort
+		// These games take players on the status port. A label overriding
+		// just the status check doesn't change where players connect.
+		switch integration.GameType {
+		case "minecraft", "cs2", "enshrouded":
+			port := *gamePort
+			port.Port = integration.Query.QueryPort(env)
+			gamePort = &port
+		}
 	}
 	container.ConnectPort = connectPort(bindings, gamePort)
-	env := info.Config.Environment()
 	if adapter := games.ResolveAdapter(gameType, container.Labels); adapter != nil {
 		// A game that announces another way can warn players only while that
 		// way is on.
 		container.Console = &Console{ID: adapter.ID, Name: adapter.Name, CommandPlaceholder: adapter.CommandPlaceholder,
 			Commands: adapter.Commands, ListsPlayers: adapter.Players != nil,
 			SupportsBroadcast: games.BroadcastTemplate(gameType, container.Labels) != "" && (adapter.Announce == nil || adapter.Announce.On(env))}
+		if adapter.Transport == games.TransportContainerStdin {
+			container.ConsoleOff = games.StdinProblem(info.Config.OpenStdin, info.Config.StdinOnce)
+			if container.ConsoleOff != "" {
+				container.Console = nil
+			}
+		}
 	}
 	container.Query = games.ResolveQuery(gameType, container.Labels)
 	if container.Query != nil && container.Labels[games.LabelQuery] == "" {

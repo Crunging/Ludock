@@ -51,6 +51,7 @@ func TestAddServerRefusesForgedRequests(t *testing.T) {
 		Mounts: []docker.MountPoint{{Type: "bind", Source: "/var/run/docker.sock", Destination: "/var/run/docker.sock"}}})
 	self := p.engine.AddContainer(fakedocker.GameOptions{Name: "ludock", Image: "ghcr.io/crunging/ludock:0.7.0"})
 
+	fixed := p.engine.AddContainer(fakedocker.GameOptions{Name: "friends", Image: "example/custom", Labels: map[string]string{"ludock.game": "terraria"}})
 	operator := p.user("u-operator", "operator", db.RoleMember)
 	if response := p.do("GET", "/fragments/unmanaged", operator, nil, map[string]string{"HX-Request": "true"}); response.Code != http.StatusForbidden ||
 		strings.Contains(response.Body.String(), "satisfactory") {
@@ -63,6 +64,12 @@ func TestAddServerRefusesForgedRequests(t *testing.T) {
 	list := p.do("GET", "/fragments/unmanaged", p.admin, nil, map[string]string{"HX-Request": "true"}).Body.String()
 	if !strings.Contains(list, "satisfactory") || !strings.Contains(list, `value="satisfactory" selected`) {
 		t.Fatal(list)
+	}
+	if !strings.Contains(list, "Terraria <small") || strings.Contains(list, "Game for friends") {
+		t.Fatal(list)
+	}
+	if response := p.addServer(p.admin, fixed, "minecraft"); response.Header.Get("HX-Trigger") != "" || p.managed() != 1 {
+		t.Fatal("overrode owner's game")
 	}
 	for _, hidden := range []string{"old", "portainer", "ludock:0.7.0", "valheim-server"} {
 		if strings.Contains(list, hidden) {
