@@ -63,6 +63,7 @@ test("a new game pauses shared access until an administrator confirms it", async
   const adminPage = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
   await createUser(adminPage, "friend", "friend password one");
   await shareServer(adminPage, "enshrouded", "friend", ["Restart", "Set up their own schedules"]);
+  await expect(adminPage.locator("#sharing .alert--success")).toHaveText("Shared with friend.");
   const friend = await session();
   await signIn(friend, "friend", "friend password one");
   await friend.getByRole("link", { name: "enshrouded", exact: true }).click();
@@ -76,6 +77,7 @@ test("a new game pauses shared access until an administrator confirms it", async
     // The confirmation reaches the page the owner already has open.
     const notice = adminPage.locator(".notice-panel");
     await expect(notice.getByRole("heading", { name: "This server changed in Docker" })).toBeVisible();
+    await expect(adminPage.locator("#sharing-help")).toContainText("An administrator must confirm the change");
 
     // The administrator keeps full use of the server and sees why sharing
     // is paused.

@@ -5,12 +5,15 @@ import (
 
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
+	"github.com/Crunging/Ludock/internal/identity"
 )
 
 // SharingView is a server's Sharing tab: who may use it, and the form to
 // share it with someone else.
 type SharingView struct {
 	ServerID, ServerName string
+	BindingStatus        identity.Status
+	SharingPaused        bool
 	// ControlsHost: the container can control the host.
 	ControlsHost      bool
 	HostAccessUnknown bool
@@ -90,13 +93,31 @@ func (v SharingView) draftLevel() authz.Level {
 
 templ SharingTab(v SharingView) {
 	<h2>Sharing</h2>
-	<p class="section-lede">Choose who else can use this server. Administrators can always use every server; nobody else sees it until you share it.</p>
 	@SharingContent(v)
+}
+
+templ sharingHelp(status identity.Status, paused bool) {
+	<p id="sharing-help" class="section-lede" role="status">
+		switch status {
+			case identity.StatusMissing:
+				Members can’t use this server while it’s missing.
+			case identity.StatusAmbiguous:
+				Members can’t use this server while more than one container matches it.
+			case identity.StatusActive:
+				if !paused {
+					Choose who else can use this server. Administrators already have access.
+				}
+		}
+		if paused {
+			An administrator must confirm the change before members can use this server.
+		}
+	</p>
 }
 
 // SharingContent is replaced after every change.
 templ SharingContent(v SharingView) {
 	<div id="sharing" class="sharing">
+		@sharingHelp(v.BindingStatus, v.SharingPaused)
 		if v.ControlsHost {
 			<div class="alert alert--warning" role="note" id="sharing-host-warning">
 				This container can control the host: it is privileged or can reach Docker or the host’s system folders. Anyone who can use its console or change its files could take over this whole machine. Share it only as <strong>Can see it</strong>, or with people you would trust with the host.
