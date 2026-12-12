@@ -10,15 +10,16 @@ asContainerAdmin();
 
 test("the shell runs commands and logs follow the container", async ({ page, baseURL }) => {
   await openServer(page, "Test Game");
-  await page.locator(".detail-actions").getByRole("link", { name: /^(Console|Logs)$/ }).click();
-  await page.getByRole("navigation", { name: "Console mode" }).getByRole("link", { name: "Logs", exact: true }).click();
+  await page.locator(".detail-actions").getByRole("link", { name: "Logs", exact: true }).click();
+  const modes = page.getByRole("navigation", { name: "Console mode" });
+  await expect(modes.getByRole("link", { name: "Logs", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.locator(".xterm-rows")).toContainText("tick ");
   if (new URL(baseURL).protocol === "https:") {
     const marker = `following-${Date.now()}`;
     docker("exec", gameContainer(), "sh", "-c", 'echo "$1" > /proc/1/fd/1', "sh", marker);
     await expect(page.locator(".xterm-rows")).toContainText(marker);
   }
-  await page.getByRole("navigation", { name: "Console mode" }).getByRole("link", { name: "Shell", exact: true }).click();
+  await modes.getByRole("link", { name: "Shell", exact: true }).click();
   await expect(page.locator("[data-console-status]")).toHaveText("Connected");
   await page.getByLabel("Shell command").fill("cat /data/server.properties");
   await page.getByRole("button", { name: "Send" }).click();
