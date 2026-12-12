@@ -1066,6 +1066,7 @@ td > .cancel-form { display: block; margin-top: 6px; }
 .history-search .section-note { margin: 0; font-size: 13px; }
 .history-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
 .history-pagination .section-note { margin: 0; font-size: 13px; }
+.history-page .text-link { overflow-wrap: anywhere; }
 .history-page .data-table td:first-child:not([colspan]) { font-weight: 700; }
 .operation-detail-summary { max-width: 760px; padding: 20px 22px; border-radius: var(--radius-lg); background: var(--block); }
 .operation-detail-actions { margin-top: 20px; }
