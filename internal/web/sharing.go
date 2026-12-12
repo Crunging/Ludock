@@ -20,9 +20,10 @@ func (s *Server) sharingView(r *http.Request, request *Request, serverID string)
 		return views.SharingView{}, err
 	}
 	v := views.SharingView{ServerID: server.ID, ServerName: server.DisplayName}
-	if current, err := s.App.Servers.Refresh(r.Context()); err == nil {
-		v.ControlsHost = current[server.ContainerID].ControlsHost
-	}
+	current, err := s.App.Servers.Refresh(r.Context())
+	container, found := current[server.ContainerID]
+	v.ControlsHost = container.ControlsHost
+	v.HostAccessUnknown = err != nil || !found
 	if v.Shares, err = s.App.Authz.Sharing(r.Context(), server.ID); err != nil {
 		return v, err
 	}
