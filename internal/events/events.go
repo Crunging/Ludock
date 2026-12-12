@@ -49,6 +49,10 @@ type Subscriber struct {
 	Follows func(serverID string) bool
 }
 
+func (s *Subscriber) showsPlayers(serverID string) bool {
+	return s.Follows == nil || s.Follows(serverID)
+}
+
 // Hub streams Docker events while anyone listens.
 type Hub struct {
 	Docker   *docker.Client
@@ -56,8 +60,8 @@ type Hub struct {
 	Authz    *authz.Service
 	// Refresh reconciles the fleet (servers.Service.Refresh).
 	Refresh func(ctx context.Context) error
-	// Watching, when set, is told when a viewer subscribes. It must not
-	// block.
+	// Watching, when set, is told when a viewer subscribes or a game they
+	// follow may be ready for players. It must not block.
 	Watching func()
 
 	mu          sync.Mutex
@@ -137,7 +141,7 @@ func (h *Hub) Follows(serverID string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for subscriber := range h.subscribers {
-		if subscriber.Follows == nil || subscriber.Follows(serverID) {
+		if subscriber.showsPlayers(serverID) {
 			return true
 		}
 	}
@@ -303,6 +307,7 @@ func (h *Hub) dispatch(ctx context.Context, changes []change) error {
 		return err
 	}
 	current := byContainer(after)
+	pollPlayers := false
 	for i, subscriber := range subscribers {
 		user, visible, err := h.Authz.EffectiveAll(ctx, subscriber.Validate(ctx), after)
 		if err != nil {
@@ -317,10 +322,17 @@ func (h *Hub) dispatch(ctx context.Context, changes []change) error {
 			shown := server != nil && slices.Contains(visible[server.ID], authz.ServerView)
 			if shown {
 				subscriber.Send(Event{Action: c.action, ServerID: server.ID, Time: c.time})
+				switch c.action {
+				case "create", "start", "restart", "unpause", "health_status: healthy":
+					pollPlayers = pollPlayers || subscriber.showsPlayers(server.ID)
+				}
 			} else if previouslyVisible[i][index] {
 				subscriber.Send(Event{Action: "refresh", Time: c.time})
 			}
 		}
+	}
+	if pollPlayers && h.Watching != nil {
+		h.Watching()
 	}
 	return nil
 }

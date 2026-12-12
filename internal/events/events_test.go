@@ -111,16 +111,27 @@ func TestDecodeSkipsMalformedAndBoundsRecords(t *testing.T) {
 	}
 }
 
+// Each viewer gets only their servers' events. A batch that starts games
+// prompts one player check across all their open pages.
 func TestScopedDelivery(t *testing.T) {
 	f := setup(t)
 	owner, allowed, denied := f.client(f.admin), f.client(f.friend), f.client(f.stranger)
+	polls := 0
+	f.hub.Watching = func() { polls++ }
 	f.hub.dispatch(ctx, []change{{"start", "second", 1}})
 	if len(owner.events()) != 1 || len(allowed.events()) != 0 || len(denied.events()) != 0 {
 		t.Fatal(owner.events(), allowed.events(), denied.events())
 	}
+	if polls != 1 {
+		t.Fatal("player checks after a start", polls)
+	}
 	f.hub.dispatch(ctx, []change{{"stop", "first", 1}})
 	if events := allowed.events(); len(events) != 1 || !identity.ValidID(events[0].ServerID) || events[0].Action != "stop" {
 		t.Fatal(events)
+	}
+	f.hub.dispatch(ctx, []change{{"health_status: healthy", "first", 2}, {"health_status: healthy", "second", 2}})
+	if polls != 2 {
+		t.Fatal("player checks after a stop and both games becoming healthy", polls)
 	}
 	// A removed server sends former viewers a content-free refresh.
 	f.engine.RemoveContainer("first")
@@ -187,6 +198,7 @@ func TestIgnoresExecAndUnknownContainers(t *testing.T) {
 func TestEventsRecheckAccess(t *testing.T) {
 	f := setup(t)
 	socket := f.client(f.friend)
+	f.hub.Watching = func() { t.Fatal("requested players for a game the viewer lost access to") }
 	f.authz.DB.ExecContext(ctx, "DELETE FROM server_grants WHERE user_id = ?", "friend")
 	f.hub.dispatch(ctx, []change{{"start", "first", 1}})
 	if len(socket.events()) != 0 {
