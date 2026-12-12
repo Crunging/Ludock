@@ -224,6 +224,13 @@ Panel choices, sharing, and schedules survive the container being recreated
 
 ## Addresses
 
+**Overview → Connect** lets an administrator set the exact address for
+one server, such as `play.example.com:30000`, `mc.example.com`, or
+`[2001:db8::1]:2456`. A saved address takes priority over the
+[`ludock.address` label](#labels). Clear it and save to use the label
+again, or automatic detection if the label is absent or invalid. Neither
+choice changes Docker or opens a port.
+
 In **Settings → Server address**, enter a host name or IP address without
 a port. IPv6 addresses work with or without brackets. Leave the field
 empty to use the host from your browser.
@@ -235,14 +242,13 @@ Docker assigns the port at startup, start the server to see it.
 
 Core Keeper uses a game ID by default. For direct connections, Ludock looks
 for the UDP port set by `SERVER_PORT`. Minecraft: Bedrock Edition connects
-on TCP 19132. A server on the older UDP transport needs `ludock.address`.
+on TCP 19132. For the older UDP transport, set the address for that server.
 
 If the address is missing, open **Overview → Connect → Why no address?**
 as an administrator. Check the game port and protocol against the mapping
 in **Details**. If several ports could be the right one, the server uses
-host networking, or players join through a proxy, set
-[`ludock.address`](#labels) to the address they use. This only
-changes the address shown in Ludock. It doesn’t open a port.
+host networking, or players join through a proxy, enter the address they
+use. **Check address label** offers the same field for an invalid label.
 
 ## Limits
 
@@ -923,12 +929,13 @@ Compose service, or moving a Compose project to another folder (its default
 project name), makes a new server, and the old one is listed as missing. When
 a server found afterwards has the same game and data folders, the missing
 server's page and **Needs attention** offer to move its backups, schedules,
-sharing, monitoring settings, and activity there, keeping whatever the new
-server already has of its own, such as the same schedule or someone's access;
-otherwise its page lets an administrator pick another server of the same game,
-and access moved to other data folders waits for **Confirm and restore
-access**. A moved schedule that runs at the same time as a different one of
-the new server's is kept beside it, and the move's result lists it to check.
+sharing, monitoring settings, activity, saved join address, and note for
+players there. The new server keeps its own settings, schedules, and grants.
+If there's no match, the missing server's page lets an administrator pick
+another server of the same game. Access moved to other data folders waits for
+**Confirm and restore access**. A moved schedule that runs at the same time
+as a different one of the new server's is kept beside it, and the move's
+result lists it to check.
 Until they move, its backups stay on its Backups tab for
 administrators to download or delete; Ludock never removes them on its own,
 and it can't be removed from Ludock while it has any. Servers removed from

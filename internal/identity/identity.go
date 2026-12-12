@@ -119,6 +119,7 @@ type Server struct {
 	// SharingPaused is set when the game or data folders changed: people the
 	// server is shared with can't use it until an administrator confirms.
 	SharingPaused bool
+	JoinAddress   string
 	FirstSeenAt   int64
 	LastSeenAt    int64
 }
@@ -253,7 +254,7 @@ func (s *Store) BindingFingerprint(o Observation) (string, error) {
 }
 
 const serverColumns = `id, host_id, external_identity, container_id, display_name, game_type, status,
-  binding_revision, binding_fingerprint, sharing_paused, first_seen_at, last_seen_at`
+  binding_revision, binding_fingerprint, sharing_paused, first_seen_at, last_seen_at, join_address`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -275,7 +276,7 @@ func scanServer(row scanner, extra ...any) (*Server, error) {
 	var paused int
 	if err := row.Scan(append(extra, &server.ID, &server.HostID, &server.ExternalIdentity, &container, &server.DisplayName,
 		&server.GameType, &status, &server.BindingRevision, &server.BindingFingerprint, &paused,
-		&server.FirstSeenAt, &server.LastSeenAt)...); err != nil {
+		&server.FirstSeenAt, &server.LastSeenAt, &server.JoinAddress)...); err != nil {
 		return nil, err
 	}
 	if !ValidID(server.ID) || (container.Valid && !ValidContainerID(container.String)) {

@@ -110,10 +110,8 @@ type Address struct {
 
 var hostAndPort = regexp.MustCompile(`^(\[[^\]]+\]|[^:\[\]]+):([0-9]+)$`)
 
-// ParseAddress reads ludock.address: a host name or IP address with an
-// optional port, such as mc.example.com, 203.0.113.10:30000, or
-// [2001:db8::1]:2456. It returns nil for a missing or invalid value, which
-// falls back to detection.
+// ParseAddress reads a join address with an optional port, such as
+// mc.example.com or [2001:db8::1]:2456. A missing or invalid value gives nil.
 func ParseAddress(value string) *Address {
 	text := strings.TrimSpace(value)
 	if text == "" || textutil.Length(text) > 300 {

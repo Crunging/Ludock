@@ -69,8 +69,8 @@ label to `"false"` where the container is defined and recreate it.
 
 Renaming a container or its Compose service makes it a new server, and the old
 one shows as missing. Open the missing one and choose **Move to** the new one to
-bring its backups, schedules, and sharing along, and its note for players if
-the new one has none.
+bring its backups, schedules, and sharing along. Its saved join address and
+note for players also move unless the new server already has its own.
 
 Ludock never offers itself, its helpers, or Compose one-off containers.
 
@@ -105,9 +105,14 @@ uses the address you opened Ludock at; when that only works on your computer
 or your home network, such as `127.0.0.1`, Ludock says so beside the link, so
 open Ludock at an address your friend can reach and make a new one.
 
-On the server's **Overview**, choose **Add a note for players** to leave a join
-password or mod pack link beside the address. Everyone you share the server with
-can read the note.
+Check **Overview → Connect** to see the address your friend can copy.
+If they use a different address, choose **Edit join address** and enter
+exactly what they type, including the port if they use one. If there's
+no address, choose **Why no address?** to enter one. Leave the field
+blank to go back to the container label or automatic detection.
+
+Choose **Add a note for players** to leave a join password or mod pack
+link beside the address. Everyone you share the server with can read it.
 
 | Access | What they can do |
 | --- | --- |
@@ -370,12 +375,12 @@ come **Players**, **Resources** with their history, and **Monitoring**.
 **Details** holds what few people need: the health check, that 100% CPU is one
 core, and (for administrators) the ports, container, and image.
 
-The address players use is the host from **Settings → Server address** (or the
-one in your browser until you set it) with the port the container publishes
-for its game. For Minecraft Java, Counter-Strike 2, and Enshrouded, Ludock
+By default, Ludock uses the host from **Settings → Server address** (or the
+one in your browser until you set it) and the port the container publishes
+for the game. For Minecraft Java, Counter-Strike 2, and Enshrouded, Ludock
 also checks for a custom game port in the container's environment.
-When that's wrong, such as behind a router's port forwarding, a
-tunnel, or a Minecraft SRV record, label the container with `ludock.address`.
+For port forwarding, a tunnel, or a Minecraft SRV record, set the address
+under **Overview → Connect**. This only changes what Ludock shows.
 
 You can keep changing servers with your own tools. A new password, port,
 label, or environment variable is picked up, and history, sharing, and

@@ -283,7 +283,7 @@ templ ProxyForm(p ProxySettings) {
 
 templ ConnectionForm(c ConnectionSettings) {
 	<form class="stack-form" id="connection-form" hx-post="/settings/connection" hx-target="this" hx-swap="outerHTML" data-lock-while-saving>
-		<p class="section-lede">The name or IP address players use to reach this host. Ludock adds each server’s port.</p>
+		<p class="section-lede">The default host name or IP address for players. Ludock adds each server’s port. To set a different address for one server, open its Overview and look under Connect.</p>
 		<label class="narrow-field">
 			Public address
 			<input name="host" value={ c.Host } placeholder={ c.PageHost } maxlength="253" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="connection-host-help"/>

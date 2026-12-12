@@ -255,6 +255,10 @@ var Migrations = []Migration{
 		Version: 3,
 		SQL:     `ALTER TABLE logical_servers ADD COLUMN player_note TEXT NOT NULL DEFAULT '';`,
 	},
+	{
+		Version: 4,
+		SQL:     `ALTER TABLE logical_servers ADD COLUMN join_address TEXT NOT NULL DEFAULT '';`,
+	},
 }
 
 func LatestVersion() int { return Migrations[len(Migrations)-1].Version }

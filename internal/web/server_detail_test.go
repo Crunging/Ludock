@@ -159,6 +159,16 @@ func TestConfirmChangeRestoresSharing(t *testing.T) {
 	if response := confirm(p.admin, before.BindingRevision); response.Code != http.StatusConflict {
 		t.Fatal("confirmed an older state of the server:", response.Code)
 	}
+	// An address form left open across the change, or another admin's edit, is stale too.
+	for _, stale := range []struct {
+		revision int64
+		address  string
+	}{{before.BindingRevision, ""}, {paused.BindingRevision, "old.example.com"}} {
+		form := url.Values{"bindingRevision": {strconv.FormatInt(stale.revision, 10)}, "previousAddress": {stale.address}, "address": {"play.example.com"}}
+		if result := p.adminPost("/servers/"+p.server+"/join-address", form); result.Code != http.StatusConflict {
+			t.Fatal("saved a stale address form:", result.Code, result.Body)
+		}
+	}
 	if current, _ := p.app.Identity.Get(ctx, p.server); !current.SharingPaused {
 		t.Fatal("sharing resumed without a confirmation")
 	}
