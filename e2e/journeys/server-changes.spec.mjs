@@ -1,6 +1,6 @@
 import { request } from "node:http";
 import { join } from "node:path";
-import { test, expect, signIn, createUser, serverRow, openServer, shareServer, expectOperationSucceeded } from "./fixtures.mjs";
+import { test, expect, signIn, createUser, serverRow, openServer, shareServer, expectOperationSucceeded, fake } from "./fixtures.mjs";
 
 /** Recreates a container with changed environment variables and labels, or a new name, as Portainer or Compose would; a bare KEY removes it. */
 function recreate(container, { env = [], label = [], name }) {
@@ -26,13 +26,24 @@ async function deleteUser(adminPage, username) {
   await expect(adminPage.locator("#users .alert--success")).toHaveText(`Deleted ${username}.`);
 }
 
-test("changing a password or label in Docker leaves a server as it was in Ludock", async ({ session }) => {
+test("sharing survives a duplicate Compose container and a change of password or label", async ({ session }) => {
   const adminPage = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
   await createUser(adminPage, "steady", "steady password one");
   await shareServer(adminPage, "Survival", "steady", ["Send console commands"]);
   const operator = await session();
   await signIn(operator, "steady", "steady password one");
   try {
+    // Only the duplicate emits events while it hides Survival and then goes away.
+    const survival = serverRow(operator, "Survival");
+    await expect(survival).toBeVisible();
+    await fake("/fake/game", { game: "minecraft-compose", name: "games-minecraft-1" });
+    try {
+      await expect(operator.getByText("No shared servers available right now")).toBeVisible();
+    } finally {
+      await fake("/fake/remove", { container: "games-minecraft-1" });
+    }
+    await expect(survival).toBeVisible();
+
     // Another password, the console password set in the environment, and a
     // new Ludock label.
     await recreate("minecraft", { env: ["DB_PASS=rotated-db-secret", "RCON_PASSWORD=dev-rcon-secret"],
@@ -40,7 +51,7 @@ test("changing a password or label in Docker leaves a server as it was in Ludock
 
     // The console reaches the new container, so Ludock has seen it.
     await operator.goto("/");
-    await serverRow(operator, "Survival").getByRole("link", { name: "Console" }).click();
+    await survival.getByRole("link", { name: "Console" }).click();
     await expect(operator.locator("[data-console-status]")).toHaveText("Connected");
     await operator.getByLabel("Game command").fill("list");
     await operator.getByRole("button", { name: "Send" }).click();
