@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { test, expect, signIn, createUser, serverRow, openServer, shareServer, chooseAccess } from "./fixtures.mjs";
+import { test, expect, signIn, createUser, serverRow, openServer, shareServer, chooseAccess, dockerAction } from "./fixtures.mjs";
 
 async function openSharing(page, server) {
   await openServer(page, server);
@@ -173,7 +173,7 @@ test("changing someone's access and stopping sharing from the server's page", as
   await expect(admin.locator("#users .alert--success")).toHaveText("Deleted pal.");
 });
 
-test("a custom share gives exactly the actions chosen", async ({ session }) => {
+test("a friend can read logs on one server and only start another", async ({ session, ownServer }) => {
   // A retry runs on the same install, so the account is new each time.
   const name = "picky-" + randomBytes(3).toString("hex");
   const admin = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
@@ -190,8 +190,20 @@ test("a custom share gives exactly the actions chosen", async ({ session }) => {
   await picky.getByRole("link", { name: "Survival", exact: true }).click();
   await expect(picky.locator(".detail-actions").getByRole("link", { name: "Logs" })).toBeVisible();
   await expect(picky.locator(".detail-actions").getByRole("button")).toHaveCount(0);
+
+  await shareServer(admin, ownServer.name, name, "Can start it");
+  await dockerAction(ownServer.container, "stop");
+  await picky.goto("/");
+  const world = serverRow(picky, ownServer.name);
+  await world.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(world).toContainText("Running");
+  await world.getByRole("link", { name: ownServer.name, exact: true }).click();
+  await expect(picky.getByRole("heading", { level: 1 })).toHaveText(ownServer.name);
+  await expect(picky.locator(".detail-actions")).toHaveCount(0);
   await admin.goto("/users");
-  await expect(admin.getByRole("list", { name: `Servers shared with ${name}` })).toHaveText("Survival Custom");
+  const shares = admin.getByRole("list", { name: `Servers shared with ${name}` });
+  await expect(shares).toContainText("Survival Custom");
+  await expect(shares).toContainText(`${ownServer.name} Can start it`);
 });
 
 test("making someone an administrator and back starts them with nothing shared", async ({ session }) => {

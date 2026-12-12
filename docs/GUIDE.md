@@ -117,7 +117,8 @@ link beside the address. Everyone you share the server with can read it.
 | Access | What they can do |
 | --- | --- |
 | Can see it | See whether it's running, who is online, and the address to join |
-| Can run it | Also start, stop, and restart it, use its game console, and read its logs |
+| Can start it | See the server and start it when it's stopped |
+| Can run it | Start, stop, and restart the server, use its game console, and read its logs |
 | Full access | Also read and change its files, create backups, and make their own schedules |
 
 **Custom** picks exactly which of those actions someone has. Restoring,
@@ -280,9 +281,11 @@ it, such as Compose.
 To free memory, tick **Stop it when nobody is online** under **Monitoring** on
 the server's **Overview**, and choose how long it must stay empty: 5 to 1440
 minutes, 30 by default. Ludock saves first where the game can, just like
-**Stop**, and anyone who may start the server brings it back from its page.
-The option shows for servers whose
+**Stop**. The option shows for servers whose
 [status check](REFERENCE.md#supported-games) counts players.
+
+Give friends **Can start it** under **Sharing** so they can bring the
+server back when they want to play.
 
 ### Manage players
 

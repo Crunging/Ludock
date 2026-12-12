@@ -96,8 +96,9 @@ func TestMemberCeilingWithMalformedGrants(t *testing.T) {
 // may have, and none reaches what only administrators do.
 func TestLevelCapabilities(t *testing.T) {
 	want := map[Level][]Capability{
-		LevelSee: {ServerView},
-		LevelRun: {ServerView, ServerStart, ServerStop, ServerRestart, LogsRead, ConsoleExecute},
+		LevelSee:   {ServerView},
+		LevelStart: {ServerView, ServerStart},
+		LevelRun:   {ServerView, ServerStart, ServerStop, ServerRestart, LogsRead, ConsoleExecute},
 		LevelFull: {ServerView, ServerStart, ServerStop, ServerRestart, LogsRead, ConsoleExecute, FilesRead, FilesWrite,
 			BackupsCreate, SchedulesManage},
 	}
@@ -318,7 +319,7 @@ func TestSharingListsLevelsAndAudits(t *testing.T) {
 	setGrant(t, s, viewer.ID, id, ServerView)
 	setGrant(t, s, operator.ID, id, ServerView, ServerStart)
 	shares, err := s.Sharing(ctx, id)
-	if err != nil || len(shares) != 2 || shares[0].Username != "friend" || shares[0].Level != LevelCustom ||
+	if err != nil || len(shares) != 2 || shares[0].Username != "friend" || shares[0].Level != LevelStart ||
 		shares[1].Username != "reader" || shares[1].Level != LevelSee {
 		t.Fatal(shares, err)
 	}
