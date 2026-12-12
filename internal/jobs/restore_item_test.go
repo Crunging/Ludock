@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -97,6 +98,48 @@ func TestRestoreItem(t *testing.T) {
 	}
 	if target, err := os.Readlink(link); err != nil || target != "../missing" {
 		t.Fatal("folder restore lost its link")
+	}
+}
+
+// A pending copy can't stand in for two damaged archives. Once the previous
+// copy is intact, it can restore one file while the new copy is still pending.
+func TestRestoreItemFromPreviousCopy(t *testing.T) {
+	f := setup(t)
+	id, root := f.itemBackup(t)
+	name := id + ".tar"
+	original := filepath.Join(f.backupTo, name)
+	data, err := os.ReadFile(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	damaged := bytes.Replace(data, []byte("original"), []byte("tampered"), 1)
+	previous, pending := filepath.Join(f.backupTo, "previous"), filepath.Join(f.backupTo, "pending")
+	for folder, contents := range map[string][]byte{f.backupTo: damaged, previous: damaged, pending: data} {
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, name), contents, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.jobs.DB.Exec("UPDATE backups SET copy_previous=?, copy_destination=?, copy_state='pending' WHERE id=?", previous, pending, id); err != nil {
+		t.Fatal(err)
+	}
+	input := map[string]any{"backupId": id, "root": root, "item": "world/level.dat", WarnInput: true}
+	players := f.withPlayers(0)
+	started := f.engine.Container(f.game).State.StartedAt
+	failed := f.run(t, "restore", input)
+	if reads, _ := players.counts(); failed.Status != ops.Failed || !strings.Contains(failed.Error, "checksum") ||
+		reads != 0 || !f.running() || f.engine.Container(f.game).State.StartedAt != started || read(t, filepath.Join(f.data, "world", "level.dat")) != "newer" {
+		t.Fatalf("%+v, %d player checks", failed, reads)
+	}
+	if err := os.WriteFile(filepath.Join(previous, name), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	restored := f.run(t, "restore", input)
+	if restored.Status != ops.Succeeded || !restored.Result.RestoredFromCopy || read(t, filepath.Join(f.data, "world", "level.dat")) != "original" ||
+		read(t, filepath.Join(f.data, "world", "today.dat")) != "today" || !f.running() {
+		t.Fatalf("%+v", restored)
 	}
 }
 

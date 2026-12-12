@@ -1042,7 +1042,7 @@ func TestStalledBackupFolderIsGivenUp(t *testing.T) {
 			<-stall
 		}
 	}
-	if _, err := f.s.Validate(&listed[0], f.main, "", ""); !errors.Is(err, errFolderStalled) {
+	if _, err := f.s.validateIn(&listed[0], f.main, "", ""); !errors.Is(err, errFolderStalled) {
 		t.Fatal(err)
 	}
 	close(stall)

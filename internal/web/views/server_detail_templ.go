@@ -3718,8 +3718,8 @@ func operationNotes(status, errorText string, cancelledBy *history.Actor, result
 				return templ_7745c5c3_Err
 			}
 		}
-		for _, note := range []string{SaveDetail(result), WarnDetail(result), MovedDetail(result), LeftOutDetail(result),
-			ACLsLostDetail(result), DockerWaitDetail(result), guidance(result)} {
+		for _, note := range []string{SaveDetail(result), WarnDetail(result), MovedDetail(result), RestoreCopyDetail(result),
+			LeftOutDetail(result), ACLsLostDetail(result), DockerWaitDetail(result), guidance(result)} {
 			if note != "" {
 				{
 					templ_7745c5c3_ElementWriter := templ_7745c5c3_Buffer
