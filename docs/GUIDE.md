@@ -87,7 +87,7 @@ Ludock found. The container keeps its name and the game keeps running.
 Renaming a container or its Compose service in Docker makes it a new server,
 and the old one shows as missing. Open the missing server and choose **Move to**
 if Ludock suggests the right server. If you see **Running under another name?**,
-pick the new server from the list. If that server changes in Docker before
+pick the new server from the list. If either server changes in Docker before
 you confirm, Ludock asks you to reload and check your choice.
 
 The move brings the old server's backups, schedules, and sharing along. Its

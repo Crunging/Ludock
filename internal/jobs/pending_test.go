@@ -146,10 +146,14 @@ func TestTakeOverFinishesStoppedRestore(t *testing.T) {
 			if _, err := f.jobs.Servers.RefreshNow(ctx); err != nil {
 				t.Fatal(err)
 			}
+			from, err := f.jobs.Identity.Get(ctx, f.serverID)
+			if err != nil || from == nil {
+				t.Fatal("missing server", err)
+			}
 			var renamed string
 			var revision int64
 			f.jobs.DB.QueryRow("SELECT id, binding_revision FROM logical_servers WHERE id<>? AND status='active'", f.serverID).Scan(&renamed, &revision)
-			if _, err := f.jobs.TakeOver(ctx, f.admin, f.adminSession, f.serverID, renamed, revision, ""); err != nil {
+			if _, err := f.jobs.TakeOver(ctx, f.admin, f.adminSession, f.serverID, renamed, from.BindingRevision, revision, ""); err != nil {
 				t.Fatal(err)
 			}
 			f.serverID = renamed
