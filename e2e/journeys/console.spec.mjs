@@ -1,4 +1,4 @@
-import { test, expect, asAdmin, serverRow, fake } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, fake, dockerAction, restoreServer } from "./fixtures.mjs";
 
 asAdmin();
 
@@ -58,13 +58,22 @@ test("sending game commands, reading logs, and using the shell", async ({ page }
   await expect(output).not.toContainText("[error]");
 });
 
-test("a stopped server offers no command connection", async ({ page }) => {
+test("the console connects on reload after a server starts elsewhere", async ({ page }) => {
   await page.goto("/");
   await serverRow(page, "valheim").getByRole("link", { name: "Logs" }).click();
   await page.getByRole("navigation", { name: "Console mode" }).getByRole("link", { name: "Shell", exact: true }).click();
   await expect(page.locator(".console-warning")).toContainText("Commands need a running server.");
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
-  await expect(page.locator("[data-console-status]")).toHaveText("Server not running");
+  const status = page.locator("[data-console-status]");
+  await expect(status).toHaveText("Server not running");
+
+  await dockerAction("valheim", "start");
+  try {
+    await page.getByRole("link", { name: "Reload", exact: true }).click();
+    await expect(status).toHaveText("Connected");
+  } finally {
+    await restoreServer(page, "valheim");
+  }
 });
 
 test("a command sent just before leaving the page still runs", async ({ page }) => {
