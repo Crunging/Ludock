@@ -12,9 +12,13 @@ import (
 // Others, active servers of the same game. The counts are the missing
 // server's.
 type TakeOver struct {
-	From, FromName             string
-	Likely                     *TakeOverTarget
-	Others                     []TakeOverTarget
+	From, FromName string
+	Likely         *TakeOverTarget
+	Others         []TakeOverTarget
+	SavedServerData
+}
+
+type SavedServerData struct {
 	Backups, Schedules, People int
 }
 
@@ -42,21 +46,25 @@ func joinWords(words []string) string {
 	return strings.Join(words[:len(words)-1], ", ") + ", and " + words[len(words)-1]
 }
 
-// takeOverDetail says in the confirmation what will move.
-func takeOverDetail(o TakeOver, to string) string {
-	var moving []string
+func (o SavedServerData) summary() string {
+	var items []string
 	if o.Backups > 0 {
-		moving = append(moving, counted(o.Backups, "backup", "backups"))
+		items = append(items, counted(o.Backups, "backup", "backups"))
 	}
 	if o.Schedules > 0 {
-		moving = append(moving, counted(o.Schedules, "schedule", "schedules"))
+		items = append(items, counted(o.Schedules, "schedule", "schedules"))
 	}
 	if o.People > 0 {
-		moving = append(moving, "sharing with "+counted(o.People, "person", "people"))
+		items = append(items, "sharing with "+counted(o.People, "person", "people"))
 	}
+	return joinWords(items)
+}
+
+// takeOverDetail says in the confirmation what will move.
+func takeOverDetail(o TakeOver, to string) string {
 	text := "It has no backups, schedules, or sharing to move."
-	if len(moving) > 0 {
-		text = "Its " + joinWords(moving) + " move to " + to + "."
+	if saved := o.summary(); saved != "" {
+		text = "Its " + saved + " move to " + to + "."
 	}
 	return text + " Its activity goes too, and its monitoring settings unless " + to + " has its own. Then " + o.FromName +
 		" leaves the server list. Nothing changes in Docker."

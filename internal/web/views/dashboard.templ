@@ -150,6 +150,7 @@ templ CopyAddress(address, serverName string) {
 // AddServersView lists the containers an administrator can add.
 type AddServersView struct {
 	Containers []servers.Unmanaged
+	Saved      map[string]SavedServerData
 	// Added is the server just added, if any.
 	Added *AddedServer
 	Error string
@@ -191,7 +192,7 @@ templ AddServers(v AddServersView) {
 	<section class="help-panel add-servers" id="add-servers" aria-labelledby="add-servers-title" hx-disable:inherited="#add-servers button, #add-servers select">
 		<h2 id="add-servers-title" tabindex="-1">Add a server</h2>
 		<p>
-			Ludock adds servers made from <a href="/settings/system" class="text-link">supported game images</a> by itself. Here are the other containers it can see. Adding one changes nothing in Docker, and only administrators see it until you share it from its Sharing tab.
+			Ludock finds servers on <a href="/settings/system" class="text-link">supported game images</a> automatically. Adding a server here leaves Docker unchanged. Only administrators see a new server until you share it from its Sharing tab.
 		</p>
 		if v.Added != nil {
 			<div class="alert alert--success" role="status">
@@ -205,7 +206,9 @@ templ AddServers(v AddServersView) {
 		{{ addable, controlsHost := v.split() }}
 		if len(addable) > 0 {
 			<ul class="add-servers__list" aria-label="Containers you can add">
-				for _, container := range addable {
+				for index, container := range addable {
+					{{ saved := v.Saved[container.External].summary() }}
+					{{ savedID := "saved-server-" + strconv.Itoa(index) }}
 					<li class="add-servers__item">
 						<div class="add-servers__identity">
 							<strong class="add-servers__name">{ container.Name }</strong>
@@ -218,6 +221,9 @@ templ AddServers(v AddServersView) {
 									· No published ports
 								}
 							</span>
+							if saved != "" {
+								<span id={ savedID }>Adding it back keeps { saved }.</span>
+							}
 						</div>
 						<form class="add-servers__form" hx-post="/servers/add" hx-target="#add-servers" hx-swap="outerHTML">
 							<input type="hidden" name="container" value={ container.ID }/>
@@ -233,7 +239,13 @@ templ AddServers(v AddServersView) {
 									</select>
 								</label>
 							}
-							<button class="secondary-btn" type="submit" aria-label={ "Add " + container.Name } data-busy-label="Adding…" data-focus-after="add-servers-title">Add</button>
+							<button
+								class="secondary-btn" type="submit" aria-label={ "Add " + container.Name }
+								if saved != "" {
+									aria-describedby={ savedID }
+								}
+								data-busy-label="Adding…" data-focus-after="add-servers-title"
+							>Add</button>
 						</form>
 					</li>
 				}
