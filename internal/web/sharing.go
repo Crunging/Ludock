@@ -71,6 +71,9 @@ func (s *Server) shareServer(w http.ResponseWriter, r *http.Request, request *Re
 	level := authz.Level(r.PostFormValue("level"))
 	notice, link, err := s.share(r, request, serverID, person, username, level)
 	s.sharingResult(w, r, request, err, func(v *views.SharingView) {
+		if apperr.Is(err, "SHARING_CHANGED") {
+			return
+		}
 		if err != nil {
 			v.DraftPerson, v.DraftName, v.DraftLevel = person, username, level
 			v.DraftCustom, _ = views.ShareCapabilities(authz.LevelCustom, r.PostForm["capability"])
@@ -90,7 +93,7 @@ func (s *Server) share(r *http.Request, request *Request, serverID, person, user
 		return "", nil, err
 	}
 	if person != "new" {
-		if err := s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, person, serverID, capabilities); err != nil {
+		if err := s.App.Authz.ShareFrom(r.Context(), request.User(), request.Principal.TokenHash, person, serverID, []authz.Capability{}, capabilities); err != nil {
 			return "", nil, err
 		}
 		go s.App.Events.SharingChanged(context.Background(), person, serverID)
@@ -129,8 +132,18 @@ func (s *Server) changeShare(w http.ResponseWriter, r *http.Request, request *Re
 	var err error
 	if !ok {
 		err = errNoLevel
+	} else if level != "none" && len(r.PostForm["previous"]) == 0 {
+		err = apperr.New("INVALID_REQUEST", 400, "Reload the page to review this person’s access.")
 	} else if _, err = s.App.Servers.RefreshNow(r.Context()); err == nil {
-		err = s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, capabilities)
+		if level == "none" {
+			err = s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, nil)
+		} else {
+			var previous []authz.Capability
+			for _, value := range r.PostForm["previous"] {
+				previous = append(previous, authz.Capability(value))
+			}
+			err = s.App.Authz.ShareFrom(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, previous, capabilities)
+		}
 	}
 	if err == nil {
 		go s.App.Events.SharingChanged(context.Background(), userID, serverID)

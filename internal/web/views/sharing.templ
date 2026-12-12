@@ -132,6 +132,9 @@ templ shareRow(v SharingView, share authz.Share) {
 			}
 		</div>
 		<form class="share-row__form" id={ "share-form-" + share.UserID } hx-post={ "/servers/" + v.ServerID + "/sharing/" + share.UserID } hx-target="#sharing" hx-swap="outerHTML" data-lock-while-saving>
+			for _, capability := range share.Capabilities {
+				<input type="hidden" name="previous" value={ string(capability) }/>
+			}
 			@levelChoice("share-"+share.UserID, "Access for "+share.Username, share.Level, share.Capabilities, false)
 			<div class="inline-actions">
 				<button class="secondary-btn" type="submit" data-busy-label="Saving…">Save</button>

@@ -70,8 +70,22 @@ func TestSharingRefusesForgedRequests(t *testing.T) {
 			t.Fatal(form, result.Code)
 		}
 	}
-	if result := p.adminPost("/servers/"+p.server+"/sharing/"+member.User.ID, url.Values{"level": {"custom"},
-		"capability": {"server.view", "server.update"}}); result.Code < 400 {
+	path := "/servers/" + p.server + "/sharing"
+	form := url.Values{"level": {"custom"}, "capability": {"server.view", "server.update"}}
+	for _, capability := range authz.LevelFull.Capabilities() {
+		form.Add("previous", string(capability))
+	}
+	if result := p.adminPost(path+"/"+member.User.ID, form); result.Code != http.StatusBadRequest {
+		t.Fatal(result.Code)
+	}
+	if result := p.adminPost(path+"/"+member.User.ID, url.Values{"level": {"see"}}); result.Code != http.StatusBadRequest {
+		t.Fatal(result.Code)
+	}
+	// Neither adding the member again nor saving an older level may replace the grant.
+	if result := p.adminPost(path, url.Values{"person": {member.User.ID}, "level": {"see"}}); result.Code != http.StatusConflict {
+		t.Fatal(result.Code)
+	}
+	if result := p.adminPost(path+"/"+member.User.ID, url.Values{"previous": {"server.view"}, "level": {"start"}}); result.Code != http.StatusConflict {
 		t.Fatal(result.Code)
 	}
 	if grants, _ := p.app.Authz.UserGrants(ctx, other.User.ID); len(grants) != 0 {

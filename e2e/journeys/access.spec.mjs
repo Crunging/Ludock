@@ -149,6 +149,8 @@ test("changing someone's access and stopping sharing from the server's page", as
   await expect(user.getByRole("list", { name: "Servers shared with pal" })).toHaveText("Survival Full access");
 
   // Stopping takes effect immediately, even for a page already open.
+  const older = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
+  const previous = await openSharing(older, "Survival");
   sharing = await openSharing(admin, "Survival");
   await shareRow(sharing, "pal").getByRole("button", { name: "Stop sharing" }).click();
   await admin.getByRole("dialog", { name: "Stop sharing Survival with pal?" }).getByRole("button", { name: "Stop sharing" }).click();
@@ -157,6 +159,10 @@ test("changing someone's access and stopping sharing from the server's page", as
   await expect(sharing.locator("form.share-form").getByLabel("Person").locator("option", { hasText: "pal" })).toHaveCount(1);
   await expect(pal.getByRole("heading", { name: "Sharing ended" })).toBeVisible();
   await expect(pal.getByText("Your access to this server ended")).toBeVisible();
+  // Saving an older form cannot restore access.
+  await shareRow(previous, "pal").getByRole("button", { name: "Save" }).click();
+  await expect(previous.locator(".alert--error")).toContainText("access changed");
+  await expect(shareRow(previous, "pal")).toHaveCount(0);
   await pal.goto("/");
   await expect(pal.getByText("No servers shared with you yet")).toBeVisible();
   await pal.goto(survivalURL);
