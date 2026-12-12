@@ -372,12 +372,12 @@ func TestSnapshotDuringDockerOutage(t *testing.T) {
 	engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server", Running: true})
 	views, _ := s.List(ctx, admin)
 	engine.AddFault(".", 500, false, 0)
-	snapshot, err := s.Snapshot(ctx, admin, views[0].ID)
+	snapshot, err := s.Snapshot(ctx, admin, views[0].ID, SnapshotOptions{Stats: true})
 	if err != nil || !snapshot.DiscoveryUnavailable || snapshot.Server.State != "unknown" || snapshot.Stats != nil {
 		t.Fatalf("%+v %v", snapshot, err)
 	}
 	engine.ClearFaults()
-	snapshot, err = s.Snapshot(ctx, admin, views[0].ID)
+	snapshot, err = s.Snapshot(ctx, admin, views[0].ID, SnapshotOptions{Stats: true})
 	if err != nil || snapshot.DiscoveryUnavailable || snapshot.Server.State != "running" || snapshot.Stats == nil {
 		t.Fatalf("%+v %v", snapshot, err)
 	}

@@ -171,7 +171,7 @@ func (s *Server) backupList(w http.ResponseWriter, r *http.Request, request *Req
 		s.fail(w, r, request, err)
 		return
 	}
-	d, err := s.detail(r, request, id, "backups", false)
+	d, err := s.detail(r, request, id, "backups", servers.SnapshotOptions{})
 	if err != nil {
 		s.fail(w, r, request, err)
 		return
@@ -426,7 +426,7 @@ func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, request *R
 // backupOutcome sends a change's notice with the refreshed archive table, so
 // no row from before the change stays on screen after the notice.
 func (s *Server) backupOutcome(w http.ResponseWriter, r *http.Request, request *Request, id, message string) {
-	d, err := s.detail(r, request, id, "backups", false)
+	d, err := s.detail(r, request, id, "backups", servers.SnapshotOptions{})
 	if err != nil {
 		w.Header().Set("HX-Trigger", "backups-changed, servers-changed")
 		render(w, r, http.StatusOK, views.Alert("success", message))
@@ -513,7 +513,7 @@ func (s *Server) backupFilename(ctx context.Context, serverID, backupID string) 
 func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Request) {
 	id := r.PathValue("id")
 	capability := authz.ServerUpdate
-	d, err := s.detail(r, request, id, "update", false)
+	d, err := s.detail(r, request, id, "update", servers.SnapshotOptions{})
 	if err != nil {
 		s.fail(w, r, request, err)
 		return
