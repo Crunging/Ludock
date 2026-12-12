@@ -523,6 +523,7 @@ func (s *Server) confirmChange(w http.ResponseWriter, r *http.Request, request *
 		return
 	}
 	s.audit(r, request, "server.change.confirmed", id, nil)
+	go s.App.Events.ServerListChanged(context.Background(), id)
 	w.Header().Set("HX-Refresh", "true")
 	render(w, r, http.StatusOK, views.Alert("success", "Confirmed. Everyone you shared this server with can use it again."))
 }

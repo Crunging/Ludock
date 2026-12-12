@@ -356,6 +356,23 @@ func (h *Hub) SharingChanged(ctx context.Context, userID, serverID string) {
 	})
 }
 
+// ServerListChanged refreshes admins and members with a saved share when
+// a server leaves or returns. A hidden server's ID must stay out of the event.
+func (h *Hub) ServerListChanged(ctx context.Context, serverID string) {
+	h.forEachViewer(ctx, func(subscriber *Subscriber, user *db.SessionUser) {
+		if !subscriber.showsPlayers(serverID) {
+			return
+		}
+		if user.Role != db.RoleAdmin {
+			grant, err := h.Authz.UserGrant(ctx, user.ID, serverID)
+			if err != nil || grant == nil || !slices.Contains(grant.Capabilities, authz.ServerView) {
+				return
+			}
+		}
+		subscriber.Send(Event{Action: "refresh", Time: time.Now().Unix()})
+	})
+}
+
 // NotifyAdmins tells administrators' open pages that something outside any one
 // server changed, such as whether alerts are being delivered.
 func (h *Hub) NotifyAdmins(ctx context.Context) {

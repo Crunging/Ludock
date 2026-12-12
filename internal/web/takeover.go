@@ -87,6 +87,7 @@ func (s *Server) takeOver(w http.ResponseWriter, r *http.Request, request *Reque
 		s.fail(w, r, request, authz.AdminMutationError(err))
 		return
 	}
+	go s.App.Events.ServerListChanged(context.Background(), done.ToID)
 	w.Header().Set("HX-Trigger", "servers-changed")
 	if fromDetail(r) {
 		render(w, r, http.StatusOK, views.TakeOverOnPage(*done))
