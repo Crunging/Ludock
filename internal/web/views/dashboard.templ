@@ -540,7 +540,7 @@ templ ServerCard(row ServerRow) {
 				<button class="secondary-btn secondary-btn--accent" type="button" disabled?={ row.Disabled } hx-post={ "/servers/" + server.ID + "/start" } hx-target="#action-error" data-busy-label="Working…">Start</button>
 			}
 			if row.CanStop {
-				<button class="secondary-btn secondary-btn--danger" type="button" disabled?={ row.Disabled } hx-post={ "/servers/" + server.ID + "/stop" } hx-target="#action-error" data-busy-label="Working…" { LifecycleConfirm("stop", server.DisplayName, false, row.Warn, row.Online)... }>Stop</button>
+				<button class="secondary-btn secondary-btn--danger" type="button" disabled?={ row.Disabled } hx-post={ "/servers/" + server.ID + "/stop" } hx-target="#action-error" data-busy-label="Working…" { row.lifecycleConfirm("stop")... }>Stop</button>
 			}
 			if row.CanFiles || row.CanRestart {
 				<div class="action-menu" data-action-menu>
@@ -553,7 +553,7 @@ templ ServerCard(row ServerRow) {
 							<a class="action-menu__action" href={ templ.SafeURL("/files/" + server.ID) }>Files</a>
 						}
 						if row.CanRestart {
-							<button type="button" class="action-menu__action" disabled?={ row.Disabled } hx-post={ "/servers/" + server.ID + "/restart" } hx-target="#action-error" { LifecycleConfirm("restart", server.DisplayName, row.CanBackup, row.Warn, row.Online)... }>Restart…</button>
+							<button type="button" class="action-menu__action" disabled?={ row.Disabled } hx-post={ "/servers/" + server.ID + "/restart" } hx-target="#action-error" { row.lifecycleConfirm("restart")... }>Restart…</button>
 						}
 					</div>
 				</div>
@@ -592,25 +592,31 @@ func DisconnectNote(running bool) string {
 	return ""
 }
 
-// LifecycleConfirm asks in the page's confirmation dialog before a stop or
+// lifecycleConfirm asks in the page's confirmation dialog before a stop or
 // restart. It can offer to warn players first, and a restart to take a
 // backup first.
-func LifecycleConfirm(action, serverName string, backupOption, warn bool, online int) templ.Attributes {
+func (row ServerRow) lifecycleConfirm(action string) templ.Attributes {
 	label := map[string]string{"stop": "Stop", "restart": "Restart"}[action]
-	detail := OnlineNote(online)
+	detail := OnlineNote(row.Online)
 	if detail == "" {
 		detail = "Connected players will be disconnected."
 	}
 	if action == "stop" {
 		detail += " The server will remain stopped until started again."
 	}
-	attributes := templ.Attributes{"hx-confirm": label + " " + serverName + "?", "data-confirm-detail": detail,
+	if row.Server.ConsoleOff != "" {
+		detail += " Console input is unavailable, so players won’t be warned."
+	}
+	if action == "restart" && row.BackupsTab && row.Server.BackupProblem != nil {
+		detail += " A backup can’t run first. See Backups for details."
+	}
+	attributes := templ.Attributes{"hx-confirm": label + " " + row.Server.DisplayName + "?", "data-confirm-detail": detail,
 		"data-confirm-action": label + " server", "data-confirm-danger": true}
 	var options []ConfirmOption
-	if warn {
+	if row.Warn {
 		options = append(options, WarnOption)
 	}
-	if backupOption {
+	if action == "restart" && row.CanBackup {
 		options = append(options, ConfirmOption{Name: "createBackup", Label: "Back up first",
 			Help: "The server stays stopped while the backup runs, then starts again. If the backup fails, it stays stopped."})
 	}

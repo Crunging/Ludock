@@ -676,7 +676,7 @@ func Shell(page Page) templ.Component {
 // element fills it in: hx-confirm is the question, data-confirm-detail the
 // explanation, data-confirm-action the button, and data-confirm-danger marks
 // an action that can't be undone. data-confirm-options lists checkboxes
-// (ConfirmOptions), each sent as its name set to "true" when ticked.
+// sent as flags or, with data-confirm-servers, as the selected server IDs.
 func ConfirmDialog() templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

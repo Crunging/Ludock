@@ -202,12 +202,12 @@ func DataRoots(gameType string, labels map[string]string, mounts []identity.Moun
 				nested = true
 			}
 		}
-		if len(roots) >= 8 && !nested {
-			problem = apperr.New("TOO_MANY_BACKUP_FOLDERS", 409, "Ludock found more than eight data folders. Set ludock.files to the folders you need to back up, up to eight.")
-			break
-		}
 		if nested {
 			continue
+		}
+		if len(roots) >= 8 {
+			problem = apperr.New("TOO_MANY_BACKUP_FOLDERS", 409, "Ludock found more than eight data folders. Set ludock.files to the folders you need to back up, up to eight.")
+			break
 		}
 		roots = append(roots, Root{ID: RootID(candidate), Name: rootName(gameType, candidate), Path: candidate})
 	}

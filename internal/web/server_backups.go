@@ -484,7 +484,7 @@ func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Re
 	}
 	view := &d.Row.Server
 	u := views.UpdateView{ServerID: id, ServerName: view.DisplayName, CanBackup: canBeBackedUp(view) && can(view, authz.BackupsCreate) && !d.UndoBlocked,
-		NoData: view.NoDataFolders, BackupBlocked: view.BackupProblem != nil,
+		NoData: view.NoDataFolders && view.FolderProblem == nil, BackupBlocked: view.BackupProblem != nil,
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable || d.UndoBlocked, Gone: view.BindingStatus == identity.StatusMissing && !d.DiscoveryUnavailable,
 		Active: view.ActiveOperation != nil, Recreate: r.URL.Query().Get("recreate") == "1", Warn: warnOffer(view.Container), Running: view.Container.State == "running",
 		DeletedOnStop: view.Refuses(ops.KindUpdate), Removed: d.Removed}

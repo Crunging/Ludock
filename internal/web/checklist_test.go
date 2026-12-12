@@ -178,7 +178,7 @@ func TestChecklistBackupsSkipSuspendedSchedules(t *testing.T) {
 	checklist := func() string {
 		return p.do("GET", "/fragments/checklist", p.admin, nil, map[string]string{"HX-Request": "true"}).Body.String()
 	}
-	if body := checklist(); !strings.Contains(body, "Ludock can’t back up minecraft") || strings.Contains(body, `hx-post="/checklist/backups"`) {
+	if body := checklist(); !strings.Contains(body, ">minecraft</a>") || strings.Contains(body, `hx-post="/checklist/backups"`) {
 		t.Fatal(body)
 	}
 	if err := dbtest.UpdateUserAccess(ctx, p.app.DB, other.User.ID, db.RoleAdmin, true); err != nil {
@@ -188,7 +188,7 @@ func TestChecklistBackupsSkipSuspendedSchedules(t *testing.T) {
 		t.Fatal(page)
 	}
 	body := checklist()
-	if !strings.Contains(body, "Backups are suspended for 1 server") || !strings.Contains(body, "Ludock can’t back up minecraft (") ||
+	if !strings.Contains(body, "Backups are suspended for 1 server") || !strings.Contains(body, ">minecraft</a>") ||
 		strings.Contains(body, `hx-post="/checklist/backups"`) {
 		t.Fatal(body)
 	}

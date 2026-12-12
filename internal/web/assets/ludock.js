@@ -83,7 +83,7 @@
     });
     list.hidden = boxes.length === 0;
     function updateSelection() {
-      button.disabled = request.servers && !boxes.some(function (option) { return option.box.checked; });
+      button.disabled = !!request.servers && !boxes.some(function (option) { return option.box.checked; });
     }
     updateSelection();
     list.onchange = updateSelection;

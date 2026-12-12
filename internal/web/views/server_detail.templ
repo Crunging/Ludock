@@ -245,10 +245,10 @@ templ DetailLive(d ServerDetail) {
 								<button type="button" class="primary-btn" disabled?={ d.Row.Disabled } hx-post={ "/servers/" + server.ID + "/start" } hx-target="#detail-status" data-busy-label="Working…">Start</button>
 							}
 							if d.Row.CanStop {
-								<button type="button" class="secondary-btn secondary-btn--danger" disabled?={ d.Row.Disabled } hx-post={ "/servers/" + server.ID + "/stop" } hx-target="#detail-status" data-busy-label="Working…" { LifecycleConfirm("stop", server.DisplayName, false, d.Row.Warn, d.Row.Online)... }>Stop</button>
+								<button type="button" class="secondary-btn secondary-btn--danger" disabled?={ d.Row.Disabled } hx-post={ "/servers/" + server.ID + "/stop" } hx-target="#detail-status" data-busy-label="Working…" { d.Row.lifecycleConfirm("stop")... }>Stop</button>
 							}
 							if d.Row.CanRestart {
-								<button type="button" class="secondary-btn" disabled?={ d.Row.Disabled } hx-post={ "/servers/" + server.ID + "/restart" } hx-target="#detail-status" data-busy-label="Working…" { LifecycleConfirm("restart", server.DisplayName, d.Row.CanBackup, d.Row.Warn, d.Row.Online)... }>Restart</button>
+								<button type="button" class="secondary-btn" disabled?={ d.Row.Disabled } hx-post={ "/servers/" + server.ID + "/restart" } hx-target="#detail-status" data-busy-label="Working…" { d.Row.lifecycleConfirm("restart")... }>Restart</button>
 							}
 						</div>
 						if operation := server.ActiveOperation; operation != nil {
@@ -474,6 +474,8 @@ templ OverviewLive(d ServerDetail) {
 							if note := SafetyNote(backup.Reason); note != "" {
 								<span class="muted">{ note }</span>
 							}
+						} else if server.BackupProblem != nil {
+							Can’t back up
 						} else {
 							Never
 						}

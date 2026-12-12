@@ -46,6 +46,7 @@ func canRunSchedule(view *servers.View, input schedules.Input) bool {
 func backupBlocked(view *servers.View) bool {
 	return view.BackupProblem != nil && view.BackupProblem != backups.ErrNoRoots
 }
+
 func scheduleRefusal(view *servers.View, input schedules.Input) error {
 	if err := view.Refusal(input.Action); err != nil {
 		return err
@@ -113,7 +114,7 @@ func (s *Server) scheduleFormBase(r *http.Request, request *Request, d *views.Se
 		}
 	}
 	return views.ScheduleForm{ServerID: view.ID, Actions: scheduleActions(view, updateAvailable),
-		BackupBlocked: backupBlocked(view) && can(view, authz.BackupsCreate), CanCreateBackup: canBeBackedUp(view) && can(view, authz.BackupsCreate), UndoBlocked: d.UndoBlocked,
+		BackupBlocked: backupBlocked(view) && !view.AutoRemove && can(view, authz.BackupsCreate), CanCreateBackup: canBeBackedUp(view) && can(view, authz.BackupsCreate), UndoBlocked: d.UndoBlocked,
 		CanAnnounce: canWarn(view), CanWait: s.App.Players.Source.Lists(view.Container),
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable}
 }
