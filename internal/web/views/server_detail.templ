@@ -801,7 +801,7 @@ func outageAdvice(row ServerRow) (lead, logs, tail string) {
 	case "running":
 		// The outage lasts until a run shows the server stays up.
 		if row.Server.Health != "starting" && row.Server.Health != "unhealthy" {
-			return "It’s running again. Ludock is waiting to see that it stays up.", "", ""
+			return "It’s running now. Ludock is waiting to see that it stays up.", "", ""
 		}
 		what, act = "It’s running, but its health check hasn’t passed.", ""
 	case "restarting":

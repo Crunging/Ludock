@@ -328,7 +328,7 @@ changes, label it `ludock.name` where it is defined and recreate it. Any
 other server is called by its container's name.
 
 States follow Docker. A server waiting for its first health check to pass
-shows **Starting**. If it’s still starting when its alert is due, the server
+shows **Starting**. If it's still starting when its alert is due, the server
 list and **Overview** show **Slow start**. The **Monitoring** section links
 to the server logs if you have access. A failing health check shows
 **Unhealthy**. A stopped server shows **Crashed**
