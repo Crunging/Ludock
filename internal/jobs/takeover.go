@@ -25,6 +25,7 @@ import (
 // already had its own.
 type TakeOver struct {
 	FromName, ToID, ToName     string
+	MovedName                  bool
 	Backups, Schedules, People int
 	// SameData: the same game and data folders, kept in the same place.
 	SameData                   bool
@@ -170,7 +171,7 @@ func (j *Jobs) TakeOver(ctx context.Context, actor *db.SessionUser, tokenHash, f
 			return errTakeOver("Wait for the work in progress to finish, then try again.")
 		}
 		done = TakeOver{FromName: from.DisplayName, ToID: to.ID, ToName: to.DisplayName,
-			SameData: j.SameData(from, to)}
+			SameData: j.SameData(from, to), MovedName: from.CustomName != "" && to.CustomName == ""}
 		// The target resolved before the transaction is the one it holds now.
 		if _, err := j.Identity.AssertObservedBindingIn(ctx, tx, to.ID, target.Observation, target.Logical.BindingRevision); err != nil {
 			return err
@@ -335,6 +336,7 @@ func (j *Jobs) TakeOver(ctx context.Context, actor *db.SessionUser, tokenHash, f
 			"UPDATE operations SET server_id=?1 WHERE server_id=?2",
 			"UPDATE audit_log SET target_id=?1 WHERE target_type='server' AND target_id=?2",
 			"UPDATE logical_servers SET player_note=(SELECT player_note FROM logical_servers WHERE id=?2) WHERE id=?1 AND player_note=''",
+			"UPDATE logical_servers SET custom_name=(SELECT custom_name FROM logical_servers WHERE id=?2) WHERE id=?1 AND custom_name=''",
 			"UPDATE logical_servers SET join_address=(SELECT join_address FROM logical_servers WHERE id=?2) WHERE id=?1 AND join_address=''",
 			"DELETE FROM availability WHERE server_id=?2",
 			"DELETE FROM logical_servers WHERE id=?2",

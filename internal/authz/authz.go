@@ -371,7 +371,7 @@ func (s *Service) Paused(ctx context.Context, actor *db.SessionUser) ([]identity
 	// between a compose down and up.
 	rows, err := s.DB.QueryContext(ctx, `SELECT g.capabilities_json, `+identity.ServerColumns("s")+` FROM server_grants g
     JOIN logical_servers s ON s.id = g.server_id WHERE g.user_id = ? AND s.sharing_paused = 1 AND NOT (`+identity.RemovedServer+`)
-    ORDER BY s.display_name, s.id`, user.ID)
+    ORDER BY s.panel_name, s.id`, user.ID)
 	if err != nil {
 		return nil, err
 	}

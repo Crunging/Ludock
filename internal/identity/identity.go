@@ -111,7 +111,9 @@ type Server struct {
 	HostID             string
 	ExternalIdentity   string
 	ContainerID        string // empty when unbound
-	DisplayName        string
+	DisplayName        string // CustomName, or DetectedName when none is saved
+	DetectedName       string
+	CustomName         string
 	GameType           string
 	Status             Status
 	BindingRevision    int64
@@ -254,7 +256,7 @@ func (s *Store) BindingFingerprint(o Observation) (string, error) {
 }
 
 const serverColumns = `id, host_id, external_identity, container_id, display_name, game_type, status,
-  binding_revision, binding_fingerprint, sharing_paused, first_seen_at, last_seen_at, join_address`
+  binding_revision, binding_fingerprint, sharing_paused, first_seen_at, last_seen_at, join_address, custom_name, panel_name`
 
 type scanner interface{ Scan(dest ...any) error }
 
@@ -274,9 +276,9 @@ func scanServer(row scanner, extra ...any) (*Server, error) {
 	var container sql.NullString
 	var status string
 	var paused int
-	if err := row.Scan(append(extra, &server.ID, &server.HostID, &server.ExternalIdentity, &container, &server.DisplayName,
+	if err := row.Scan(append(extra, &server.ID, &server.HostID, &server.ExternalIdentity, &container, &server.DetectedName,
 		&server.GameType, &status, &server.BindingRevision, &server.BindingFingerprint, &paused,
-		&server.FirstSeenAt, &server.LastSeenAt, &server.JoinAddress)...); err != nil {
+		&server.FirstSeenAt, &server.LastSeenAt, &server.JoinAddress, &server.CustomName, &server.DisplayName)...); err != nil {
 		return nil, err
 	}
 	if !ValidID(server.ID) || (container.Valid && !ValidContainerID(container.String)) {
@@ -313,7 +315,7 @@ func listServers(ctx context.Context, q db.Queryer, hostID string, withRemoved b
 			return Server{}, err
 		}
 		return *server, nil
-	}, query+" ORDER BY display_name COLLATE NOCASE, id", args...)
+	}, query+" ORDER BY panel_name COLLATE NOCASE, id", args...)
 }
 
 // List lists logical servers, optionally for one host. Servers an
@@ -511,7 +513,7 @@ func (s *Store) Apply(ctx context.Context, observations []Observation, hostID st
 					return err
 				}
 			}
-			if !changed && seenRecently && server.DisplayName == o.DisplayName && server.Status == StatusActive &&
+			if !changed && seenRecently && server.DetectedName == o.DisplayName && server.Status == StatusActive &&
 				server.GameType == o.GameType && paused == server.SharingPaused {
 				continue
 			}

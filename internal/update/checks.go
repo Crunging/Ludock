@@ -350,6 +350,7 @@ func (c *Checks) active(ctx context.Context, current map[string]servers.Containe
 	active := map[string]servers.Container{}
 	for _, server := range logical {
 		if container, ok := current[server.ContainerID]; ok && server.ContainerID != "" && server.Status == identity.StatusActive {
+			container.DisplayName = server.DisplayName
 			active[server.ID] = container
 		}
 	}

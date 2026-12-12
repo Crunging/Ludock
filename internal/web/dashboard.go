@@ -89,9 +89,9 @@ func (s *Server) serverList(r *http.Request, request *Request) views.ServerList 
 			continue
 		}
 		searched := view.DisplayName + " " + view.GameName + " " + view.GameType
-		// Members never see an image, so they can't search by one either.
+		// Only administrators can search by details from Docker.
 		if list.Admin {
-			searched += " " + view.Image
+			searched += " " + view.Image + " " + view.Name + " " + view.DetectedName
 		}
 		if !strings.Contains(strings.ToLower(searched), search) {
 			continue

@@ -28,7 +28,7 @@ func (s *Server) savedServers(ctx context.Context, containers []servers.Unmanage
 		return nil, nil
 	}
 	encoded, _ := json.Marshal(keys)
-	rows, err := s.App.DB.QueryContext(ctx, `SELECT s.external_identity, `+savedServerCounts+`
+	rows, err := s.App.DB.QueryContext(ctx, `SELECT s.external_identity, s.custom_name, `+savedServerCounts+`
     FROM logical_servers s WHERE s.host_id = (SELECT id FROM docker_hosts WHERE name='local')
       AND s.external_identity IN (SELECT value FROM json_each(?))`, string(encoded))
 	if err != nil {
@@ -39,7 +39,7 @@ func (s *Server) savedServers(ctx context.Context, containers []servers.Unmanage
 	for rows.Next() {
 		var external string
 		var data views.SavedServerData
-		if err := rows.Scan(&external, &data.Backups, &data.Schedules, &data.People); err != nil {
+		if err := rows.Scan(&external, &data.CustomName, &data.Backups, &data.Schedules, &data.People); err != nil {
 			return nil, err
 		}
 		saved[external] = data

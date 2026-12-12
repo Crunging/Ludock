@@ -64,19 +64,24 @@ visible only to administrators until you share it.
 
 To take a server out, open it and choose **Remove from Ludock** at the bottom of
 its **Overview**. The container keeps running. Before you add it back,
-**Missing a server?** shows how many backups and schedules Ludock kept
-and how many people can regain access.
-If the game or data folders changed, sharing waits for your confirmation.
+**Missing a server?** shows its saved name, how many backups and schedules
+Ludock kept, and how many people can regain access. If the game or data
+folders changed, sharing waits for your confirmation.
 
 A server missing in Docker can be removed only once its backups are deleted
 or moved to the server it became. To remove a server labeled
 `ludock.enable: "true"`, set the label to `"false"` where the container is
 defined and recreate it.
 
-Renaming a container or its Compose service makes it a new server, and the old
-one shows as missing. Open the missing one and choose **Move to** the new one to
-bring its backups, schedules, and sharing along. Its saved join address and
-note for players also move unless the new server already has its own.
+To change the name everyone sees, open the server's **Overview** and choose
+**Details → Edit name in Ludock**. Leave the name blank to go back to the one
+Ludock found. The container keeps its name and the game keeps running.
+
+Renaming a container or its Compose service in Docker makes it a new server,
+and the old one shows as missing. Open the missing one and choose **Move to**
+the new one to bring its backups, schedules, and sharing along. Its saved name,
+join address and note for players also move unless the new server already has
+its own.
 
 Ludock never offers itself, its helpers, or Compose one-off containers.
 
@@ -349,12 +354,12 @@ the warned run as it was says nothing.
 
 ### Servers and their state
 
-A server Compose made is called by its service's name, such as `minecraft`.
-When two servers would be called the same, Ludock adds the project's name,
-`minecraft (survival)`, for as long as the other one is there, so alerts and
-**Activity** can show it both ways. To give a server a name that never
-changes, label it `ludock.name` where it is defined and recreate it. Any
-other server is called by its container's name.
+A name saved in Ludock takes precedence over the `ludock.name` label.
+Without either, Ludock uses the Compose service name, such as `minecraft`,
+or the container name outside Compose. When two servers would be called
+the same, Ludock adds the project to the service name, `minecraft (survival)`,
+for as long as the other one is there. Alerts and **Activity** can show it
+both ways.
 
 States follow Docker. A server waiting for its first health check to pass
 shows **Starting**. If it's still starting when its alert is due, the server
