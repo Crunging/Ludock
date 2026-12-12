@@ -35,11 +35,17 @@ func backupSummary(user *db.SessionUser, view *servers.View) bool {
 	return (user.Role == db.RoleAdmin && view.Can(authz.ServerView)) || can(view, authz.BackupsRead) || can(view, authz.BackupsCreate)
 }
 
-func (s *Server) serverList(r *http.Request, request *Request) views.ServerList {
+func (s *Server) serverList(r *http.Request, request *Request, fullPage bool) views.ServerList {
 	ctx := r.Context()
 	list := views.ServerList{Admin: request.User().Role == db.RoleAdmin, Username: request.User().Username,
 		Search: r.URL.Query().Get("search"), State: r.URL.Query().Get("state"), AddOpen: r.URL.Query().Has("add")}
-	all, err := s.App.Servers.List(ctx, request.User())
+	// With no viewers, there's no Docker event stream to update the list.
+	// Reusing it when the first page opens can show old controls for a minute.
+	read := s.App.Servers.List
+	if fullPage && !s.App.Events.Watched() {
+		read = s.App.Servers.ListNow
+	}
+	all, err := read(ctx, request.User())
 	if err != nil {
 		list.DiscoveryUnavailable, list.DockerProblem = true, s.dockerProblem()
 		all, _ = s.App.Servers.ListSaved(ctx, request.User())
@@ -182,11 +188,11 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, request *Requ
 	page := s.page(r, request, "Servers")
 	page.ServerTools = true
 	html(w)
-	views.Dashboard(page, s.serverList(r, request)).Render(r.Context(), w)
+	views.Dashboard(page, s.serverList(r, request, true)).Render(r.Context(), w)
 }
 
 func (s *Server) serversFragment(w http.ResponseWriter, r *http.Request, request *Request) {
-	list := s.serverList(r, request)
+	list := s.serverList(r, request, false)
 	// Every list request carries the filters as they are, so each keeps the
 	// address bar in step; going back to the list or reloading it keeps them.
 	if htmxTarget(r) == "servers" {

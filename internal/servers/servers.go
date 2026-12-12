@@ -354,7 +354,7 @@ func (s *Service) List(ctx context.Context, actor *db.SessionUser) ([]View, erro
 	return s.listViews(ctx, actor, current)
 }
 
-// ListNow starts a fresh discovery before checking a confirmation.
+// ListNow lists visible servers from a discovery started after the call.
 func (s *Service) ListNow(ctx context.Context, actor *db.SessionUser) ([]View, error) {
 	current, err := s.RefreshNow(ctx)
 	if err != nil {
