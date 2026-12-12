@@ -259,6 +259,13 @@ func MovedDetail(result ops.Result) string {
 	return ""
 }
 
+func RestoreCopyDetail(result ops.Result) string {
+	if result.RestoredFromCopy {
+		return "Restored from the verified second copy. Check the original backup before relying on it."
+	}
+	return ""
+}
+
 // LeftOutDetail notes a backup that left out a folder holding a restore's
 // stage, and with it the previous data that restore kept.
 func LeftOutDetail(result ops.Result) string {

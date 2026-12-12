@@ -1039,8 +1039,8 @@ templ operationNotes(status, errorText string, cancelledBy *history.Actor, resul
 	if errorText != "" {
 		<p class="operation-error">{ errorText }</p>
 	}
-	for _, note := range []string{SaveDetail(result), WarnDetail(result), MovedDetail(result), LeftOutDetail(result),
-		ACLsLostDetail(result), DockerWaitDetail(result), guidance(result)} {
+	for _, note := range []string{SaveDetail(result), WarnDetail(result), MovedDetail(result), RestoreCopyDetail(result),
+		LeftOutDetail(result), ACLsLostDetail(result), DockerWaitDetail(result), guidance(result)} {
 		if note != "" {
 			<p class={ class }>{ note }</p>
 		}

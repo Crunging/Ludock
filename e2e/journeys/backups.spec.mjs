@@ -445,8 +445,14 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   const restore = page.locator("form.danger-panel");
   await expect(restore.locator(".alert--warning")).toContainText("restores it from the second copy");
   await restore.getByLabel(`Type ${ownServer.name} to confirm`).fill(ownServer.name);
+  // The original reappears at the right size, but its tar header is damaged.
+  const damaged = readFileSync(copy);
+  damaged[0] ^= 1;
+  writeFileSync(join(backupFolder, `${id}.tar`), damaged);
   await restore.getByRole("button", { name: "Restore game data" }).click();
   await expectOperationSucceeded(page);
+  await expect(page.locator("#selected-operation")).toContainText("Restored from the verified second copy");
+  expect(readFileSync(join(backupFolder, `${id}.tar`))).toEqual(damaged);
   await page.getByRole("link", { name: "Dismiss" }).click();
 
   // Deleting the backup deletes its copy too.

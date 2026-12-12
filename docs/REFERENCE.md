@@ -443,8 +443,11 @@ the original before it's named `<id>.tar`.
   folder needs no limits of its own.
 - **Using the copy:** if a backup's archive is missing from the backup folder,
   or isn't the size it was saved at, downloading, browsing, and restoring read
-  the copy. If the backup disk is lost, choose the second folder as the backup
-  folder. If the whole host is lost, [restore Ludock's data](#restore-ludocks-data)
+  the copy. A restore also checks the archive's contents and checksum. If the
+  original fails that check, Ludock tries the same check on the second copy
+  before stopping the server. If the backup disk is lost, choose the second
+  folder as the backup folder. If the whole host is lost,
+  [restore Ludock's data](#restore-ludocks-data)
   from it first.
 - **A folder that's away:** retention never removes or hides a backup whose
   folder can't be reached, since a disk may only be unmounted for now. The

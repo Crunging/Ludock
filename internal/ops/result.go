@@ -36,6 +36,7 @@ type Result struct {
 	Checksum string `json:"checksum,omitempty"`
 
 	RestoredBackupID string `json:"restoredBackupId,omitempty"`
+	RestoredFromCopy bool   `json:"restoredFromCopy,omitempty"`
 	SafetyBackupID   string `json:"safetyBackupId,omitempty"`
 	RestoredRoot     string `json:"restoredRoot,omitempty"`
 	RestoredItem     string `json:"restoredItem,omitempty"`

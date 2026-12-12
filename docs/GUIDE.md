@@ -189,6 +189,11 @@ Restoring needs an administrator.
   ticked to keep a backup of the current data, then confirm. Ludock replaces
   only that item, and puts the current copy back if anything fails.
 
+Before stopping the server, Ludock checks the whole archive, even for a single
+file. If the original is missing or damaged, Ludock checks the second copy
+and uses it if it passes. **Activity** tells you when that happens. The
+original stays as it was.
+
 **Browse files** also downloads single files from a backup without changing
 anything.
 

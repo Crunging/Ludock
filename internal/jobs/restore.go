@@ -646,18 +646,11 @@ func (r *restoreRun) validate() error {
 	if err := r.j.assertCapability(r.ctx, r.job, authz.BackupsRestore); err != nil {
 		return err
 	}
-	// A restore reads the second copy when the archive is missing from its
-	// own folder. A folder that stops responding fails the restore, which
-	// releases its locks, before the server stops.
-	folder, err := r.j.Backups.ArchiveFolder(r.row)
-	if err != nil {
-		return err
-	}
 	rootID := ""
 	if r.item != "" {
 		rootID = r.roots[0].ID
 	}
-	staged, err := r.j.Backups.Validate(r.row, folder, rootID, r.item)
+	folder, staged, err := r.j.Backups.ValidateRestore(r.row, rootID, r.item, r.assertAccess)
 	if err != nil {
 		return err
 	}
@@ -825,7 +818,10 @@ func (r *restoreRun) replace(index int, root backups.Root) error {
 }
 
 func (r *restoreRun) result() *ops.Result {
-	restored := withSave(r.job, &ops.Result{RestoredBackupID: r.row.ID, DataMoved: r.moved, ACLsLost: r.job.Job.Recovery.ACLsLost})
+	restored := withSave(r.job, &ops.Result{
+		RestoredBackupID: r.row.ID, RestoredFromCopy: r.row.FromCopy,
+		DataMoved: r.moved, ACLsLost: r.job.Job.Recovery.ACLsLost,
+	})
 	if r.safety != nil {
 		restored.SafetyBackupID = r.safety.ID
 	}

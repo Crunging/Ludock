@@ -852,7 +852,11 @@ func (s *Service) ArchiveFolder(backup *Backup) (string, error) {
 		backup.found = true
 		return backup.destination, nil
 	}
-	looked := err == nil
+	return s.copyFolder(backup)
+}
+
+func (s *Service) copyFolder(backup *Backup) (string, error) {
+	looked := !backup.FolderAway
 	var copies []string
 	if backup.CopyState == "complete" {
 		copies = append(copies, backup.copyDestination)
@@ -913,10 +917,38 @@ func (s *Service) Locate(list []Backup) error {
 	return stalled
 }
 
-// Validate checks a backup's archive in folder, from ArchiveFolder, as
-// Storage.Validate does, or one item of it as ValidateItem does, and gives
-// up when the folder stops responding.
-func (s *Service) Validate(backup *Backup, folder, rootID, item string) (map[string]int64, error) {
+// ValidateRestore returns the folder that passed validation and the space
+// needed to stage it. An archive can be damaged even at its recorded size.
+func (s *Service) ValidateRestore(backup *Backup, rootID, item string, assertAccess func() error) (string, map[string]int64, error) {
+	folder, err := s.ArchiveFolder(backup)
+	if err != nil {
+		return "", nil, err
+	}
+	staged, err := s.validateIn(backup, folder, rootID, item)
+	if err == nil || backup.FromCopy || backup.FolderAway {
+		return folder, staged, err
+	}
+	switch _, code := apperr.Public(err); code {
+	case "BACKUP_CHECKSUM", "INVALID_BACKUP", "UNSAFE_ARCHIVE", "BACKUP_ROOT_NOT_DIRECTORY":
+	default:
+		return "", nil, err
+	}
+	backup.found = false
+	folder, copyErr := s.copyFolder(backup)
+	if errors.Is(copyErr, errArchiveMissing) {
+		return "", nil, err
+	}
+	if copyErr != nil {
+		return "", nil, copyErr
+	}
+	if err := assertAccess(); err != nil {
+		return "", nil, err
+	}
+	staged, err = s.validateIn(backup, folder, rootID, item)
+	return folder, staged, err
+}
+
+func (s *Service) validateIn(backup *Backup, folder, rootID, item string) (map[string]int64, error) {
 	stalled := errFolderStalled
 	if backup.FromCopy {
 		stalled = errCopyStalled
