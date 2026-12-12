@@ -16,7 +16,6 @@ import (
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/monitor"
 	"github.com/Crunging/Ludock/internal/notify"
-
 	"github.com/Crunging/Ludock/internal/schedtime"
 	"github.com/Crunging/Ludock/internal/schedules"
 	"github.com/Crunging/Ludock/internal/servers"
@@ -28,7 +27,7 @@ import (
 
 const checklistDismissedSetting = "checklist.dismissed"
 
-var checklistKeys = []string{views.ChecklistAlerts, views.ChecklistBackups, views.ChecklistRecovery, views.ChecklistAddress,
+var checklistKeys = []string{views.ChecklistAlerts, views.ChecklistBackups, views.ChecklistFolders, views.ChecklistRecovery, views.ChecklistAddress,
 	views.ChecklistServers, views.ChecklistTwoFactor}
 
 // checklistState is what decides which items show.
@@ -40,6 +39,7 @@ type checklistState struct {
 	UnprovenReason                                        string
 	Unbacked, Unrecovered, NoData, NoDataNames, Suspended []string
 	BackupOptions, RecoveryOptions                        []views.ConfirmOption
+	FolderChange                                          bool
 	// LocalHost is the loopback or private host players are shown, or "".
 	LocalHost string
 	// Unmanaged names containers that look like games Ludock doesn't manage.
@@ -78,9 +78,11 @@ func checklistItems(state checklistState) []views.ChecklistItem {
 	if !state.AlertsOn {
 		add(views.ChecklistItem{Key: views.ChecklistAlerts, Destination: state.Unproven, Reason: state.UnprovenReason})
 	}
-	if len(state.Unbacked) > 0 || len(state.Suspended) > 0 || len(state.NoData) > 0 {
+	if len(state.Unbacked) > 0 || len(state.Suspended) > 0 {
 		add(views.ChecklistItem{Key: views.ChecklistBackups, Names: state.Unbacked, Options: state.BackupOptions, NoData: state.NoData, NoDataNames: state.NoDataNames,
 			Suspended: state.Suspended})
+	} else if state.FolderChange {
+		add(views.ChecklistItem{Key: views.ChecklistFolders, NoData: state.NoData, NoDataNames: state.NoDataNames})
 	}
 	if len(state.Unrecovered) > 0 {
 		add(views.ChecklistItem{Key: views.ChecklistRecovery, Names: state.Unrecovered, Options: state.RecoveryOptions})
@@ -269,6 +271,9 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 			}
 			for _, view := range all {
 				if view.BindingStatus == "active" && !canBeBackedUp(&view) && view.Can(authz.BackupsCreate) {
+					if backupBlocked(&view) && !view.AutoRemove {
+						state.FolderChange = true
+					}
 					state.NoData = append(state.NoData, view.ID)
 					state.NoDataNames = append(state.NoDataNames, view.DisplayName)
 				}

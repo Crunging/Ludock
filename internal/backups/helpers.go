@@ -49,14 +49,14 @@ func (s *Service) KnownProblem(id string, revision int64, c *servers.Container) 
 	switch {
 	case c.AutoRemove:
 		return servers.ErrAutoRemove
-	case c.FolderProblem != nil:
-		return c.FolderProblem
-	case len(c.FileRoots) == 0:
-		return ErrNoRoots
 	case c.NestedMount:
 		return errNestedMount
 	case s.HostMounted(id, revision):
 		return ErrHostMount
+	case c.FolderProblem != nil:
+		return c.FolderProblem
+	case len(c.FileRoots) == 0:
+		return ErrNoRoots
 	}
 	return nil
 }

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Crunging/Ludock/internal/authz"
-
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/events"
 	"github.com/Crunging/Ludock/internal/identity"

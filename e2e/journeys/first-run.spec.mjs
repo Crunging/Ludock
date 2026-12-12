@@ -78,6 +78,7 @@ test("a new install lists what's left to set up, and does it in a click", async 
     await expect(checklist.locator("li strong")).toHaveText(["Get alerts", "Back up your servers", "Restart servers that stop answering",
       "Check the address players use", "Add the servers Ludock didn’t find", "Protect your sign-in"]);
     const backups = item(page, "Back up your servers");
+    await expect(backups.getByRole("link")).toHaveText(["enshrouded", "palworld"]);
     await expect(backups).toContainText("Survival and valheim have no scheduled backups. Ludock can’t back up enshrouded and palworld.");
     await expect(item(page, "Check the address players use")).toContainText("Players are shown 127.0.0.1, which only works on this computer.");
     await expect(item(page, "Add the servers Ludock didn’t find")).toContainText("satisfactory looks like a game server");
@@ -116,8 +117,6 @@ test("a new install lists what's left to set up, and does it in a click", async 
     await dialog.getByRole("button", { name: "Back up every night" }).click();
     await expect(checklist.locator(".alert--success")).toHaveText(
       "Nightly backups scheduled: Survival at 04:00, valheim at 04:15 (Europe/Berlin).");
-    await expect(backups.getByRole("link")).toHaveText(["enshrouded", "palworld"]);
-    await backups.getByRole("button", { name: "Dismiss" }).click();
     await expect(backups).toHaveCount(0);
     await page.getByRole("link", { name: "Survival", exact: true }).click();
     await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
@@ -189,7 +188,7 @@ test("a new install lists what's left to set up, and does it in a click", async 
     await page.getByRole("button", { name: "Restore setup suggestions" }).click();
     await expect(page.locator("#setup-suggestions")).toContainText("Setup suggestions restored");
     await page.goto("/");
-    await expect(checklist.locator("li strong")).toContainText(["Back up your servers", "Protect your sign-in"]);
+    await expect(checklist.locator("li strong")).toContainText(["Restart servers that stop answering", "Protect your sign-in"]);
   } finally {
     hooks.close();
   }

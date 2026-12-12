@@ -187,12 +187,21 @@ func TestSlowStartup(t *testing.T) {
 	if len(events.events) != 0 {
 		t.Fatal(events.events)
 	}
-	s.Check(ctx, state("running", "starting"), 1_000_000)
-	s.Check(ctx, state("running", "starting"), 1_600_000)
-	if found, _ := problem(s, server.ID, 1_600_000); found == nil || found.State != Starting || len(events.events) != 1 || !strings.Contains(events.events[0], "still starting") {
+	// An external restart may be observed between stop and start.
+	s.Check(ctx, state("exited", ""), 910_000)
+	boot := map[string]servers.Container{"mc": {ID: "mc", State: "running", Health: "starting", StateSince: 915_000}}
+	s.Check(ctx, boot, 920_000)
+	s.Check(ctx, boot, 1_040_000)
+	if found, _ := problem(s, server.ID, 1_040_000); found != nil || len(events.events) != 0 {
 		t.Fatal(found, events.events)
 	}
-	s.Check(ctx, state("running", "healthy"), 1_601_000)
+	s.Check(ctx, state("running", "healthy"), 1_060_000)
+	s.Check(ctx, state("running", "starting"), 1_100_000)
+	s.Check(ctx, state("running", "starting"), 1_700_000)
+	if found, _ := problem(s, server.ID, 1_700_000); found == nil || found.State != Starting || len(events.events) != 1 || !strings.Contains(events.events[0], "still starting") {
+		t.Fatal(found, events.events)
+	}
+	s.Check(ctx, state("running", "healthy"), 1_701_000)
 	if len(events.events) != 2 || !strings.Contains(events.events[1], "finished starting") {
 		t.Fatal(events.events)
 	}

@@ -11,6 +11,7 @@ import (
 const (
 	ChecklistAlerts    = "alerts"
 	ChecklistBackups   = "backups"
+	ChecklistFolders   = "backup-folders"
 	ChecklistRecovery  = "recovery"
 	ChecklistAddress   = "address"
 	ChecklistServers   = "servers"
@@ -63,6 +64,7 @@ func checklistTitle(key string) string {
 	return map[string]string{
 		ChecklistAlerts:    "Get alerts",
 		ChecklistBackups:   "Back up your servers",
+		ChecklistFolders:   "Check backup folders",
 		ChecklistRecovery:  "Restart servers that stop answering",
 		ChecklistAddress:   "Check the address players use",
 		ChecklistServers:   "Add the servers Ludock didn’t find",
@@ -173,7 +175,7 @@ templ checklistDetail(item ChecklistItem) {
 			} else {
 				No destination is set to receive server problems or failed backups. Choose where you want these alerts to go.
 			}
-		case ChecklistBackups:
+		case ChecklistBackups, ChecklistFolders:
 			if len(item.Names) > 0 {
 				{ NameList(item.Names) }
 				if len(item.Names) == 1 {

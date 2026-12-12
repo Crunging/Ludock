@@ -871,22 +871,20 @@ func (s *Service) Check(ctx context.Context, current map[string]servers.Containe
 		// A silent game, or one that kept restarting, keeps its state while
 		// Docker is unreachable, since only the game answering, or a run
 		// that lasts, ends that outage.
+		newRun := r.notified == 0 && container.StateSince > started && r.lastState.String != "restarting" && r.lastState.String != NotAnswering
 		if unavailable && r.lastState.String == "restarting" {
 			lastState = r.lastState.String
 		} else if unavailable && r.lastState.String != NotAnswering {
 			lastState = DockerUnavailable
 		} else if unavailable || silent {
 			lastState = NotAnswering
-		} else if running && container.Health == "starting" && (!r.outage.Valid || r.lastState.String == Starting) {
+		} else if running && container.Health == "starting" && (!r.outage.Valid || r.lastState.String == Starting || newRun) {
 			lastState = Starting
 		} else if found && server.ContainerID != "" && (container.State != "running" || r.lastState.String != "restarting") {
 			// A run between restarts, still starting, stays part of them.
 			lastState = container.State
 		} else if found && server.ContainerID != "" {
 			lastState = r.lastState.String
-		}
-		if r.lastState.String == Starting && lastState != Starting && r.notified == 0 {
-			started = now
 		}
 		pastGrace := now-started >= policy.AlertGrace(lastState)
 		notified := r.notified

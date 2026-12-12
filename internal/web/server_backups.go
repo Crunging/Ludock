@@ -38,7 +38,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 	if view.Refuses(ops.KindBackup) || d.UndoBlocked {
 		b.CanCreate = false
 	}
-	if view.Refuses(ops.KindRestore) || d.UndoBlocked {
+	if view.Refuses(ops.KindRestore) || d.UndoBlocked || backupBlocked(view) {
 		b.CanRestore = false
 	}
 	// The tab follows any running work, so readiness and paused controls come
@@ -74,7 +74,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 			if backup.State != "complete" {
 				continue
 			}
-			if backup.ID == restore && restoreOffered(view, d.DiscoveryUnavailable) && !d.UndoBlocked && b.Fits[backup.ID].Refusal == "" && !backup.Missing && !backup.CopyAway {
+			if backup.ID == restore && b.CanRestore && restoreOffered(view, d.DiscoveryUnavailable) && b.Fits[backup.ID].Refusal == "" && !backup.Missing && !backup.CopyAway {
 				b.Restore = backup
 				b.SetAside = s.setAside(r, request, view.ID)
 			}
@@ -148,6 +148,13 @@ func (s *Server) fitBrowser(ctx context.Context, view *servers.View, browser *vi
 	}
 	browser.Fit = s.backupFits(ctx, view, []backups.Backup{browser.Backup})[browser.Backup.ID]
 	browser.BindingRevision = view.BindingRevision
+	if browser.Fit.Refusal == "" && backupBlocked(view) {
+		if view.BackupProblem == view.FolderProblem {
+			browser.WithoutBackup = true
+		} else {
+			browser.Fit = backups.Fit{Refusal: view.BackupProblem.Message}
+		}
+	}
 	browser.CanRestore = browser.Fit.Refusal == ""
 }
 
@@ -313,6 +320,11 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *
 	input, err := restoreItemInput(backup, r.PostFormValue("root"), r.PostFormValue("item"))
 	if err != nil {
 		s.fail(w, r, request, err)
+		return
+	}
+	problem := s.App.Backups.KnownProblem(id, resolved.Logical.BindingRevision, &resolved.Container)
+	if problem != nil && problem != backups.ErrNoRoots && (input == nil || r.PostFormValue("createBackup") == "true" || problem != resolved.Container.FolderProblem) {
+		s.fail(w, r, request, problem)
 		return
 	}
 	fit := backups.FitFor(backup, resolved)
