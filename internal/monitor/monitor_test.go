@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,6 +167,34 @@ func TestOneOutageAfterGraceAndOneRecovery(t *testing.T) {
 				t.Fatal(events.events)
 			}
 		})
+	}
+}
+
+// A long first health check gets time to finish. A stuck start gets its
+// own alert, while a status query that never answered cannot trigger one.
+func TestSlowStartup(t *testing.T) {
+	s, events, server, configure := setupWith(t, nil)
+	configure(DefaultPolicy())
+	s.Game = func(string, servers.Container) GameAnswer { return GameWaiting }
+	for _, at := range []int64{1000, 121000} {
+		s.Check(ctx, state("running", "starting"), at)
+	}
+	if found, _ := problem(s, server.ID, 121000); found != nil || len(events.events) != 0 {
+		t.Fatal(found, events.events)
+	}
+	s.Check(ctx, state("running", "healthy"), 150000)
+	s.Check(ctx, state("running", ""), 900000)
+	if len(events.events) != 0 {
+		t.Fatal(events.events)
+	}
+	s.Check(ctx, state("running", "starting"), 1_000_000)
+	s.Check(ctx, state("running", "starting"), 1_600_000)
+	if found, _ := problem(s, server.ID, 1_600_000); found == nil || found.State != Starting || len(events.events) != 1 || !strings.Contains(events.events[0], "still starting") {
+		t.Fatal(found, events.events)
+	}
+	s.Check(ctx, state("running", "healthy"), 1_601_000)
+	if len(events.events) != 2 || !strings.Contains(events.events[1], "finished starting") {
+		t.Fatal(events.events)
 	}
 }
 

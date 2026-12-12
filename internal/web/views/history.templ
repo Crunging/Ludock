@@ -304,6 +304,8 @@ var auditLabels = map[string]string{
 	"schedule.resumed":                   "Resumed a schedule",
 	"schedule.wait.cancelled":            "Cancelled a scheduled run waiting for players to leave",
 	"server.added":                       "Added a server",
+	"server.startup.alerted":             "Server still starting",
+	"server.startup.ended":               "Server finished starting",
 	"server.outage.alerted":              "Server down",
 	"server.outage.ended":                "Server running again",
 	"server.silence.alerted":             "Game not answering",
@@ -459,8 +461,8 @@ func entryLabel(entry history.AuditEntry) string {
 // outageStarts are the actions Ludock logs as an outage is alerted;
 // outages, all it logs about outages, which a search for "outage" finds.
 var (
-	outageStarts = []string{"server.outage.alerted", "server.silence.alerted", "server.unreachable.alerted"}
-	outages      = append(slices.Clone(outageStarts), "server.outage.ended", "server.silence.ended", "server.unreachable.ended")
+	outageStarts = []string{"server.startup.alerted", "server.outage.alerted", "server.silence.alerted", "server.unreachable.alerted"}
+	outages      = append(slices.Clone(outageStarts), "server.startup.ended", "server.outage.ended", "server.silence.ended", "server.unreachable.ended")
 )
 
 // outageSince is when the outage an entry announced began, or 0.

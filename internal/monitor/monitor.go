@@ -193,6 +193,18 @@ const (
 // answering its status query.
 const NotAnswering = "not_answering"
 
+const Starting = "starting"
+
+// AlertGrace gives a first health check as long as a recovery restart.
+// An owner's longer outage delay still applies.
+func (p Policy) AlertGrace(state string) int64 {
+	grace := int64(p.GraceSeconds) * 1000
+	if state == Starting {
+		return max(grace, RecoveryWait(p))
+	}
+	return grace
+}
+
 // DockerUnavailable is the last state of a server Ludock couldn't check.
 const DockerUnavailable = "docker_unavailable"
 
@@ -581,7 +593,7 @@ func (s *Service) problemOf(serverID string, r *row, policy Policy, looked int64
 	}
 	// An alerted outage shows even if its grace was raised since.
 	if s.suppressed(serverID, policy, r.suppressed, now, active) || r.intentional == 1 ||
-		!r.outage.Valid || r.outage.Int64 == 0 || (r.notified == 0 && now-r.outage.Int64 < int64(policy.GraceSeconds)*1000) || waiting {
+		!r.outage.Valid || r.outage.Int64 == 0 || (r.notified == 0 && now-r.outage.Int64 < policy.AlertGrace(r.lastState.String)) || waiting {
 		return nil
 	}
 	last := r.lastState.String
@@ -855,11 +867,6 @@ func (s *Service) Check(ctx context.Context, current map[string]servers.Containe
 		if r.outage.Valid {
 			started = r.outage.Int64
 		}
-		pastGrace := now-started >= int64(policy.GraceSeconds)*1000
-		notified := 0
-		if pastGrace || r.notified == 1 {
-			notified = 1
-		}
 		lastState := string(server.Status)
 		// A silent game, or one that kept restarting, keeps its state while
 		// Docker is unreachable, since only the game answering, or a run
@@ -870,11 +877,21 @@ func (s *Service) Check(ctx context.Context, current map[string]servers.Containe
 			lastState = DockerUnavailable
 		} else if unavailable || silent {
 			lastState = NotAnswering
+		} else if running && container.Health == "starting" && (!r.outage.Valid || r.lastState.String == Starting) {
+			lastState = Starting
 		} else if found && server.ContainerID != "" && (container.State != "running" || r.lastState.String != "restarting") {
 			// A run between restarts, still starting, stays part of them.
 			lastState = container.State
 		} else if found && server.ContainerID != "" {
 			lastState = r.lastState.String
+		}
+		if r.lastState.String == Starting && lastState != Starting && r.notified == 0 {
+			started = now
+		}
+		pastGrace := now-started >= policy.AlertGrace(lastState)
+		notified := r.notified
+		if pastGrace {
+			notified = 1
 		}
 		// A recovery restart, or giving up on one, is announced instead of
 		// the outage. It saves only the recovery state, which the outage
@@ -889,7 +906,9 @@ func (s *Service) Check(ctx context.Context, current map[string]servers.Containe
 		var down []alert
 		if raise {
 			message := server.DisplayName + ": the server is down."
-			if unavailable {
+			if lastState == Starting {
+				message = server.DisplayName + ": the server is still starting. Check its logs and health check."
+			} else if unavailable {
 				message = server.DisplayName + ": Ludock can’t reach Docker to check it."
 			} else if silent {
 				message = server.DisplayName + ": running, but the game stopped answering."
@@ -901,6 +920,8 @@ func (s *Service) Check(ctx context.Context, current map[string]servers.Containe
 			}
 			if unavailable {
 				action = "server.unreachable.alerted"
+			} else if lastState == Starting {
+				action = "server.startup.alerted"
 			} else if silent {
 				action = "server.silence.alerted"
 			}
@@ -1031,6 +1052,8 @@ func (s *Service) recovered(ctx context.Context, server identity.Server, contain
 		// couldn't be asked about may have.
 		message, action := server.DisplayName+": the server is running again.", "server.outage.ended"
 		switch r.lastState.String {
+		case Starting:
+			message, action = server.DisplayName+": the server finished starting.", "server.startup.ended"
 		case NotAnswering:
 			message, action = server.DisplayName+": the game is answering again.", "server.silence.ended"
 		case DockerUnavailable:

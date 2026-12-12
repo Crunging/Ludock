@@ -72,7 +72,7 @@ func playerShare(reading *players.Reading) string {
 templ PlayersCell(p PlayersView) {
 	<div class={ "server-row__players", templ.KV("server-row__players--quiet", !p.Listed || !p.Running) }>
 		<span class="server-row__label">Players</span>
-		switch {
+		switch  {
 			case !p.Listed:
 				<span class="muted" title="Ludock can’t list players for this server">—<span class="sr-only">Not available</span></span>
 			case !p.Running:
@@ -104,7 +104,7 @@ templ PlayersFact(p PlayersView) {
 	<div class="overview-players">
 		<dt>Online now</dt>
 		<dd>
-			switch {
+			switch  {
 				case !p.Listed:
 					<span class="muted">Not available. Ludock lists players for supported games that can tell it who’s online.</span>
 				case !p.Running:
@@ -171,11 +171,11 @@ type GameView struct {
 }
 
 // GameFact is the overview's entry for whether the game itself answers.
-templ GameFact(g GameView) {
+templ GameFact(g GameView, overdue bool) {
 	<div class="overview-game">
 		<dt>Game</dt>
 		<dd>
-			switch {
+			switch  {
 				case g.Query == "" && g.Off != "":
 					<span>Not checked</span>
 					<span class="muted">{ g.Off }</span>
@@ -203,6 +203,9 @@ templ GameFact(g GameView) {
 				case g.State == players.Unknown:
 					<span>Not checked recently</span>
 					<span class="muted">It last answered its status check @Time(g.AnsweredAt, "plain", "")</span>
+				case overdue && !g.Health:
+					<span>No answer since startup</span>
+					<span class="muted">Check the server logs. If the game is ready, check that its status query is on and uses the right port.</span>
 				case g.Health:
 					<span>Not answered yet</span>
 					<span class="muted">Its image’s health check hasn’t passed since it started. A game that’s still starting doesn’t pass it.</span>

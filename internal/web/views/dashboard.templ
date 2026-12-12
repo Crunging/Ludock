@@ -694,6 +694,8 @@ func describeAttention(item attention.Item) attentionText {
 	title := "Server down"
 	if item.State == "docker_unavailable" {
 		title = "Can’t check the server"
+	} else if item.State == monitor.Starting {
+		title = "Server still starting"
 	} else if item.State == monitor.NotAnswering {
 		title = "Game not answering"
 	}
@@ -775,6 +777,8 @@ templ attentionDetail(item attention.Item) {
 		default:
 			if item.State == "docker_unavailable" {
 				<span class="muted">Ludock can’t reach Docker.</span>
+			} else if item.State == monitor.Starting {
+				<span class="muted">Starting since @Time(item.OutageStartedAt, "", "")<span>.</span></span>
 			} else if item.State == monitor.NotAnswering {
 				<span class="muted">Not answering since @Time(item.OutageStartedAt, "", "")<span>.</span></span>
 			} else {
