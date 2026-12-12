@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -154,19 +155,35 @@ func TestChecklistRefusesForgedRequests(t *testing.T) {
 	}
 }
 
+// A stale confirmation cannot move a backup or add one beside a suspended schedule.
 // A nightly backup whose owner was disabled is suspended: its row says so,
 // and the checklist points at it instead of adding a second beside it. A
 // server started with --rm counts among those Ludock can't back up.
-func TestChecklistBackupsSkipSuspendedSchedules(t *testing.T) {
+func TestChecklistBackupsRecheckPlans(t *testing.T) {
 	t.Parallel()
 	p := newDataPages(t)
 	ctx := context.Background()
 	if err := p.app.DB.SetSetting(ctx, p.app.DB, "backups", map[string]any{"destination": t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
+	// While the confirmation is open, a new server takes the first slot.
+	var proposal string
+	for _, item := range p.web.checklistView(httptest.NewRequest("GET", "/", nil), &Request{Principal: p.admin}).Items {
+		if item.Key == views.ChecklistBackups {
+			proposal = item.Options[0].Name
+		}
+	}
+	if proposal == "" {
+		t.Fatal("missing nightly backup proposal")
+	}
+	values := url.Values{"_csrf": {CSRFToken(p.admin.Token)}, "timezone": {"UTC"}, "server": {proposal}}
 	removed := p.engine.AddContainer(fakedocker.GameOptions{Name: "minecraft", Image: "itzg/minecraft-server",
 		Mounts: []docker.MountPoint{{Type: "volume", Name: "minecraft-data", Destination: "/data", RW: true}}})
-	p.engine.Update(removed, func(c *fakedocker.Container) { c.HostConfig = map[string]any{"AutoRemove": true} })
+	response := p.do("POST", "/checklist/backups", p.admin, strings.NewReader(values.Encode()), map[string]string{"HX-Request": "true"})
+	if list, err := p.app.Schedules.List(ctx, &p.admin.User, p.server); err != nil || len(list) != 0 || !strings.Contains(response.Body.String(), "Backup plans changed") {
+		t.Fatal("changed the approved time without asking", list, err)
+	}
+	p.engine.Update(p.engine.Recreate(removed, nil), func(c *fakedocker.Container) { c.HostConfig = map[string]any{"AutoRemove": true} })
 	if _, err := p.app.Servers.RefreshNow(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +213,6 @@ func TestChecklistBackupsSkipSuspendedSchedules(t *testing.T) {
 	if strings.Count(body, "?tab=schedules") != 1 || !strings.Contains(body, "Review schedule") {
 		t.Fatal(body)
 	}
-	values := url.Values{"_csrf": {CSRFToken(p.admin.Token)}, "timezone": {"UTC"}, "server": {p.server}}
 	p.do("POST", "/checklist/backups", p.admin, strings.NewReader(values.Encode()), map[string]string{"HX-Request": "true"})
 	if list, err := p.app.Schedules.List(ctx, &p.admin.User, p.server); err != nil || len(list) != 1 {
 		t.Fatal(list, err)
