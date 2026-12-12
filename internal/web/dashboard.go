@@ -150,7 +150,9 @@ func (s *Server) serverRow(r *http.Request, request *Request, view servers.View,
 		if view.Query != nil {
 			row.Players.Query = view.Query.Name()
 		}
-		row.Players.Reading = s.App.Players.Get(view.ID, view.Container)
+		if reading := s.App.Players.Get(view.ID, view.Container); reading != nil && !reading.Starting() {
+			row.Players.Reading = reading
+		}
 	}
 	if row.CanStop || row.CanRestart {
 		row.Warn, row.Online = warnOffer(view.Container), s.onlineNow(view.ID, view.Container)

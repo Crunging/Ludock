@@ -192,7 +192,7 @@ func New(cfg config.Config, database *db.DB, setup *auth.Setup) (*App, error) {
 // operations, then runs the tick every 15 s. Recovery is retried with backoff until it
 // succeeds, since no work may take locks while an earlier writer remains.
 func (a *App) Start(ctx context.Context) {
-	// A page opened between ticks shows players without waiting for the next.
+	// A page opening or a watched game starting needn't wait for the next tick.
 	a.Events.Watching = func() {
 		select {
 		case <-a.stop:

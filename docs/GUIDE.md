@@ -605,10 +605,14 @@ has every case.
 
 ### Players
 
-While someone has the server list open, Ludock reads who is online on its
-servers about every 30 seconds, and while a server's page is open, on that
-server. While nobody has Ludock open, only monitored games with a status check
-are asked, about every 2 minutes, and only through the status check. Readings
+With the server list open, Ludock checks who's online on all servers about
+every 30 seconds. On a server's own page, it checks just that server. If a
+server starts while you're watching, Ludock tries to get a count right away
+or as soon as its health check passes. If the game is still starting up,
+Ludock tries again after about 15 seconds.
+
+While nobody has Ludock open, only monitored games with a status check are
+asked, about every 2 minutes, and only through the status check. Readings
 stay in memory, and a count Ludock can't read shows as unavailable, never as
 empty. For an automatic stop, every reading must report zero throughout the
 wait. Seeing a player online, missing a count, or restarting the server or
