@@ -266,6 +266,10 @@ func TestRenamedServerTakesOver(t *testing.T) {
 				}
 				p.engine.RemoveContainer(id)
 				return p.admin
+			}, check: func(t *testing.T, p *pages, member *auth.Principal, old, renamed, body string) {
+				if !strings.Contains(body, "The missing server changed in Docker") {
+					t.Fatal(body)
+				}
 			}},
 		{name: "picked server changed since the page", data: true, status: http.StatusConflict,
 			before: func(t *testing.T, p *pages, member *auth.Principal, renamed string) *auth.Principal {
