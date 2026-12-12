@@ -156,8 +156,8 @@ func (s *Service) Get(ctx context.Context, serverID, id string) (*Backup, error)
 	return backup, err
 }
 
-// ReadFolder keeps a request for the second copy on that copy even if
-// the original has reappeared at the right size.
+// ReadFolder never falls back to the original for a second-copy request.
+// On a backup already marked FolderAway, copyFolder can return the original's folder.
 func (s *Service) ReadFolder(backup *Backup, copyOnly bool) (string, error) {
 	if !copyOnly {
 		return s.ArchiveFolder(backup)
