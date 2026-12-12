@@ -275,6 +275,7 @@ button { cursor: pointer; }
 .primary-btn { background: var(--brand); color: var(--brand-ink); }
 .primary-btn:hover { background: var(--brand-hover); color: var(--brand-ink); }
 .secondary-btn { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+.secondary-btn[download] { white-space: normal; text-align: center; text-wrap: balance; }
 .secondary-btn:hover { background: color-mix(in srgb, var(--ink) 17%, transparent); color: var(--ink); }
 /* The action a row is opened for most. */
 .secondary-btn--accent { background: color-mix(in srgb, var(--link) 16%, transparent); color: var(--link); }
