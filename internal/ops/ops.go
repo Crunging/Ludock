@@ -405,6 +405,29 @@ func (r *Runner) LastOutcome(ctx context.Context, serverID, kind string) (*Job, 
 	return result.job()
 }
 
+// BackupChecks returns each backup's most recent finished check still in Activity.
+func (r *Runner) BackupChecks(ctx context.Context, serverID string) (map[string]*Job, error) {
+	records, err := db.Collect(ctx, r.DB, scan, "SELECT "+columns+` FROM (
+      SELECT *, ROW_NUMBER() OVER (PARTITION BY input_json->>'backupId' ORDER BY created_at DESC, id DESC) AS recent
+      FROM operations WHERE server_id=?1 AND kind=?2 AND status IN ('succeeded','failed','interrupted')
+        AND json_valid(input_json) AND input_json->>'backupId' IN (SELECT id FROM backups WHERE server_id=?1)
+    ) WHERE recent=1`, serverID, KindBackupCheck)
+	if err != nil {
+		return nil, err
+	}
+	checks := make(map[string]*Job, len(records))
+	for _, record := range records {
+		job, err := record.job()
+		if err != nil {
+			continue
+		}
+		if id, _ := job.Input["backupId"].(string); id != "" {
+			checks[id] = job
+		}
+	}
+	return checks, nil
+}
+
 type EnqueueOptions struct {
 	ServerID        string
 	ActorID         string

@@ -120,6 +120,11 @@ func (s *Server) readBackups(r *http.Request, b *views.BackupsView) {
 	}
 	// A removed backup that waits only for its second copy to go is gone.
 	b.Backups = slices.DeleteFunc(list, func(backup backups.Backup) bool { return backup.CopyState == "removing" })
+	if len(b.Backups) != 0 {
+		if b.Checks, err = s.App.Runner.BackupChecks(r.Context(), b.ServerID); err != nil {
+			log.Warn("Could not read backup check results")
+		}
+	}
 	if err := s.App.Backups.Locate(b.Backups); err != nil {
 		b.FolderIssue = publicMessage(err)
 	}

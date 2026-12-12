@@ -81,6 +81,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(page.locator("#selected-operation")).toContainText("Backup from");
   expect(existsSync(join(ownServer.data, aside))).toBe(true);
   await page.getByRole("link", { name: "Dismiss" }).click();
+  await expect(rows.first().getByRole("link", { name: /^Check passed/ })).toBeVisible();
   await rows.first().getByRole("link", { name: "Restore…" }).click();
   const restore = page.locator("form.danger-panel");
   await expect(restore).toContainText(`The data folder holds copies Ludock set aside earlier: ${aside}. They are replaced with everything else, and stay in the safety backup taken before the restore.`);
@@ -465,12 +466,25 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   expect(readFileSync(join(backupFolder, `${id}.tar`))).toEqual(damaged);
   await page.getByRole("link", { name: "Dismiss" }).click();
 
-  // The check offers the copy that passed even with a full-size original.
+  // The backup links back to the check and the copy that passed even with
+  // a full-size original.
   await checkBackup(page, row);
   const second = page.locator("#selected-operation").getByRole("link", { name: "Download second copy" });
+  await expect(second).toBeVisible();
+  await page.getByRole("link", { name: "Dismiss" }).click();
+  await expect(page.locator("#selected-operation")).toHaveCount(0);
+  await row.getByRole("link", { name: /^Second copy passed/ }).click();
   const [intact] = await Promise.all([page.waitForEvent("download"), second.click()]);
   expect(readFileSync(await intact.path())).toEqual(readFileSync(copy));
   await page.getByRole("link", { name: "Dismiss" }).click();
+
+  // A later failure replaces the earlier success for this backup.
+  writeFileSync(copy, damaged);
+  await checkBackup(page, row);
+  await expect(page.locator("#selected-operation")).toContainText("Failed");
+  await page.getByRole("link", { name: "Dismiss" }).click();
+  await expect(row.getByRole("link", { name: /^Check failed/ })).toBeVisible();
+  await expect(rows.getByRole("link", { name: /^Second copy passed/ })).toHaveCount(0);
 
   // Deleting the backup deletes its copy too.
   await (await menuItem(row, "button", "Delete")).click();
