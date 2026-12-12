@@ -172,7 +172,7 @@ func (s *Service) SetConnectionHost(ctx context.Context, adminID, tokenHash, hos
 	if strings.TrimSpace(host) != "" {
 		var ok bool
 		if normalized, ok = games.ConnectionHost(host); !ok {
-			return apperr.New("INVALID_REQUEST", 400, "Enter a host name or IP address, such as play.example.com or 203.0.113.10.")
+			return apperr.New("INVALID_REQUEST", 400, "Enter a host name or IP address players can reach, such as play.example.com or 203.0.113.10. Docker’s 0.0.0.0 and :: won’t work here.")
 		}
 	}
 	// The administrator is checked again in the transaction that saves it.
@@ -216,6 +216,7 @@ type View struct {
 	BindingRevision int64
 	CustomName      string
 	DetectedName    string
+	SavedAddress    string
 	// SharingPaused and UnrecognizedImage are set only on administrators' views.
 	SharingPaused     bool
 	UnrecognizedImage bool
@@ -311,6 +312,8 @@ func (s *Service) view(ctx context.Context, d *details, logical identity.Server,
 	}
 	if d.admin {
 		view.CustomName, view.DetectedName = logical.CustomName, logical.DetectedName
+		// An address that no longer passes validation must still be editable.
+		view.SavedAddress = logical.JoinAddress
 	}
 	// Labels configure integration internals and are never shown.
 	view.Labels = map[string]string{}

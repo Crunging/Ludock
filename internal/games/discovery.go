@@ -92,7 +92,11 @@ func ConnectionHost(value string) (string, bool) {
 	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") && strings.Contains(host, ":") {
 		host = strings.TrimSpace(host[1 : len(host)-1])
 	}
-	if addr, err := netip.ParseAddr(host); err == nil && addr.Zone() == "" {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		// Docker shows 0.0.0.0 and :: for ports published on all interfaces.
+		if addr.Zone() != "" || addr.Unmap().IsUnspecified() {
+			return "", false
+		}
 		return host, true
 	}
 	// A mistyped IPv4 address also matches the host name pattern.

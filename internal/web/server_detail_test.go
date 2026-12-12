@@ -19,6 +19,8 @@ import (
 	"github.com/Crunging/Ludock/internal/schedules"
 )
 
+// A viewer sees only the tabs and actions they can use. An old address
+// that players can't join remains in the administrator's editor.
 func TestServerDetailFollowsGrants(t *testing.T) {
 	t.Parallel()
 	p := newPages(t)
@@ -31,14 +33,18 @@ func TestServerDetailFollowsGrants(t *testing.T) {
 		}
 	}
 	p.grant(viewer, authz.ServerView)
+	if _, err := p.app.DB.Exec("UPDATE logical_servers SET join_address='0.0.0.0:2456' WHERE id=?", p.server); err != nil {
+		t.Fatal(err)
+	}
 	page := p.do("GET", "/servers/"+p.server+"?tab=backups", viewer, nil, nil)
 	body := page.Body.String()
 	if page.Code != http.StatusOK || !strings.Contains(body, "valheim") || strings.Contains(body, "tab=backups") ||
-		strings.Contains(body, "/servers/"+p.server+"/start") || strings.Contains(body, "/availability") {
+		strings.Contains(body, "/servers/"+p.server+"/start") || strings.Contains(body, "/availability") || strings.Contains(body, "0.0.0.0:2456") {
 		t.Fatal(page.Code, body)
 	}
 	admin := p.do("GET", "/servers/"+p.server, p.admin, nil, nil).Body.String()
-	for _, want := range []string{"tab=backups", "tab=schedules", "tab=update", "/servers/" + p.server + "/start", "/servers/" + p.server + "/availability"} {
+	for _, want := range []string{"tab=backups", "tab=schedules", "tab=update", "/servers/" + p.server + "/start", "/servers/" + p.server + "/availability",
+		`name="previousAddress" value="0.0.0.0:2456"`, "Check saved address"} {
 		if !strings.Contains(admin, want) {
 			t.Error("admin page lacks", want)
 		}

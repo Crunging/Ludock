@@ -462,7 +462,7 @@ templ OverviewLive(d ServerDetail) {
 					}
 				</dd>
 				if d.Admin && server.BindingStatus == "active" {
-					@joinAddressEditor(d.Row)
+					@joinAddressEditor(server)
 				}
 				if d.PlayerNote != "" {
 					<dt>Note for players</dt>
@@ -1308,17 +1308,14 @@ templ removeButton(server servers.View, detail string) {
 	</div>
 }
 
-templ joinAddressEditor(row ServerRow) {
-	{{ server := row.Server }}
-	// An automatic address must stay automatic when the form is saved untouched.
-	{{ saved := "" }}
-	if server.Connection != nil && server.Connection.Source == "panel" {
-		{{ saved = row.Address }}
-	}
+templ joinAddressEditor(server servers.View) {
+	{{ ignored := server.SavedAddress != "" && (server.Connection == nil || server.Connection.Source != "panel") }}
 	<dd>
 		<details id={ "address-help-" + server.ID } data-keep-draft>
 			<summary class="text-link">
 				switch {
+					case ignored:
+						Check saved address
 					case server.AddressHint == "":
 						Edit join address
 					case server.Connection == nil:
@@ -1327,15 +1324,17 @@ templ joinAddressEditor(row ServerRow) {
 						Check address label
 				}
 			</summary>
-			if server.AddressHint != "" {
+			if ignored {
+				<p class="section-note">Ludock ignored the saved address. Enter the address players use or clear the field to use the default.</p>
+			} else if server.AddressHint != "" {
 				<p class="section-note">{ server.AddressHint }</p>
 			}
 			<form class="stack-form" method="post" hx-post={ "/servers/" + server.ID + "/join-address" } hx-target="#join-address-result">
 				<input type="hidden" name="bindingRevision" value={ strconv.FormatInt(server.BindingRevision, 10) }/>
-				<input type="hidden" name="previousAddress" value={ saved }/>
+				<input type="hidden" name="previousAddress" value={ server.SavedAddress }/>
 				<label>
 					Join address
-					<input name="address" value={ saved } maxlength="300" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="play.example.com:30000" aria-describedby="join-address-help"/>
+					<input name="address" value={ server.SavedAddress } maxlength="300" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="play.example.com:30000" aria-describedby="join-address-help"/>
 				</label>
 				<p class="muted" id="join-address-help">
 					Enter exactly what players type for this server. This only changes what Ludock shows.
