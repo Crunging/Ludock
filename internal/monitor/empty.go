@@ -16,6 +16,21 @@ func EmptyStopOffered(container servers.Container) bool {
 	return container.Query != nil && !container.Refuses(ops.KindStop)
 }
 
+// EmptyStopAt is the earliest a server can stop unless someone joins. A fresh
+// count still has to confirm it stayed empty that long.
+func (s *Service) EmptyStopAt(server *servers.View, a *Availability, now int64) int64 {
+	if !a.Policy.StopEmpty || s.Players == nil || !EmptyStopOffered(server.Container) || server.SharingPaused ||
+		server.Health == "starting" || server.Health == "unhealthy" ||
+		s.suppressed(server.ID, a.Policy, a.State.SuppressedUntil, now, server.ActiveOperation != nil) {
+		return 0
+	}
+	since := s.Players.Get(server.ID, server.Container).EmptySince(now)
+	if since == 0 {
+		return 0
+	}
+	return since + int64(a.Policy.EmptyMinutes)*time.Minute.Milliseconds()
+}
+
 func (s *Service) stopEmpty(ctx context.Context, server identity.Server, container servers.Container, r *row, policy Policy, now int64) {
 	if s.Players == nil || s.Runner == nil {
 		return

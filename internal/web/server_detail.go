@@ -122,6 +122,9 @@ func (s *Server) overview(r *http.Request, request *Request, d *views.ServerDeta
 	}
 	d.Availability, d.Recovery, d.Disk, d.ResourceAlerts = monitoring.Availability, monitoring.Recovery, monitoring.Disk, monitoring.Resources
 	server := d.Row.Server
+	if d.Row.Game.Running {
+		d.EmptyStopAt = s.App.Monitor.EmptyStopAt(&server, d.Availability, d.Now)
+	}
 	if d.Availability.State.IntentionallyStopped {
 		d.StoppedEmpty, err = s.App.Monitor.StoppedEmpty(ctx, server.ID, server.Container, server.BindingRevision)
 		if err != nil {

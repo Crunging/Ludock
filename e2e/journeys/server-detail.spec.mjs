@@ -1,4 +1,4 @@
-import { test, expect, asAdmin, openServer, expectOperationSucceeded, fake, monitoringSettings } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer, expectOperationSucceeded, fake, gameCommand, monitoringSettings } from "./fixtures.mjs";
 
 asAdmin();
 // Each journey here passes on its own, so they spread across workers.
@@ -63,8 +63,15 @@ test("tuning a server's monitoring and following a restart", async ({ page, ownS
 
   const stopEmpty = page.getByLabel("Stop it when nobody is online");
   await expect(stopEmpty).not.toBeChecked();
+  const automaticStop = page.getByText(/As early as .* unless someone joins/).locator("time");
   await stopEmpty.check();
   await expect(page.locator("#availability-result")).toHaveText("Monitoring settings saved.");
+  const console = await page.context().newPage();
+  await gameCommand(console, "fake-join Ada", ownServer.name);
+  await expect(page.locator(".overview-players")).toContainText("Ada");
+  await expect(automaticStop).toHaveCount(0);
+  await gameCommand(console, "fake-leave Ada", ownServer.name);
+  await expect(automaticStop).toBeVisible();
   await page.reload();
   await expect(stopEmpty).toBeChecked();
   await expect(page.getByLabel("Minutes to wait while empty")).toHaveValue("30");
@@ -85,6 +92,7 @@ test("tuning a server's monitoring and following a restart", async ({ page, ownS
   await expect(page.locator("#monitoring-settings")).toHaveAttribute("open");
   await expect(page.getByLabel("Monitor this server")).not.toBeChecked();
   await expect(page.locator("#availability-title + p")).toHaveText("Monitoring is off.");
+  await expect(automaticStop).toHaveCount(0);
   await page.getByLabel("Monitor this server").check();
   await expect(page.locator("#availability-result")).toHaveText("Monitoring settings saved.");
 

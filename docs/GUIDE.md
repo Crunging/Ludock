@@ -306,6 +306,10 @@ minutes, 30 by default. Ludock saves first where the game can, just like
 **Stop**. The option shows for servers whose
 [status check](REFERENCE.md#supported-games) counts players.
 
+Once Ludock sees the server is empty, **Monitoring** shows the earliest
+time it could stop. A player joining resets the wait. Ludock checks again
+for players before stopping.
+
 Give friends **Can start it** under **Sharing** so they can bring the
 server back when they want to play.
 

@@ -229,7 +229,8 @@ func TestSecretInsideAccountName(t *testing.T) {
 }
 
 // Other packages ask how many players a server has. Only a recent, readable
-// reading of the server's current container run counts as known.
+// reading of the server's current container run counts as known. A pending
+// reading holds off an automatic stop while the previous count still shows.
 func TestOnlineNeedsFreshReading(t *testing.T) {
 	run := servers.Container{ID: "c1", StateSince: 100}
 	now := time.Now().UnixMilli()
@@ -262,6 +263,14 @@ func TestOnlineNeedsFreshReading(t *testing.T) {
 	}
 	if _, _, known := service.ListedAt("s1", run); known {
 		t.Error("a schedule took a query-only count")
+	}
+	service.store("s1", &Reading{ContainerID: run.ID, StartedAt: run.StateSince, CheckedAt: now + 1, QueryOnline: new(int), Answer: Answered})
+	service.reading = map[string]bool{"s1": true}
+	if since := service.Get("s1", run).EmptySince(now + 2); since != now+1 {
+		t.Error("lost the displayed wait during a reading", since)
+	}
+	if since, _ := service.EmptySince("s1", run, now+2); since != 0 {
+		t.Error("allowed a stop during a reading")
 	}
 }
 
