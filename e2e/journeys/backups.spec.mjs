@@ -448,11 +448,12 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
     await page.reload();
     await expect(row).toContainText("Second copy saved", { timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
+  const original = join(backupFolder, `${id}.tar`);
   const copy = join(copyFolder, `${id}.tar`);
-  expect(readFileSync(copy)).toEqual(readFileSync(join(backupFolder, `${id}.tar`)));
+  expect(readFileSync(copy)).toEqual(readFileSync(original));
 
   // With the archive gone from the backup folder, the copy stands in for it.
-  rmSync(join(backupFolder, `${id}.tar`));
+  rmSync(original);
   await page.reload();
   await expect(row).toContainText("Missing or damaged in the backup folder; using the second copy");
   const downloadLink = await menuItem(row, "link", "Download");
@@ -470,19 +471,24 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await expect(row).toContainText("using the second copy");
   await (await menuItem(row, "link", "Browse files")).click();
   await expect(page.locator(".backup-browser .alert--warning")).toContainText("reading the second copy");
+  // The original returns at the right size with a damaged tar header.
+  // Opening a folder must keep reading the same copy.
+  const damaged = readFileSync(copy);
+  damaged[0] ^= 1;
+  writeFileSync(original, damaged);
+  await page.getByRole("link", { name: "village", exact: true }).click();
+  await expect(page.locator("#backup-folder")).toContainText("level.dat");
+  rmSync(original);
   await page.getByRole("link", { name: "All backups" }).click();
   await row.getByRole("link", { name: "Restore…" }).click();
   const restore = page.locator("form.danger-panel");
   await expect(restore.locator(".alert--warning")).toContainText("restores it from the second copy");
   await restore.getByLabel(`Type ${ownServer.name} to confirm`).fill(ownServer.name);
-  // The original reappears at the right size, but its tar header is damaged.
-  const damaged = readFileSync(copy);
-  damaged[0] ^= 1;
-  writeFileSync(join(backupFolder, `${id}.tar`), damaged);
+  writeFileSync(original, damaged);
   await restore.getByRole("button", { name: "Restore game data" }).click();
   await expectOperationSucceeded(page);
   await expect(page.locator("#selected-operation")).toContainText("Restored from the verified second copy");
-  expect(readFileSync(join(backupFolder, `${id}.tar`))).toEqual(damaged);
+  expect(readFileSync(original)).toEqual(damaged);
   await page.getByRole("link", { name: "Dismiss" }).click();
 
   // The backup links back to the check and the copy that passed even with
