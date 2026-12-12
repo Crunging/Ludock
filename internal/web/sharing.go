@@ -19,7 +19,7 @@ func (s *Server) sharingView(r *http.Request, request *Request, serverID string)
 	if err != nil {
 		return views.SharingView{}, err
 	}
-	v := views.SharingView{ServerID: server.ID, ServerName: server.DisplayName, Paused: server.SharingPaused}
+	v := views.SharingView{ServerID: server.ID, ServerName: server.DisplayName}
 	if current, err := s.App.Servers.Refresh(r.Context()); err == nil {
 		v.ControlsHost = current[server.ContainerID].ControlsHost
 	}

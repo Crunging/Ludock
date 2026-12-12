@@ -73,6 +73,9 @@ test("a new game pauses shared access until an administrator confirms it", async
   let friendDeleted = false;
   try {
     await recreate("enshrouded", { label: ["ludock.game=valheim"] });
+    // The confirmation reaches the page the owner already has open.
+    const notice = adminPage.locator(".notice-panel");
+    await expect(notice.getByRole("heading", { name: "This server changed in Docker" })).toBeVisible();
 
     // The administrator keeps full use of the server and sees why sharing
     // is paused.
@@ -83,8 +86,6 @@ test("a new game pauses shared access until an administrator confirms it", async
     }).toPass({ timeout: 15_000 });
     await expect(adminPage.locator(".needs-attention")).toContainText("Server changed");
     await openServer(adminPage, "enshrouded");
-    const notice = adminPage.locator(".notice-panel");
-    await expect(notice.getByRole("heading", { name: "This server changed in Docker" })).toBeVisible();
     await expect(notice).toContainText("Its game or data folders changed.");
     await expect(adminPage.locator(".detail-actions").getByRole("button", { name: "Start" })).toBeEnabled();
     await expect(adminPage.locator(".section-tabs").getByRole("link")).toContainText(["Overview", "Activity", "Schedules"]);
