@@ -7,7 +7,6 @@ import { freshStack } from "../setup.mjs";
 // itself.
 
 async function openAddServers(page) {
-  await page.goto("/");
   await page.getByText("Missing a server?").click();
   const panel = page.locator("#add-servers");
   await expect(panel.getByRole("heading", { name: "Add a server" })).toBeVisible();
@@ -46,11 +45,19 @@ async function friendWithSatisfactory(page) {
 
 test("adding a server Ludock doesn't recognize, from the server list", async ({ session }) => {
   const page = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
-  const panel = await openAddServers(page);
+  await page.goto("/");
   await expect(page.locator(".server-row")).toHaveCount(4);
+  // The owner can change the container in Docker while the dashboard is open.
+  await dockerAction("satisfactory", "start");
+  const panel = await openAddServers(page);
   const satisfactory = candidate(panel, "satisfactory");
   await expect(satisfactory).toContainText("ich777/steamcmd:satisfactory");
+  await expect(satisfactory).toContainText("Running");
+  await dockerAction("satisfactory", "stop");
+  const heading = panel.getByRole("heading", { name: "Add a server" });
+  await panel.getByRole("button", { name: "Refresh containers" }).press("Enter");
   await expect(satisfactory).toContainText("Stopped · Ports 7777/udp");
+  await expect(heading).toBeFocused();
   // The game is suggested from the image's tag.
   await expect(satisfactory.getByLabel("Game for satisfactory")).toHaveValue("satisfactory");
   // Opted out by its owner, in control of Docker, or Ludock itself.
@@ -60,8 +67,9 @@ test("adding a server Ludock doesn't recognize, from the server list", async ({ 
   // Why they aren't listed is one link away, not spelled out here.
   await expect(panel.getByRole("link", { name: "See why" })).toHaveAttribute("href", /REFERENCE\.md#which-containers-ludock-manages$/);
 
-  await satisfactory.getByRole("button", { name: "Add satisfactory" }).click();
+  await satisfactory.getByRole("button", { name: "Add satisfactory" }).press("Enter");
   await expect(panel.getByRole("status")).toContainText("Added satisfactory.");
+  await expect(heading).toBeFocused();
   await expect(candidate(panel, "satisfactory")).toHaveCount(0);
   await expect(page.locator(".server-row")).toHaveCount(5);
   const row = serverRow(page, "satisfactory");
@@ -79,6 +87,7 @@ test("adding a server Ludock doesn't recognize, from the server list", async ({ 
 
 test("a game that can control the host isn't added, and says how to add it", async ({ session }) => {
   const page = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
+  await page.goto("/");
   const panel = await openAddServers(page);
   // Factorio's image is recognized, but it mounts the Docker socket.
   await expect(serverRow(page, "factorio")).toHaveCount(0);
@@ -97,6 +106,7 @@ test("a game that can control the host isn't added, and says how to add it", asy
 
 test("a container its owner labeled ludock.enable: \"false\" can't be added", async ({ session }) => {
   const page = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
+  await page.goto("/");
   const panel = await openAddServers(page);
   await expect(candidate(panel, "valheim-old")).toHaveCount(0);
   const servers = await page.locator(".server-row").count();
@@ -155,6 +165,7 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
 
   // The container is untouched and offered again; adding it brings back its
   // sharing.
+  await page.goto("/");
   let panel = await openAddServers(page);
   const satisfactory = candidate(panel, "satisfactory");
   await expect(satisfactory).toContainText("Running");

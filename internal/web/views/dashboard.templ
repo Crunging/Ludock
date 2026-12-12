@@ -173,16 +173,23 @@ func (v AddServersView) split() (addable, controlsHost []servers.Unmanaged) {
 // GameChoice is one game an administrator can pick for a container.
 type GameChoice struct{ Type, Name string }
 
-// addServersLoader fetches the list once the page has loaded.
-templ addServersLoader() {
-	<div id="add-servers" hx-get="/fragments/unmanaged" hx-trigger="load" hx-swap="outerHTML">
-		<p class="muted" aria-live="polite">Looking for containers…</p>
-	</div>
+// The dashboard can stay open while a game is added in Docker.
+templ addServersLoader(open bool) {
+	<details id="missing-server" open?={ open }>
+		<summary class="text-link">Missing a server?</summary>
+		<div id="add-servers" aria-live="polite">
+			@refreshContainers(map[bool]string{true: "load, "}[open] + "toggle from:#missing-server, click")
+		</div>
+	</details>
+}
+
+templ refreshContainers(trigger string) {
+	<button class="text-link" type="button" hx-get="/fragments/unmanaged" hx-trigger={ trigger } hx-target="#add-servers" hx-swap="outerHTML" data-busy-label="Looking for containers…" data-focus-after="add-servers-title">Refresh containers</button>
 }
 
 templ AddServers(v AddServersView) {
-	<section class="help-panel add-servers" id="add-servers" aria-labelledby="add-servers-title">
-		<h2 id="add-servers-title">Add a server</h2>
+	<section class="help-panel add-servers" id="add-servers" aria-labelledby="add-servers-title" hx-disable:inherited="#add-servers button, #add-servers select">
+		<h2 id="add-servers-title" tabindex="-1">Add a server</h2>
 		<p>
 			Ludock adds servers made from <a href="/settings/system" class="text-link">supported game images</a> by itself. Here are the other containers it can see. Adding one changes nothing in Docker, and only administrators see it until you share it from its Sharing tab.
 		</p>
@@ -226,7 +233,7 @@ templ AddServers(v AddServersView) {
 									</select>
 								</label>
 							}
-							<button class="secondary-btn" type="submit" aria-label={ "Add " + container.Name } data-busy-label="Adding…">Add</button>
+							<button class="secondary-btn" type="submit" aria-label={ "Add " + container.Name } data-busy-label="Adding…" data-focus-after="add-servers-title">Add</button>
 						</form>
 					</li>
 				}
@@ -255,7 +262,9 @@ templ AddServers(v AddServersView) {
 			</div>
 		}
 		<p class="muted add-servers__note">
-			Not listed? <a class="text-link" href="https://github.com/Crunging/Ludock/blob/main/docs/REFERENCE.md#which-containers-ludock-manages" target="_blank" rel="noreferrer">See why</a>
+			{ "Not listed? " }
+			@refreshContainers("click")
+			or <a class="text-link" href="https://github.com/Crunging/Ludock/blob/main/docs/REFERENCE.md#which-containers-ludock-manages" target="_blank" rel="noreferrer">see why</a>
 		</p>
 	</section>
 }
@@ -293,10 +302,7 @@ templ Dashboard(page Page, list ServerList) {
 			</div>
 			if page.Admin {
 				<div class="dashboard-help">
-					<details id="missing-server" open?={ list.Total == 0 || list.AddOpen }>
-						<summary class="text-link">Missing a server?</summary>
-						@addServersLoader()
-					</details>
+					@addServersLoader(list.Total == 0 || list.AddOpen)
 				</div>
 			}
 		</div>
@@ -446,7 +452,7 @@ templ ServerListFragment(list ServerList) {
 			if list.Admin {
 				<h2 class="empty-state__title">No game servers found</h2>
 				<p class="empty-state__description">Ludock adds games it recognizes automatically. If yours is already running in Docker, choose it from the list below.</p>
-				<a href="#missing-server" class="secondary-btn dashboard-empty-action">Review containers</a>
+				<a href="#add-servers" class="secondary-btn dashboard-empty-action">Review containers</a>
 			} else {
 				<h2 class="empty-state__title">No servers shared with you yet</h2>
 				<p class="empty-state__description">You’re signed in as { list.Username }. Ask an administrator to share the servers you need.</p>
