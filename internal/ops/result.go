@@ -35,6 +35,8 @@ type Result struct {
 	Size     int64  `json:"size,omitempty"`
 	Checksum string `json:"checksum,omitempty"`
 
+	CheckedCopyID string `json:"checkedCopyId,omitempty"`
+
 	RestoredBackupID string `json:"restoredBackupId,omitempty"`
 	RestoredFromCopy bool   `json:"restoredFromCopy,omitempty"`
 	SafetyBackupID   string `json:"safetyBackupId,omitempty"`

@@ -10,6 +10,11 @@ async function menuItem(row, role, name) {
   return row.locator(".action-menu__content").getByRole(role, { name, exact: true });
 }
 
+async function checkBackup(page, row) {
+  await (await menuItem(row, "button", "Check backup")).click();
+  await page.getByRole("dialog", { name: "Check this backup?" }).getByRole("button", { name: "Check backup" }).click();
+}
+
 // Each journey backs up a server of its own; the backup settings they
 // change are shared, so the file runs in order.
 
@@ -71,8 +76,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   // copy an earlier undo set aside, after naming it.
   const aside = "ludock-set-aside-6f9619ff-8b86-4011-b42d-00c04fc964ff";
   mkdirSync(join(ownServer.data, aside));
-  await (await menuItem(rows.first(), "button", "Check backup")).click();
-  await page.getByRole("dialog", { name: "Check this backup?" }).getByRole("button", { name: "Check backup" }).click();
+  await checkBackup(page, rows.first());
   await expect(page.locator("#selected-operation")).toContainText("Ludock verified the original archive");
   await expect(page.locator("#selected-operation")).toContainText("Backup from");
   expect(existsSync(join(ownServer.data, aside))).toBe(true);
@@ -459,6 +463,13 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await expectOperationSucceeded(page);
   await expect(page.locator("#selected-operation")).toContainText("Restored from the verified second copy");
   expect(readFileSync(join(backupFolder, `${id}.tar`))).toEqual(damaged);
+  await page.getByRole("link", { name: "Dismiss" }).click();
+
+  // The check offers the copy that passed even with a full-size original.
+  await checkBackup(page, row);
+  const second = page.locator("#selected-operation").getByRole("link", { name: "Download second copy" });
+  const [intact] = await Promise.all([page.waitForEvent("download"), second.click()]);
+  expect(readFileSync(await intact.path())).toEqual(readFileSync(copy));
   await page.getByRole("link", { name: "Dismiss" }).click();
 
   // Deleting the backup deletes its copy too.

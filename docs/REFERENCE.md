@@ -451,11 +451,13 @@ the original before it's named `<id>.tar`.
   or isn't the size it was saved at, Ludock reads the copy. **Check backup**
   and **Restore** also verify the archive's contents and checksum. If the
   original fails, both try the second copy. **Check backup** leaves the
-  game running and records the result in **Activity**. It doesn't change
-  which file **Browse files** and **Download** use, so if the original is
-  damaged but still the right size, get the intact archive directly from
-  the second folder. If the backup disk is lost, choose the second
-  folder as the backup folder. If the whole host is lost,
+  game running and records the result in **Activity**. If the second copy
+  passes, choose **Download second copy** in the result. That link reads
+  only the second copy. The regular **Download** and **Browse files** still
+  use the original when it's the right size, even if it's damaged. Downloads
+  don't repeat the checksum check.
+  If the backup disk is lost, choose the second folder as the backup folder.
+  If the whole host is lost,
   [restore Ludock's data](#restore-ludocks-data)
   from it first.
 - **A folder that's away:** retention never removes or hides a backup whose

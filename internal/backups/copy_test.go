@@ -288,7 +288,7 @@ func TestRemovingABackupRemovesItsCopy(t *testing.T) {
 	if folder, _ := f.s.ArchiveFolder(missing); folder != f.copies || !missing.FromCopy {
 		t.Fatal("not read from the copy", folder)
 	}
-	archive, err := f.s.Open(ctx, f.serverID, list[2].ID)
+	archive, err := f.s.Open(ctx, f.serverID, list[2].ID, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -960,7 +960,7 @@ func TestRetentionCountsReadableBackups(t *testing.T) {
 		t.Fatal(total, err)
 	}
 	// The cut archive is never read.
-	if _, err := f.s.Open(ctx, f.serverID, b.ID); !errors.Is(err, errArchiveMissing) {
+	if _, err := f.s.Open(ctx, f.serverID, b.ID, false); !errors.Is(err, errArchiveMissing) {
 		t.Fatal(err)
 	}
 	if err := os.Rename(f.copies, f.copies+"-away"); err != nil {
@@ -970,7 +970,7 @@ func TestRetentionCountsReadableBackups(t *testing.T) {
 	if total, _, err := f.s.FoundBytes(ctx); err != nil || total != 50 {
 		t.Fatal(total, err)
 	}
-	if _, err := f.s.Open(ctx, f.serverID, b.ID); !errors.Is(err, errArchiveMissing) {
+	if _, err := f.s.Open(ctx, f.serverID, b.ID, false); !errors.Is(err, errArchiveMissing) {
 		t.Fatal(err)
 	}
 	// Its second copy may be intact in the folder that is away, so it isn't
