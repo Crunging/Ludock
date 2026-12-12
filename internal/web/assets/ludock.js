@@ -565,7 +565,11 @@
   }
   document.addEventListener("htmx:before:swap", function (event) {
     var result = event.detail.ctx.checklistResult;
-    if (result && !result.isConnected) event.preventDefault();
+    if (result && !result.isConnected) {
+      event.preventDefault();
+      // Read again in case another admin changed the list during the action.
+      if (document.getElementById("checklist-result")) htmx.trigger(document.body, "refresh");
+    }
     if (!event.defaultPrevented) swapTargets(event.detail).forEach(forget);
   });
   document.addEventListener("htmx:after:swap", function (event) {
