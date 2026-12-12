@@ -126,6 +126,9 @@ func (j *Jobs) Register(queue *ops.Runner) {
 			return j.recoverLifecycle(ctx, job)
 		},
 	})
+	runner.Register(ops.KindBackupCheck, ops.Handler{Run: j.runBackupCheck, Recover: func(context.Context, *ops.Context) (*ops.Result, error) {
+		return &ops.Result{Guidance: "Check the backup again. No files were restored."}, nil
+	}})
 	runner.Register(ops.KindBackup, ops.Handler{Run: j.warnedFirst(authz.BackupsCreate, j.runBackup), Recover: func(ctx context.Context, job *ops.Context) (*ops.Result, error) {
 		if resumable(job) {
 			return nil, ops.ErrResume

@@ -448,10 +448,13 @@ the original before it's named `<id>.tar`.
 - **Removal:** when a backup is removed, its copy is removed too; the second
   folder needs no limits of its own.
 - **Using the copy:** if a backup's archive is missing from the backup folder,
-  or isn't the size it was saved at, downloading, browsing, and restoring read
-  the copy. A restore also checks the archive's contents and checksum. If the
-  original fails that check, Ludock tries the same check on the second copy
-  before stopping the server. If the backup disk is lost, choose the second
+  or isn't the size it was saved at, Ludock reads the copy. **Check backup**
+  and **Restore** also verify the archive's contents and checksum. If the
+  original fails, both try the second copy. **Check backup** leaves the
+  game running and records the result in **Activity**. It doesn't change
+  which file **Browse files** and **Download** use, so if the original is
+  damaged but still the right size, get the intact archive directly from
+  the second folder. If the backup disk is lost, choose the second
   folder as the backup folder. If the whole host is lost,
   [restore Ludock's data](#restore-ludocks-data)
   from it first.

@@ -24,6 +24,8 @@ func StartCapabilities(job *ops.Job) []authz.Capability {
 		if job.Input["createBackup"] == true {
 			capabilities = append(capabilities, authz.BackupsCreate)
 		}
+	case ops.KindBackupCheck:
+		capabilities = []authz.Capability{authz.BackupsRead}
 	case ops.KindBackup:
 		capabilities = []authz.Capability{authz.BackupsCreate}
 	case ops.KindRestore, ops.KindUndoRestore:

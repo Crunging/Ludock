@@ -102,7 +102,8 @@ func TestRestoreItem(t *testing.T) {
 }
 
 // A pending copy can't stand in for two damaged archives. Once the previous
-// copy is intact, it can restore one file while the new copy is still pending.
+// copy is intact, a check can verify it without stopping the game and a
+// restore can use it while the new copy is still pending.
 func TestRestoreItemFromPreviousCopy(t *testing.T) {
 	f := setup(t)
 	id, root := f.itemBackup(t)
@@ -135,6 +136,11 @@ func TestRestoreItemFromPreviousCopy(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(previous, name), data, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	checked := f.run(t, ops.KindBackupCheck, map[string]any{"backupId": id})
+	if reads, _ := players.counts(); checked.Status != ops.Succeeded || !strings.Contains(checked.Result.Guidance, "second copy") ||
+		reads != 0 || !f.running() || f.startedAt() != started || read(t, filepath.Join(f.data, "world", "level.dat")) != "newer" {
+		t.Fatalf("%+v, %d player checks", checked, reads)
 	}
 	restored := f.run(t, "restore", input)
 	if restored.Status != ops.Succeeded || !restored.Result.RestoredFromCopy || read(t, filepath.Join(f.data, "world", "level.dat")) != "original" ||

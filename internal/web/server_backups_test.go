@@ -191,7 +191,7 @@ func TestRestoreRefusesOtherGamesAndServers(t *testing.T) {
 	}
 }
 
-// Only administrators read or delete a server's archives, also once its
+// Only administrators read, check or delete a server's archives, also once its
 // container is gone; then a member's grant gives nothing, and nothing that
 // needs the server is offered or accepted. Removing it from Ludock is
 // refused while it has backups, which nothing could reach once it left the
@@ -206,12 +206,14 @@ func TestArchiveAccessNeedsAnAdministrator(t *testing.T) {
 	if response := p.do("GET", backup+"/download", operator, nil, nil); response.Code == http.StatusOK {
 		t.Fatal(response.Code)
 	}
-	if response := p.action(backup+"/delete", operator, nil); response.StatusCode != http.StatusForbidden {
-		t.Fatal(response.StatusCode)
-	}
-	// A missing backup is a conflict, as for every backup failure.
-	if response := p.action(backup+"/delete", p.admin, nil); response.StatusCode != http.StatusConflict {
-		t.Fatal(response.StatusCode, readBody(t, response))
+	for _, action := range []string{"/delete", "/check"} {
+		if response := p.action(backup+action, operator, nil); response.StatusCode != http.StatusForbidden {
+			t.Fatal(action, response.StatusCode)
+		}
+		// A missing backup is a conflict, as for every backup failure.
+		if response := p.action(backup+action, p.admin, nil); response.StatusCode != http.StatusConflict {
+			t.Fatal(action, response.StatusCode, readBody(t, response))
+		}
 	}
 	if response := p.do("GET", backup+"/download", p.admin, nil, nil); response.Code != http.StatusConflict {
 		t.Fatal(response.Code)
@@ -230,7 +232,7 @@ func TestArchiveAccessNeedsAnAdministrator(t *testing.T) {
 	}
 	backup = "/servers/" + p.server + "/backups/" + id
 	page := p.do("GET", "/servers/"+p.server+"?tab=backups&keep="+id, p.admin, nil, nil).Body.String()
-	for _, want := range []string{backup + "/download", "browse=" + id, backup + "/delete"} {
+	for _, want := range []string{backup + "/download", "browse=" + id, backup + "/check", backup + "/delete"} {
 		if !strings.Contains(page, want) {
 			t.Fatal(want, page)
 		}

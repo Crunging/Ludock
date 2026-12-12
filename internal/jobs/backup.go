@@ -220,6 +220,35 @@ func backsUpFirst(job *ops.Context) bool {
 	return job.Job.Kind == ops.KindBackup || (job.Job.Kind == ops.KindRestart && job.Job.Input["createBackup"] == true)
 }
 
+func (j *Jobs) runBackupCheck(ctx context.Context, job *ops.Context) (*ops.Result, error) {
+	return job.WithLocks([]string{locks.ServerKey(job.Job.ServerID), locks.StorageKey}, func() (*ops.Result, error) {
+		check := func() error { return j.assertCapability(ctx, job, authz.BackupsRead) }
+		if err := check(); err != nil {
+			return nil, err
+		}
+		id, _ := text(job.Job.Input["backupId"])
+		backup, err := j.Backups.Get(ctx, job.Job.ServerID, id)
+		if err != nil {
+			return nil, err
+		}
+		if err := job.Progress("checking_archive", nil, nil); err != nil {
+			return nil, err
+		}
+		_, _, err = j.Backups.ValidateRestore(backup, "", "", check)
+		if denied := check(); denied != nil {
+			return nil, denied
+		}
+		if err != nil {
+			return nil, err
+		}
+		guidance := "Ludock verified the archive contents and checksum. No files were restored."
+		if backup.FromCopy {
+			guidance = "The original is unavailable or damaged. Ludock verified the contents and checksum of the second copy."
+		}
+		return &ops.Result{Guidance: guidance}, nil
+	})
+}
+
 func (j *Jobs) runBackup(ctx context.Context, job *ops.Context) (*ops.Result, error) {
 	server, err := j.resolve(ctx, job, authz.BackupsCreate, true)
 	if err != nil {

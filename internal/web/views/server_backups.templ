@@ -372,6 +372,17 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 						if readable {
 							<a class="action-menu__action" href={ detailURL(b.ServerID, "tab=backups&browse="+backup.ID) } { inPage()... }>Browse files</a>
 							<a class="action-menu__action" href={ templ.SafeURL("/servers/" + b.ServerID + "/backups/" + backup.ID + "/download") } download>Download</a>
+							<button
+								class="action-menu__action"
+								type="button"
+								disabled?={ b.Active }
+								hx-post={ "/servers/" + b.ServerID + "/backups/" + backup.ID + "/check" }
+								hx-target="#detail-status"
+								hx-confirm="Check this backup?"
+								data-confirm-detail="Ludock reads the whole archive without stopping the game. Until the check finishes, monitoring and controls for this server pause and other backups wait."
+								data-confirm-action="Check backup"
+								data-busy-label="Checking…"
+							>Check backup</button>
 						}
 						// Keeping protects an archive from being removed; one that is
 						// missing, or whose server is gone, is never removed.

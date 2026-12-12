@@ -156,9 +156,16 @@ To back up on a schedule, use **Back up every night** in
 Open **Settings → Backups → Backup coverage** to check all your servers.
 Choose a server to see its backups, or its next run to change the schedule.
 The first count checks for each server’s latest completed archive by file
-name and size, including second copies. Restore checks the contents. The
-second count includes active repeating backups and restarts that back up
-first. A paused or suspended schedule doesn’t count.
+name and size, including second copies. The second count includes active
+repeating backups and restarts that back up first. A paused or suspended
+schedule doesn’t count.
+
+To check the contents, open a backup's menu on the server's **Backups**
+tab and choose **Check backup** as an administrator. Ludock reads the
+archive and verifies its checksum without stopping the game or restoring
+files. If the original is missing or damaged, Ludock tries the second
+copy and tells you which one passed. You can find the result again in
+**Activity**. A restore always checks the archive again.
 
 Backups need nothing set up: the example `compose.yaml` mounts a
 `ludock-backups` volume at `/backups`, and Ludock turns storage on there by

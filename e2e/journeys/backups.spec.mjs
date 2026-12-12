@@ -15,7 +15,7 @@ async function menuItem(row, role, name) {
 
 // Compose made this one, so it is called, and its restore is typed, by its
 // service's name rather than its container's.
-test("backing up, downloading, restoring, and deleting a backup", async ({ page, composeServer: ownServer }) => {
+test("backing up, downloading, checking, restoring, and deleting a backup", async ({ page, composeServer: ownServer }) => {
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   // A server that is ready says nothing about readiness.
@@ -67,10 +67,16 @@ test("backing up, downloading, restoring, and deleting a backup", async ({ page,
   await expect(page.locator("#selected-operation")).toHaveCount(0);
   await expect(page).toHaveURL(/\?tab=backups$/);
 
-  // A copy an earlier undo set aside is named before the restore replaces
-  // it.
+  // Checking the archive leaves the data alone. A restore replaces the
+  // copy an earlier undo set aside, after naming it.
   const aside = "ludock-set-aside-6f9619ff-8b86-4011-b42d-00c04fc964ff";
   mkdirSync(join(ownServer.data, aside));
+  await (await menuItem(rows.first(), "button", "Check backup")).click();
+  await page.getByRole("dialog", { name: "Check this backup?" }).getByRole("button", { name: "Check backup" }).click();
+  await expect(page.locator("#selected-operation")).toContainText("Ludock verified the archive contents and checksum.");
+  await expect(page.locator("#selected-operation")).toContainText("Backup from");
+  expect(existsSync(join(ownServer.data, aside))).toBe(true);
+  await page.getByRole("link", { name: "Dismiss" }).click();
   await rows.first().getByRole("link", { name: "Restore…" }).click();
   const restore = page.locator("form.danger-panel");
   await expect(restore).toContainText(`The data folder holds copies Ludock set aside earlier: ${aside}. They are replaced with everything else, and stay in the safety backup taken before the restore.`);
