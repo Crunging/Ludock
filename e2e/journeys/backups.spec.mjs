@@ -80,8 +80,17 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(page.locator("#selected-operation")).toContainText("Ludock verified the original archive");
   await expect(page.locator("#selected-operation")).toContainText("Backup from");
   expect(existsSync(join(ownServer.data, aside))).toBe(true);
+  const check = page.url();
   await page.getByRole("link", { name: "Dismiss" }).click();
   await expect(rows.first().getByRole("link", { name: /^Check passed/ })).toBeVisible();
+
+  // Coverage links to the same check as the backup's own page.
+  await page.goto("/settings");
+  const coverage = page.locator("#backup-coverage");
+  await coverage.locator("summary").click();
+  await coverage.locator("li", { hasText: ownServer.name }).getByRole("link", { name: /^Check passed/ }).click();
+  await expect(page).toHaveURL(check);
+  await page.getByRole("link", { name: "Dismiss" }).click();
   await rows.first().getByRole("link", { name: "Restore…" }).click();
   const restore = page.locator("form.danger-panel");
   await expect(restore).toContainText(`The data folder holds copies Ludock set aside earlier: ${aside}. They are replaced with everything else, and stay in the safety backup taken before the restore.`);
