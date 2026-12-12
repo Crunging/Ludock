@@ -84,9 +84,9 @@ function join(release) {
           slot = body[0];
           log(`connected as Terraria${release}, slot ${slot}`);
           const color = u8(128, 128, 128);
-          // Player info for release 326 (1.4.5): slot, seven bytes of looks
-          // before the name, then hair dye, hidden accessories, seven
-          // colors, and flags, all left at 0 or gray.
+          // Releases 326 and 329 use the same player info. After the slot
+          // come seven bytes of looks, the name, hair dye, hidden accessories,
+          // seven colors and flags. Leave the appearance at 0 or gray.
           send(4, u8(slot, 0, 0, 0, 0, 0, 0, 0), string(name), u8(0, 0, 0, 0), color, color, color, color, color, color, color, u8(0, 0, 0));
           send(68, string(randomUUID()));
           send(16, u8(slot), i16(100), i16(100));
