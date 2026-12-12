@@ -28,6 +28,11 @@ type TakeOverTarget struct {
 	Revision int64
 }
 
+// A Docker replacement can keep the same server ID while changing its data.
+func (t TakeOverTarget) value() string {
+	return t.ID + "/" + int64Text(t.Revision)
+}
+
 func counted(count int, one, many string) string {
 	if count == 1 {
 		return "1 " + one
@@ -85,8 +90,7 @@ templ TakeOverNotice(o TakeOver) {
 		<form class="notice-panel stack-form" id="take-over" hx-post={ "/servers/" + o.From + "/take-over" } hx-target="#detail-status" { takeOverConfirm(o, o.Likely.Name)... }>
 			<h3>Looks like it was renamed to { o.Likely.Name }</h3>
 			<p>{ o.Likely.Name } has the same game and data folders as this server. Move this server’s backups, schedules, and sharing there?</p>
-			<input type="hidden" name="to" value={ o.Likely.ID }/>
-			<input type="hidden" name="bindingRevision" value={ int64Text(o.Likely.Revision) }/>
+			<input type="hidden" name="to" value={ o.Likely.value() }/>
 			<button class="primary-btn" type="submit" data-busy-label="Moving…">Move to { o.Likely.Name }</button>
 		</form>
 	} else {
@@ -98,7 +102,7 @@ templ TakeOverNotice(o TakeOver) {
 					The server it is now
 					<select name="to">
 						for _, target := range o.Others {
-							<option value={ target.ID }>{ target.Name }</option>
+							<option value={ target.value() }>{ target.Name }</option>
 						}
 					</select>
 				</label>
