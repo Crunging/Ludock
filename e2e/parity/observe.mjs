@@ -1,5 +1,5 @@
-// Read only the rig container: its exit code and the log around a console
-// command or shutdown. Every operation on the game goes through Ludock.
+// Read one container's ID, state and logs. Every operation on the game
+// goes through Ludock.
 import { request } from "node:http";
 
 export function observe(socketPath, container) {
@@ -17,6 +17,7 @@ export function observe(socketPath, container) {
   });
   const inspect = async () => JSON.parse(await get("/json"));
   return {
+    id: async () => (await inspect()).Id,
     state: async () => (await inspect()).State,
     async logs(since) {
       const { Config } = await inspect();

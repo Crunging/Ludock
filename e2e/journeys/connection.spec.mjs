@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { observe } from "../parity/observe.mjs";
 import { test, expect, asAdmin, serverRow, expectOffline, fake } from "./fixtures.mjs";
 
 asAdmin();
@@ -111,7 +113,9 @@ test("a refresh queued behind another is checked against what that one showed", 
 test("an action Docker fails to carry out says so in Needs attention and its Activity", async ({ page }) => {
   await page.goto("/");
   const valheim = serverRow(page, "valheim");
-  await fake("/fake/fault", { match: "^POST .*/containers/[^/]+/start$", status: "500", count: "1" });
+  // A player check can start a helper before the click reaches Docker.
+  const id = await observe(join(process.env.LUDOCK_E2E_DIR, "docker", "docker.sock"), "valheim").id();
+  await fake("/fake/fault", { match: `^POST .*/containers/${id}/start$`, status: "500", count: "1" });
   try {
     await valheim.getByRole("button", { name: "Start" }).click();
     const attention = page.locator("#attention");
