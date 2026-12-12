@@ -152,26 +152,43 @@ func nightlyBackup(at, timezone string) schedules.Input {
 		Days: []int{0, 1, 2, 3, 4, 5, 6}}
 }
 
-// backupTimes picks count staggered times, skipping those existing backup
-// schedules already use while any slot is free.
-func backupTimes(taken []schedules.Input, count int, timezone string, now int64) []string {
+// backupTimes gives each server a slot clear of its own schedules first,
+// since a clash can skip a run. Different servers can share a backup time.
+func backupTimes(taken []schedules.Input, plans [][]schedules.Input, timezone string, now int64) []string {
 	matcher := schedules.SameTimes{Now: now}
-	var times []string
-	for _, slot := range backupSlots {
-		if len(times) == count {
-			return times
-		}
-		candidate := nightlyBackup(slot, timezone)
-		if !slices.ContainsFunc(taken, func(input schedules.Input) bool {
-			// A paused schedule still needs its slot when it resumes.
+	busy := func(at string, list []schedules.Input) bool {
+		candidate := nightlyBackup(at, timezone)
+		return slices.ContainsFunc(list, func(input schedules.Input) bool {
+			// A paused backup still needs its slot when it resumes.
 			input.Enabled = true
 			return matcher.Same(candidate, input)
-		}) {
-			times = append(times, slot)
-		}
+		})
 	}
-	for index := 0; len(times) < count; index++ {
-		times = append(times, backupSlots[index%len(backupSlots)])
+	uses := make(map[string]int)
+	pick := func(other []schedules.Input) string {
+		best := ""
+		for _, slot := range backupSlots {
+			if _, known := uses[slot]; !known {
+				uses[slot] = boolInt(busy(slot, taken))
+			}
+			if (best != "" && uses[slot] >= uses[best]) || busy(slot, other) {
+				continue
+			}
+			best = slot
+			if uses[slot] == 0 {
+				break
+			}
+		}
+		return best
+	}
+	times := make([]string, len(plans))
+	for i, other := range plans {
+		at := pick(other)
+		if at == "" {
+			at = pick(nil)
+		}
+		times[i] = at
+		uses[at]++
 	}
 	return times
 }
@@ -218,11 +235,13 @@ func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []
 	}
 	var targets []checklistTarget
 	var taken []schedules.Input
+	var plans [][]schedules.Input
 	for _, view := range all {
 		list, err := s.App.Schedules.List(ctx, user, view.ID)
 		if err != nil {
 			return nil, err
 		}
+		var other []schedules.Input
 		covered, suspended := false, false
 		for _, schedule := range list {
 			if backsUp(schedule) {
@@ -232,14 +251,19 @@ func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []
 				} else {
 					covered = true
 				}
+			} else if schedule.NextRunAt != 0 {
+				other = append(other, schedule.Input)
 			}
 		}
 		if !covered && view.BindingStatus == "active" && canBeBackedUp(&view) && view.Can(authz.BackupsCreate) {
+			if !suspended {
+				plans = append(plans, other)
+			}
 			targets = append(targets, checklistTarget{ID: view.ID, Revision: view.BindingRevision, Name: view.DisplayName, Warn: canWarn(&view),
 				Wait: s.App.Players.Source.Lists(view.Container), Suspended: suspended})
 		}
 	}
-	times := backupTimes(taken, len(targets), timezone, db.Now())
+	times := backupTimes(taken, plans, timezone, db.Now())
 	for i := range targets {
 		if !targets[i].Suspended {
 			targets[i].Time, times = times[0], times[1:]

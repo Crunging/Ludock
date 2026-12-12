@@ -48,33 +48,38 @@ func TestLocalHost(t *testing.T) {
 	}
 }
 
-// Nightly backups start at 04:00 a quarter hour apart, skip times other
-// backups use, and keep running every night and stay apart across
-// daylight-saving changes.
+// Nightly backups start at 04:00 a quarter hour apart, avoiding existing
+// backups and each server's other schedules across daylight-saving changes.
 func TestBackupTimesStaggerAcrossDaylightSaving(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
-	if times := backupTimes(nil, 3, "UTC", now); !slices.Equal(times, []string{"04:00", "04:15", "04:30"}) {
+	idle := func(count int) [][]schedules.Input { return make([][]schedules.Input, count) }
+	if times := backupTimes(nil, idle(3), "UTC", now); !slices.Equal(times, []string{"04:00", "04:15", "04:30"}) {
 		t.Fatal(times)
 	}
 	paused := nightlyBackup("04:30", "UTC")
 	paused.Enabled = false
 	taken := []schedules.Input{nightlyBackup("04:00", "UTC"), paused}
-	if times := backupTimes(taken, 3, "UTC", now); !slices.Equal(times, []string{"04:15", "04:45", "05:00"}) {
+	if times := backupTimes(taken, idle(3), "UTC", now); !slices.Equal(times, []string{"04:15", "04:45", "05:00"}) {
+		t.Fatal(times)
+	}
+	// A Monday restart in UTC takes Tuesday at 04:00 in Tokyo on the first server.
+	restart := schedules.Input{Kind: "recurring", Action: "restart", Enabled: true, Time: "19:00", Timezone: "UTC", Days: []int{1}}
+	if times := backupTimes(nil, [][]schedules.Input{{restart}, nil}, "Asia/Tokyo", now); !slices.Equal(times, []string{"04:15", "04:00"}) {
 		t.Fatal(times)
 	}
 	// Berlin is one hour ahead of UTC in winter and two in summer.
 	taken = []schedules.Input{nightlyBackup("03:00", "UTC")}
-	if times := backupTimes(taken, 4, "Europe/Berlin", now); !slices.Equal(times, []string{"04:15", "04:30", "04:45", "05:15"}) {
+	if times := backupTimes(taken, idle(4), "Europe/Berlin", now); !slices.Equal(times, []string{"04:15", "04:30", "04:45", "05:15"}) {
 		t.Fatal(times)
 	}
-	if times := backupTimes(nil, 9, "UTC", now); times[8] != "04:05" {
+	if times := backupTimes(nil, idle(9), "UTC", now); times[8] != "04:05" {
 		t.Fatal(times)
 	}
-	if times := backupTimes(nil, 30, "UTC", now); len(times) != 30 || times[24] != "04:00" {
+	if times := backupTimes(nil, idle(30), "UTC", now); len(times) != 30 || times[24] != "04:00" {
 		t.Fatal(times)
 	}
-	times := backupTimes(nil, 8, "UTC", now)
+	times := backupTimes(nil, idle(8), "UTC", now)
 	for _, zone := range []string{"America/New_York", "Europe/Berlin", "Australia/Sydney", "Australia/Lord_Howe", "America/Santiago",
 		"America/Havana", "Asia/Beirut", "Africa/Casablanca", "Pacific/Auckland", "America/St_Johns"} {
 		location, _ := schedtime.Location(zone)
