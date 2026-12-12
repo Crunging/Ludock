@@ -16,7 +16,6 @@ import (
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/monitor"
 	"github.com/Crunging/Ludock/internal/notify"
-	"github.com/Crunging/Ludock/internal/ops"
 	"github.com/Crunging/Ludock/internal/schedtime"
 	"github.com/Crunging/Ludock/internal/schedules"
 	"github.com/Crunging/Ludock/internal/servers"
@@ -28,25 +27,19 @@ import (
 
 const checklistDismissedSetting = "checklist.dismissed"
 
-var checklistKeys = []string{views.ChecklistAlerts, views.ChecklistBackups, views.ChecklistRecovery, views.ChecklistAddress,
+var checklistKeys = []string{views.ChecklistAlerts, views.ChecklistBackups, views.ChecklistFolders, views.ChecklistRecovery, views.ChecklistAddress,
 	views.ChecklistServers, views.ChecklistTwoFactor}
 
 // checklistState is what decides which items show.
 type checklistState struct {
 	// AlertsOn: a destination is on and hasn't only failed. Otherwise
 	// Unproven is one that is on but has never delivered, and Reason why.
-	AlertsOn       bool
-	Unproven       notify.Destination
-	UnprovenReason string
-	// Unbacked names the servers a nightly backup would cover; of those,
-	// UnbackedWarn can warn players and UnbackedWait can wait for them.
-	// NoData are the IDs of servers it can't back up and NoDataNames their
-	// names. Suspended are the IDs of servers whose only backup schedules
-	// are suspended.
-	Unbacked, UnbackedIDs, NoData, NoDataNames, Suspended []string
-	UnbackedWarn, UnbackedWait                            int
-	// Unrecovered names the servers automatic restart could be turned on for.
-	Unrecovered, UnrecoveredIDs []string
+	AlertsOn                                              bool
+	Unproven                                              notify.Destination
+	UnprovenReason                                        string
+	Unbacked, Unrecovered, NoData, NoDataNames, Suspended []string
+	BackupOptions, RecoveryOptions                        []views.ConfirmOption
+	FolderChange                                          bool
 	// LocalHost is the loopback or private host players are shown, or "".
 	LocalHost string
 	// Unmanaged names containers that look like games Ludock doesn't manage.
@@ -61,7 +54,7 @@ func alertsWorking(configurations []notify.Configuration, healths map[notify.Des
 	var unproven notify.Destination
 	reason := ""
 	for _, c := range configurations {
-		if !c.Ready() {
+		if !c.Ready() || !c.Config.Alerts.Includes(notify.ServerProblems|notify.FailedWork) {
 			continue
 		}
 		h := healths[c.Destination]
@@ -86,12 +79,13 @@ func checklistItems(state checklistState) []views.ChecklistItem {
 		add(views.ChecklistItem{Key: views.ChecklistAlerts, Destination: state.Unproven, Reason: state.UnprovenReason})
 	}
 	if len(state.Unbacked) > 0 || len(state.Suspended) > 0 {
-		add(views.ChecklistItem{Key: views.ChecklistBackups, Names: state.Unbacked, IDs: state.UnbackedIDs,
-			Warn: state.UnbackedWarn, Wait: state.UnbackedWait, NoData: state.NoData, NoDataNames: state.NoDataNames,
+		add(views.ChecklistItem{Key: views.ChecklistBackups, Names: state.Unbacked, Options: state.BackupOptions, NoData: state.NoData, NoDataNames: state.NoDataNames,
 			Suspended: state.Suspended})
+	} else if state.FolderChange {
+		add(views.ChecklistItem{Key: views.ChecklistFolders, NoData: state.NoData, NoDataNames: state.NoDataNames})
 	}
 	if len(state.Unrecovered) > 0 {
-		add(views.ChecklistItem{Key: views.ChecklistRecovery, Names: state.Unrecovered, IDs: state.UnrecoveredIDs})
+		add(views.ChecklistItem{Key: views.ChecklistRecovery, Names: state.Unrecovered, Options: state.RecoveryOptions})
 	}
 	if state.LocalHost != "" {
 		add(views.ChecklistItem{Key: views.ChecklistAddress, Host: state.LocalHost, Loopback: loopbackHost(state.LocalHost)})
@@ -210,8 +204,7 @@ func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []
 				}
 			}
 		}
-		if !covered && view.BindingStatus == "active" && len(view.FileRoots) > 0 && !view.Refuses(ops.KindBackup) && !view.NestedMount &&
-			!s.App.Backups.HostMounted(view.ID, view.BindingRevision) && view.Can(authz.BackupsCreate) {
+		if !covered && view.BindingStatus == "active" && canBeBackedUp(&view) && view.Can(authz.BackupsCreate) {
 			targets = append(targets, backupTarget{ID: view.ID, Name: view.DisplayName, Warn: canWarn(&view),
 				Wait: s.App.Players.Source.Lists(view.Container), Suspended: suspended})
 		}
@@ -238,10 +231,16 @@ func (s *Server) recoveryTargets(ctx context.Context, all []servers.View) ([]bac
 	return targets, nil
 }
 
-func (s *Server) checklistDismissed(ctx context.Context) []string {
+func personalChecklist(userID string) string { return checklistDismissedSetting + "." + userID }
+
+func (s *Server) checklistDismissed(ctx context.Context, userID string) []string {
 	var dismissed []string
 	if _, err := s.App.DB.Setting(ctx, checklistDismissedSetting, &dismissed); err != nil {
 		return nil
+	}
+	var personal []string
+	if _, err := s.App.DB.Setting(ctx, personalChecklist(userID), &personal); err == nil {
+		dismissed = append(dismissed, personal...)
 	}
 	return dismissed
 }
@@ -251,30 +250,30 @@ func (s *Server) checklistDismissed(ctx context.Context) []string {
 func (s *Server) checklistView(r *http.Request, request *Request) views.ChecklistView {
 	ctx := r.Context()
 	user := request.User()
-	state := checklistState{TwoFactor: true, Dismissed: s.checklistDismissed(ctx)}
+	state := checklistState{TwoFactor: true, Dismissed: s.checklistDismissed(ctx, user.ID)}
 	if healths, err := s.App.Notify.Health(ctx); err == nil {
 		state.AlertsOn, state.Unproven, state.UnprovenReason = alertsWorking(s.App.Notify.Configurations(ctx), healths)
 	} else {
 		state.AlertsOn = true
 	}
 	if all, err := s.App.Servers.List(ctx, user); err == nil {
-		if targets, _, err := s.backupTargets(ctx, user, all); err == nil {
+		if targets, taken, err := s.backupTargets(ctx, user, all); err == nil {
+			times := backupTimes(taken, len(targets))
 			for _, target := range targets {
 				if target.Suspended {
 					state.Suspended = append(state.Suspended, target.ID)
 					continue
 				}
 				state.Unbacked = append(state.Unbacked, target.Name)
-				state.UnbackedIDs = append(state.UnbackedIDs, target.ID)
-				if target.Warn {
-					state.UnbackedWarn++
-				}
-				if target.Wait {
-					state.UnbackedWait++
-				}
+				input := schedules.Input{Action: "backup"}
+				input.Considerate(target.Warn, target.Wait)
+				state.BackupOptions = append(state.BackupOptions, views.ConfirmOption{Name: target.ID, Label: target.Name, Help: times[len(state.BackupOptions)] + " · " + views.PlayersPlan(input), Checked: true})
 			}
 			for _, view := range all {
-				if view.BindingStatus == "active" && (view.NoDataFolders || view.Refuses(ops.KindBackup)) && view.Can(authz.BackupsCreate) {
+				if view.BindingStatus == "active" && !canBeBackedUp(&view) && view.Can(authz.BackupsCreate) {
+					if backupBlocked(&view) && !view.AutoRemove {
+						state.FolderChange = true
+					}
 					state.NoData = append(state.NoData, view.ID)
 					state.NoDataNames = append(state.NoDataNames, view.DisplayName)
 				}
@@ -283,7 +282,7 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 		if targets, err := s.recoveryTargets(ctx, all); err == nil {
 			for _, target := range targets {
 				state.Unrecovered = append(state.Unrecovered, target.Name)
-				state.UnrecoveredIDs = append(state.UnrecoveredIDs, target.ID)
+				state.RecoveryOptions = append(state.RecoveryOptions, views.ConfirmOption{Name: target.ID, Label: target.Name, Checked: true})
 			}
 		}
 		// Players see the page's host until an address is saved.
@@ -346,11 +345,14 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 	// Only the servers the confirmation named, which are still eligible.
 	confirmed := r.PostForm["server"]
 	targets = slices.DeleteFunc(targets, func(target backupTarget) bool {
-		return target.Suspended || !slices.Contains(confirmed, target.ID)
+		return target.Suspended
 	})
 	var scheduled []string
 	var failure error
 	for index, at := range backupTimes(taken, len(targets)) {
+		if !slices.Contains(confirmed, targets[index].ID) {
+			continue
+		}
 		input := schedules.Input{Kind: "recurring", Action: "backup", Enabled: true, Time: at, Timezone: timezone,
 			Days: []int{0, 1, 2, 3, 4, 5, 6}}
 		input.Considerate(targets[index].Warn, targets[index].Wait)
@@ -415,7 +417,23 @@ func (s *Server) enableRecovery(w http.ResponseWriter, r *http.Request, request 
 	s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
 }
 
-// dismissChecklistItem remembers that administrators don't want an item.
+func (s *Server) restoreChecklist(w http.ResponseWriter, r *http.Request, request *Request) {
+	userID := request.User().ID
+	err := s.App.DB.AdminMutation(r.Context(), userID, request.Principal.TokenHash, db.Now(), func(tx *sql.Tx) error {
+		for _, key := range []string{checklistDismissedSetting, personalChecklist(userID)} {
+			if err := s.App.DB.SetSetting(r.Context(), tx, key, []string{}); err != nil {
+				return err
+			}
+		}
+		return s.App.DB.WriteAudit(r.Context(), tx, db.AuditEntry{UserID: userID, Action: "checklist.restored", TargetType: "settings", IPAddress: request.Client.IP})
+	})
+	if err != nil {
+		s.fail(w, r, request, authz.AdminMutationError(err))
+		return
+	}
+	s.renderAdmin(w, r, request, http.StatusOK, views.Alert("success", "Setup suggestions restored. Open Servers to see what’s left."))
+}
+
 func (s *Server) dismissChecklistItem(w http.ResponseWriter, r *http.Request, request *Request) {
 	ctx := r.Context()
 	key := r.PathValue("item")
@@ -423,9 +441,13 @@ func (s *Server) dismissChecklistItem(w http.ResponseWriter, r *http.Request, re
 		s.fail(w, r, request, apperr.New("NOT_FOUND", 404, "Not found"))
 		return
 	}
+	setting := checklistDismissedSetting
+	if key == views.ChecklistTwoFactor {
+		setting = personalChecklist(request.User().ID)
+	}
 	err := s.App.DB.AdminMutation(ctx, request.User().ID, request.Principal.TokenHash, db.Now(), func(tx *sql.Tx) error {
 		var dismissed []string
-		value, found, err := db.RawSetting(ctx, tx, checklistDismissedSetting)
+		value, found, err := db.RawSetting(ctx, tx, setting)
 		if err != nil {
 			return err
 		}
@@ -437,7 +459,7 @@ func (s *Server) dismissChecklistItem(w http.ResponseWriter, r *http.Request, re
 			return nil
 		}
 		dismissed = append(dismissed, key)
-		if err := s.App.DB.SetSetting(ctx, tx, checklistDismissedSetting, dismissed); err != nil {
+		if err := s.App.DB.SetSetting(ctx, tx, setting, dismissed); err != nil {
 			return err
 		}
 		return s.App.DB.WriteAudit(ctx, tx, db.AuditEntry{UserID: request.User().ID, Action: "checklist.dismissed",

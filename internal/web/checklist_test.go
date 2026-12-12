@@ -114,6 +114,8 @@ func TestChecklistRefusesForgedRequests(t *testing.T) {
 		{asAdmin, "/checklist/backups", url.Values{"timezone": {"Mars/Olympus"}}, http.StatusBadRequest},
 		{asMember, "/checklist/recovery", url.Values{"server": {p.server}}, http.StatusForbidden},
 		{forged, "/checklist/recovery", url.Values{"server": {p.server}}, http.StatusForbidden},
+		{asMember, "/checklist/restore", url.Values{}, http.StatusForbidden},
+		{forged, "/checklist/restore", url.Values{}, http.StatusForbidden},
 		{asMember, "/checklist/address/dismiss", url.Values{}, http.StatusForbidden},
 		{forged, "/checklist/address/dismiss", url.Values{}, http.StatusForbidden},
 		{asAdmin, "/checklist/everything/dismiss", url.Values{}, http.StatusNotFound},
@@ -122,7 +124,7 @@ func TestChecklistRefusesForgedRequests(t *testing.T) {
 			t.Fatal(attempt.target, attempt.values, status)
 		}
 	}
-	if dismissed := p.web.checklistDismissed(ctx); len(dismissed) != 0 {
+	if dismissed := p.web.checklistDismissed(ctx, p.admin.User.ID); len(dismissed) != 0 {
 		t.Fatal(dismissed)
 	}
 	if list, err := p.app.Schedules.List(ctx, &p.admin.User, p.server); err != nil || len(list) != 0 {
@@ -140,8 +142,15 @@ func TestChecklistRefusesForgedRequests(t *testing.T) {
 			t.Fatal(status)
 		}
 	}
-	if dismissed := p.web.checklistDismissed(ctx); !slices.Equal(dismissed, []string{views.ChecklistAddress}) {
+	if dismissed := p.web.checklistDismissed(ctx, p.admin.User.ID); !slices.Equal(dismissed, []string{views.ChecklistAddress}) {
 		t.Fatal(dismissed)
+	}
+	other := p.user("u-second", "second", db.RoleAdmin)
+	if post("/checklist/two-factor/dismiss", asAdmin, url.Values{}) != http.StatusOK || !slices.Equal(p.web.checklistDismissed(ctx, other.User.ID), []string{views.ChecklistAddress}) {
+		t.Fatal("personal dismissal affected another account")
+	}
+	if post("/checklist/restore", &postingAs{other, CSRFToken(other.Token)}, url.Values{}) != http.StatusOK || !slices.Equal(p.web.checklistDismissed(ctx, p.admin.User.ID), []string{views.ChecklistTwoFactor}) {
+		t.Fatal("restored another account's suggestion")
 	}
 }
 
@@ -179,7 +188,7 @@ func TestChecklistBackupsSkipSuspendedSchedules(t *testing.T) {
 		t.Fatal(page)
 	}
 	body := checklist()
-	if !strings.Contains(body, "Backups are suspended for 1 server") || !strings.Contains(body, "Ludock can’t back up minecraft (") ||
+	if !strings.Contains(body, "Backups are suspended for 1 server") || !strings.Contains(body, ">minecraft</a>") ||
 		strings.Contains(body, `hx-post="/checklist/backups"`) {
 		t.Fatal(body)
 	}
@@ -234,6 +243,7 @@ func TestChecklistAlertsWorking(t *testing.T) {
 		unproven       notify.Destination
 	}{
 		{"none on", []notify.Configuration{{Destination: notify.Ntfy, Configured: true}}, nil, false, ""},
+		{"players only", []notify.Configuration{{Destination: notify.Ntfy, Enabled: true, Configured: true, Config: notify.Config{Alerts: notify.PlayerChanges}}}, nil, false, ""},
 		{"on, nothing sent yet", []notify.Configuration{on(notify.Ntfy)}, nil, true, ""},
 		{"only failures", []notify.Configuration{on(notify.Ntfy)}, map[notify.Destination]notify.Health{notify.Ntfy: refused}, false, notify.Ntfy},
 		{"one failed retry", []notify.Configuration{on(notify.Ntfy)},

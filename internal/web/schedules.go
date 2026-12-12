@@ -22,7 +22,7 @@ var scheduleActionCapabilities = map[string]authz.Capability{"start": authz.Serv
 func scheduleActions(view *servers.View, updateAvailable bool) []string {
 	var actions []string
 	for _, action := range schedules.Actions {
-		if (action == "update" && !updateAvailable) || (action == "command" && view.Console == nil) || view.Refuses(action) || (action == "backup" && !canBeBackedUp(view)) {
+		if (action == "update" && (!updateAvailable || backupBlocked(view))) || (action == "command" && view.Console == nil) || view.Refuses(action) || (action == "backup" && !canBeBackedUp(view)) {
 			continue
 		}
 		if can(view, scheduleActionCapabilities[action]) {
@@ -42,11 +42,17 @@ func canRunSchedule(view *servers.View, input schedules.Input) bool {
 	return !slices.ContainsFunc(input.Capabilities(), func(capability authz.Capability) bool { return !can(view, capability) })
 }
 
-// scheduleRefusal is why a schedule can't run on this server at all: Docker
-// deletes the server when it stops, or it has no data folders to back up.
+// An update must not silently lose its default backup when a folder is blocked.
+func backupBlocked(view *servers.View) bool {
+	return view.BackupProblem != nil && view.BackupProblem != backups.ErrNoRoots
+}
+
 func scheduleRefusal(view *servers.View, input schedules.Input) error {
 	if err := view.Refusal(input.Action); err != nil {
 		return err
+	}
+	if view.BackupProblem != nil && (input.Action == "backup" || input.CreateBackup || (input.Action == "update" && backupBlocked(view))) {
+		return view.BackupProblem
 	}
 	if (input.Action == "backup" || input.CreateBackup) && view.NoDataFolders {
 		return backups.ErrNoRoots
@@ -108,7 +114,7 @@ func (s *Server) scheduleFormBase(r *http.Request, request *Request, d *views.Se
 		}
 	}
 	return views.ScheduleForm{ServerID: view.ID, Actions: scheduleActions(view, updateAvailable),
-		CanCreateBackup: canBeBackedUp(view) && can(view, authz.BackupsCreate), UndoBlocked: d.UndoBlocked,
+		BackupBlocked: backupBlocked(view) && !view.AutoRemove && can(view, authz.BackupsCreate), CanCreateBackup: canBeBackedUp(view) && can(view, authz.BackupsCreate), UndoBlocked: d.UndoBlocked,
 		CanAnnounce: canWarn(view), CanWait: s.App.Players.Source.Lists(view.Container),
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable}
 }

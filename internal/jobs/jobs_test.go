@@ -846,6 +846,19 @@ func TestImpossibleBackupNeverStopsServer(t *testing.T) {
 		}
 	}
 	redefine(func(c *fakedocker.Container) {
+		c.Config.Labels["ludock.files"] = c.Mounts[0].Destination + ",/missing-world"
+	})
+	refused("missing folder", "Ludock can’t include every folder in ludock.files. Check that each path is inside a safe, writable mount in the container.")
+	redefine(func(c *fakedocker.Container) {
+		delete(c.Config.Labels, "ludock.files")
+		for i := range 8 {
+			name := "save" + strconv.Itoa(i)
+			c.Mounts = append(c.Mounts, docker.MountPoint{Type: "bind", Source: filepath.Join(f.data, name), Destination: "/" + name, RW: true})
+		}
+	})
+	refused("nine folders", "Ludock found more than eight data folders. Set ludock.files to the folders you need to back up, up to eight.")
+	redefine(func(c *fakedocker.Container) {
+		c.Mounts = c.Mounts[:1]
 		c.Mounts = append(c.Mounts, docker.MountPoint{Type: "bind", Source: mods, Destination: mods, RW: true})
 	})
 	refused("declared", "One of the server’s data folders has another mount inside it, which Ludock can’t back up as one folder. List folders without one inside in the ludock.files label, then try again.")

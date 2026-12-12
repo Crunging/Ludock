@@ -8,8 +8,8 @@ import (
 	"github.com/Crunging/Ludock/internal/backups"
 	"github.com/Crunging/Ludock/internal/helper"
 	"github.com/Crunging/Ludock/internal/ops"
-	"github.com/Crunging/Ludock/internal/update"
 	"github.com/Crunging/Ludock/internal/servers"
+	"github.com/Crunging/Ludock/internal/update"
 )
 
 type BackupsView struct {
@@ -543,10 +543,11 @@ type BackupBrowser struct {
 	Root                 backups.Root
 	Path                 string
 	// Entries holds the first Limit of the folder's Total items.
-	Entries      []backups.ArchiveEntry
-	Total, Limit int
-	Error        string
-	CanRestore   bool
+	Entries       []backups.ArchiveEntry
+	Total, Limit  int
+	Error         string
+	CanRestore    bool
+	WithoutBackup bool
 	// Fit is whether the backup restores onto the server as it is now, at
 	// BindingRevision.
 	Fit             backups.Fit
@@ -649,6 +650,9 @@ templ BackupBrowserView(b BackupBrowser) {
 			<p class="section-lede">Download a file, or put one file or folder back the way it was in this backup.</p>
 		} else {
 			<p class="section-lede">Download a file from this backup.</p>
+		}
+		if b.WithoutBackup {
+			<p class="section-note">A safety backup can’t run. <a class="text-link" href={ detailURL(b.ServerID, "tab=backups") }>Check the backup folders</a> before replacing any files.</p>
 		}
 		if b.Backup.FromCopy {
 			@Alert("warning", "This backup is missing or damaged in the backup folder, so Ludock is reading the second copy.")
@@ -789,6 +793,9 @@ func (b BackupBrowser) restoreItemDetail(item backups.ArchiveEntry) string {
 		detail += " Everything now inside that folder is replaced."
 	}
 	detail += " The server stops while the copies swap, then goes back to how it was. If anything fails, the current copy is put back."
+	if b.WithoutBackup {
+		detail += " No safety backup can be made. You won’t be able to undo this restore."
+	}
 	if note := DisconnectNote(b.Running); note != "" {
 		detail += " " + note
 	}
@@ -796,10 +803,12 @@ func (b BackupBrowser) restoreItemDetail(item backups.ArchiveEntry) string {
 }
 
 func (b BackupBrowser) restoreItemOptions() []ConfirmOption {
-	options := []ConfirmOption{{Name: "createBackup", Label: "Back up first", Checked: true,
-		Help: "Saves the server’s data as it is now, so this restore can be undone."}}
+	var options []ConfirmOption
 	if b.Warn {
-		options = append([]ConfirmOption{WarnOption}, options...)
+		options = append(options, WarnOption)
+	}
+	if !b.WithoutBackup {
+		options = append(options, ConfirmOption{Name: "createBackup", Label: "Back up first", Checked: true, Help: "Saves the server’s data as it is now, so this restore can be undone."})
 	}
 	return options
 }
@@ -822,7 +831,11 @@ templ restoreItem(b BackupBrowser, item backups.ArchiveEntry) {
 		hx-target="#detail-status"
 		hx-confirm={ "Restore the " + kind + " “" + item.Name + "”?" }
 		data-confirm-detail={ b.restoreItemDetail(item) }
-		data-confirm-action={ "Restore " + kind }
+		if b.WithoutBackup {
+			data-confirm-action="Restore without a backup"
+		} else {
+			data-confirm-action={ "Restore " + kind }
+		}
 		data-confirm-danger
 		data-confirm-options={ confirmOptions(b.restoreItemOptions()) }
 	>
@@ -841,8 +854,9 @@ type UpdateView struct {
 	ServerID, ServerName string
 	CanBackup            bool
 	// NoData: the server has no data folders, so no backup can come first.
-	NoData bool
-	Blocked, Active      bool
+	NoData          bool
+	BackupBlocked   bool
+	Blocked, Active bool
 	// Gone: the server's container is missing, so there is nothing to update;
 	// Removed: an administrator removed it from Ludock.
 	Gone, Removed        bool
@@ -1023,7 +1037,9 @@ templ UpdateForm(u UpdateView) {
 			<input type="checkbox" name="createBackup" value="true" id="update-backup" checked?={ u.CanBackup } disabled?={ !u.CanBackup }/>
 			Back up first
 		</label>
-		if u.NoData {
+		if u.BackupBlocked && !u.NoData {
+			<p class="muted check-help">A backup can’t run. <a class="text-link" href={ detailURL(u.ServerID, "tab=backups") }>Check the backup folders</a> before updating.</p>
+		} else if u.NoData {
 			<p class="muted check-help">This server has no data folders Ludock can reach, so there is nothing to back up first.</p>
 		} else {
 			<p class="muted check-help">The server stays stopped during the backup. If it was stopped before, it stays stopped after.</p>

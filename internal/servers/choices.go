@@ -236,7 +236,8 @@ type Unmanaged struct {
 	// Ports are the published ports only.
 	Ports []Port
 	// Game is the suggested game type, or "unknown".
-	Game string
+	Game      string
+	FixedGame bool
 	// External is the identity a choice is saved under; never shown.
 	External string
 	// Chosen: an administrator already decided about it, such as removing it.
@@ -386,7 +387,12 @@ func (o *Observer) addable(ctx context.Context, id string, choices map[string]id
 	}
 	entry.Game = games.Suggest(container.Image, container.Name, gamePorts(entry.Ports))
 	choice, chosen := choices[entry.External]
-	if choice.Game != "" {
+	if label := strings.TrimSpace(c.labels[games.LabelGame]); label != "" {
+		entry.FixedGame, entry.Game = true, "unknown"
+		if integration := games.Lookup(label); integration != nil {
+			entry.Game = integration.GameType
+		}
+	} else if choice.Game != "" {
 		entry.Game = choice.Game
 	}
 	entry.Chosen = chosen
@@ -418,6 +424,8 @@ func (s *Service) Add(ctx context.Context, adminID, tokenHash, containerID, game
 		return nil, err
 	}
 	switch {
+	case entry.FixedGame && game != "" && game != entry.Game:
+		return nil, apperr.New("GAME_FIXED", 409, "The container’s ludock.game label sets its game. Refresh the list and try again.")
 	case game == "":
 		game = entry.Game
 	case game != "unknown":
@@ -430,7 +438,7 @@ func (s *Service) Add(ctx context.Context, adminID, tokenHash, containerID, game
 	choice := identity.Choice{Managed: true}
 	// The image's own game needs no choice, so recognition stays the same
 	// whether the server was added by hand or found by itself.
-	if game != games.InferGameType(entry.Image) {
+	if !entry.FixedGame && game != games.InferGameType(entry.Image) {
 		choice.Game = game
 	}
 	audit.Action, audit.Details = "server.added", map[string]any{"container": entry.Name, "name": entry.DisplayName, "gameType": game}

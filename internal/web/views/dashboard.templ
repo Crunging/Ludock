@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Crunging/Ludock/internal/attention"
+	"github.com/Crunging/Ludock/internal/games"
 	"github.com/Crunging/Ludock/internal/helper"
 	"github.com/Crunging/Ludock/internal/monitor"
 	"github.com/Crunging/Ludock/internal/ops"
@@ -205,14 +206,18 @@ templ AddServers(v AddServersView) {
 						</div>
 						<form class="add-servers__form" hx-post="/servers/add" hx-target="#add-servers" hx-swap="outerHTML">
 							<input type="hidden" name="container" value={ container.ID }/>
-							<label>
-								<span class="sr-only">Game for { container.Name }</span>
-								<select name="game">
-									for _, game := range GameChoices() {
-										<option value={ game.Type } selected?={ game.Type == container.Game }>{ game.Name }</option>
-									}
-								</select>
-							</label>
+							if container.FixedGame {
+								<span>{ games.DisplayName(container.Game) } <small class="muted">(set by label)</small></span>
+							} else {
+								<label>
+									<span class="sr-only">Game for { container.Name }</span>
+									<select name="game">
+										for _, game := range GameChoices() {
+											<option value={ game.Type } selected?={ game.Type == container.Game }>{ game.Name }</option>
+										}
+									</select>
+								</label>
+							}
 							<button class="secondary-btn" type="submit" aria-label={ "Add " + container.Name } data-busy-label="Adding…">Add</button>
 						</form>
 					</li>
@@ -432,8 +437,8 @@ templ ServerListFragment(list ServerList) {
 		<div class="empty-state">
 			if list.Admin {
 				<h2 class="empty-state__title">No game servers found</h2>
-				<p class="empty-state__description">Ludock looks for game containers on the Docker host it’s connected to.</p>
-				<a href="/settings/system" class="secondary-btn dashboard-empty-action">Check the Docker connection</a>
+				<p class="empty-state__description">Ludock adds games it recognizes automatically. If yours is already running in Docker, choose it from the list below.</p>
+				<a href="#missing-server" class="secondary-btn dashboard-empty-action">Review containers</a>
 			} else {
 				<h2 class="empty-state__title">No servers shared with you yet</h2>
 				<p class="empty-state__description">You’re signed in as { list.Username }. Ask an administrator to share the servers you need.</p>
@@ -515,7 +520,7 @@ templ ServerCard(row ServerRow) {
 						if note := SafetyNote(server.LatestBackup.Reason); note != "" {
 							<small class="muted">{ note }</small>
 						}
-					} else if server.NoDataFolders || server.Refuses(ops.KindBackup) {
+					} else if server.BackupProblem != nil || server.NoDataFolders || server.Refuses(ops.KindBackup) {
 						if row.BackupsTab {
 							<a class="text-link" href={ detailURL(server.ID, "tab=backups") }>Can’t back up</a>
 						} else {
@@ -535,7 +540,7 @@ templ ServerCard(row ServerRow) {
 				<button class="secondary-btn secondary-btn--accent" type="button" disabled?={ row.Disabled } hx-post={ "/servers/" + server.ID + "/start" } hx-target="#action-error" data-busy-label="Working…">Start</button>
 			}
 			if row.CanStop {
-				<button class="secondary-btn secondary-btn--danger" type="button" disabled?={ row.Disabled } hx-post={ "/servers/" + server.ID + "/stop" } hx-target="#action-error" data-busy-label="Working…" { LifecycleConfirm("stop", server.DisplayName, false, row.Warn, row.Online)... }>Stop</button>
+				<button class="secondary-btn secondary-btn--danger" type="button" disabled?={ row.Disabled } hx-post={ "/servers/" + server.ID + "/stop" } hx-target="#action-error" data-busy-label="Working…" { row.lifecycleConfirm("stop")... }>Stop</button>
 			}
 			if row.CanFiles || row.CanRestart {
 				<div class="action-menu" data-action-menu>
@@ -548,7 +553,7 @@ templ ServerCard(row ServerRow) {
 							<a class="action-menu__action" href={ templ.SafeURL("/files/" + server.ID) }>Files</a>
 						}
 						if row.CanRestart {
-							<button type="button" class="action-menu__action" disabled?={ row.Disabled } hx-post={ "/servers/" + server.ID + "/restart" } hx-target="#action-error" { LifecycleConfirm("restart", server.DisplayName, row.CanBackup, row.Warn, row.Online)... }>Restart…</button>
+							<button type="button" class="action-menu__action" disabled?={ row.Disabled } hx-post={ "/servers/" + server.ID + "/restart" } hx-target="#action-error" { row.lifecycleConfirm("restart")... }>Restart…</button>
 						}
 					</div>
 				</div>
@@ -587,25 +592,31 @@ func DisconnectNote(running bool) string {
 	return ""
 }
 
-// LifecycleConfirm asks in the page's confirmation dialog before a stop or
+// lifecycleConfirm asks in the page's confirmation dialog before a stop or
 // restart. It can offer to warn players first, and a restart to take a
 // backup first.
-func LifecycleConfirm(action, serverName string, backupOption, warn bool, online int) templ.Attributes {
+func (row ServerRow) lifecycleConfirm(action string) templ.Attributes {
 	label := map[string]string{"stop": "Stop", "restart": "Restart"}[action]
-	detail := OnlineNote(online)
+	detail := OnlineNote(row.Online)
 	if detail == "" {
 		detail = "Connected players will be disconnected."
 	}
 	if action == "stop" {
 		detail += " The server will remain stopped until started again."
 	}
-	attributes := templ.Attributes{"hx-confirm": label + " " + serverName + "?", "data-confirm-detail": detail,
+	if row.Server.ConsoleOff != "" {
+		detail += " Console input is unavailable, so players won’t be warned."
+	}
+	if action == "restart" && row.BackupsTab && row.Server.BackupProblem != nil {
+		detail += " A backup can’t run first. See Backups for details."
+	}
+	attributes := templ.Attributes{"hx-confirm": label + " " + row.Server.DisplayName + "?", "data-confirm-detail": detail,
 		"data-confirm-action": label + " server", "data-confirm-danger": true}
 	var options []ConfirmOption
-	if warn {
+	if row.Warn {
 		options = append(options, WarnOption)
 	}
-	if backupOption {
+	if action == "restart" && row.CanBackup {
 		options = append(options, ConfirmOption{Name: "createBackup", Label: "Back up first",
 			Help: "The server stays stopped while the backup runs, then starts again. If the backup fails, it stays stopped."})
 	}
@@ -679,6 +690,8 @@ func describeAttention(item attention.Item) attentionText {
 	title := "Server down"
 	if item.State == "docker_unavailable" {
 		title = "Can’t check the server"
+	} else if item.State == monitor.Starting {
+		title = "Server still starting"
 	} else if item.State == monitor.NotAnswering {
 		title = "Game not answering"
 	}
@@ -760,6 +773,8 @@ templ attentionDetail(item attention.Item) {
 		default:
 			if item.State == "docker_unavailable" {
 				<span class="muted">Ludock can’t reach Docker.</span>
+			} else if item.State == monitor.Starting {
+				<span class="muted">Starting since @Time(item.OutageStartedAt, "", "")<span>.</span></span>
 			} else if item.State == monitor.NotAnswering {
 				<span class="muted">Not answering since @Time(item.OutageStartedAt, "", "")<span>.</span></span>
 			} else {

@@ -82,6 +82,11 @@
       return { name: option.name, box: box };
     });
     list.hidden = boxes.length === 0;
+    function updateSelection() {
+      button.disabled = !!request.servers && !boxes.some(function (option) { return option.box.checked; });
+    }
+    updateSelection();
+    list.onchange = updateSelection;
     button.textContent = request.action || "Confirm";
     button.className = request.danger ? "secondary-btn secondary-btn--danger" : "primary-btn";
     dialog.returnValue = "";
@@ -114,8 +119,9 @@
     } catch (error) {
       options = [];
     }
+    var servers = elt.hasAttribute("data-confirm-servers");
     confirming = elt;
-    showConfirm(dialog, { title: ctx.confirm, detail: elt.getAttribute("data-confirm-detail") || "", options: options,
+    showConfirm(dialog, { title: ctx.confirm, servers: servers, detail: elt.getAttribute("data-confirm-detail") || "", options: options,
       action: elt.getAttribute("data-confirm-action"), danger: elt.hasAttribute("data-confirm-danger") }, function (confirmed, ticked) {
       confirming = null;
       // An action in a menu closed the menu; focus returns to its button.
@@ -126,7 +132,10 @@
         event.detail.dropRequest();
         return;
       }
-      ticked.forEach(function (name) { ctx.request.body.set(name, "true"); });
+      ticked.forEach(function (name) {
+        if (servers) ctx.request.body.append("server", name);
+        else ctx.request.body.set(name, "true");
+      });
       event.detail.issueRequest();
     });
   });

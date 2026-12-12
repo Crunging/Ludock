@@ -20,17 +20,19 @@ setting up** list with only what's still undone. Each item does its job in one
 click, and goes away once done.
 
 - **Get alerts** opens the notification settings. It goes away once a
-  destination is on. If every alert sent to that destination so far has
+  destination is on for server problems or failed work. Settings shows who
+  receives each kind of alert. If every alert sent to that destination has
   failed, it stays, says why, and links straight to its settings.
-- **Back up your servers** offers **Back up every night**: after you confirm,
-  each server that has data folders and no repeating schedule that backs it up
-  (a backup, or a restart with **Back up first**; a paused schedule still
-  counts) gets a daily backup between 04:00 and 06:00 in your browser's time
-  zone, spaced a few minutes apart. Like a new schedule, each waits for
-  players to leave and warns anyone still on where the game allows. It
-  appears once backup storage is on.
+- **Back up your servers** offers **Back up every night** once storage is on.
+  Review the proposed times and player warnings, then uncheck any games
+  you want to leave out. Backups run between 04:00 and 06:00 in your
+  browser's time zone. Ludock skips servers with a repeating backup or
+  a repeating restart that backs up first, even if paused. If a server
+  can’t be backed up, choose its name to see why. Once everything else
+  is scheduled, **Review backup issues** points out folder selections or
+  nested mounts that still need fixing.
 - **Restart servers that stop answering** offers **Restart automatically** for
-  servers whose game Ludock can check (see
+  servers whose game Ludock can check. Uncheck any to leave them alone (see
   [Restart a game that hangs](#restart-a-game-that-hangs)).
 - **Check the address players use** appears when the address players are shown
   only works on your own network. It opens **Server address**.
@@ -39,7 +41,9 @@ click, and goes away once done.
 - **Protect your sign-in** sets up two-factor sign-in. It's optional.
 
 An item comes back if it becomes true again, such as a new server without
-backups. **Dismiss** hides it for every administrator for good.
+backups. **Dismiss** hides it for every administrator, except **Protect your
+sign-in**, which you dismiss just for yourself. To bring suggestions back,
+choose **Settings → Advanced → Restore setup suggestions**.
 
 ### Add a server Ludock didn't find
 
@@ -48,7 +52,8 @@ themselves. For any other container, such as an ich777, LinuxGSM, or custom
 image:
 
 1. On **Servers**, open **Missing a server?** below the list.
-2. Pick the game if Ludock didn't guess it, and choose **Add**.
+2. Pick the game if Ludock didn't guess it, and choose **Add**. If the
+   container's `ludock.game` label already sets the game, just choose **Add**.
 
 Nothing changes in Docker or in the container's Compose file. A new server is
 visible only to administrators until you share it.
@@ -341,7 +346,9 @@ core, and (for administrators) the ports, container, and image.
 
 The address players use is the host from **Settings → Server address** (or the
 one in your browser until you set it) with the port the container publishes
-for its game. When that's wrong, such as behind a router's port forwarding, a
+for its game. For Minecraft Java, Counter-Strike 2, and Enshrouded, Ludock
+also checks for a custom game port in the container's environment.
+When that's wrong, such as behind a router's port forwarding, a
 tunnel, or a Minecraft SRV record, label the container with `ludock.address`.
 
 You can keep changing servers with your own tools. A new password, port,
@@ -602,6 +609,7 @@ alert. Monitoring leaves the server alone during maintenance or other work.
 | Alert | When |
 | --- | --- |
 | Server unavailable | The container stops, or fails its health check, without Ludock stopping it, for longer than **Wait before alerting** (120 seconds by default) |
+| Server still starting | Docker's health check stays in **Starting** for 10 minutes by default. Check the server logs for startup problems. |
 | Game not answering | A game with a status check answered since its container started, then stops answering for that long; for a game whose image's health check stands in, the check passed, then Docker calls it unhealthy for that long |
 | Disk nearly full | A data folder's disk reaches 90% full |
 | Memory near its limit | A container with a memory limit stays at 90% of it for 5 minutes |

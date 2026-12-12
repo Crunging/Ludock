@@ -171,7 +171,7 @@ type GameView struct {
 }
 
 // GameFact is the overview's entry for whether the game itself answers.
-templ GameFact(g GameView) {
+templ GameFact(g GameView, overdue bool) {
 	<div class="overview-game">
 		<dt>Game</dt>
 		<dd>
@@ -203,6 +203,9 @@ templ GameFact(g GameView) {
 				case g.State == players.Unknown:
 					<span>Not checked recently</span>
 					<span class="muted">It last answered its status check @Time(g.AnsweredAt, "plain", "")</span>
+				case overdue && !g.Health:
+					<span>No answer since startup</span>
+					<span class="muted">Check the server logs. If the game is ready, check that its status query is on and uses the right port.</span>
 				case g.Health:
 					<span>Not answered yet</span>
 					<span class="muted">Its image’s health check hasn’t passed since it started. A game that’s still starting doesn’t pass it.</span>

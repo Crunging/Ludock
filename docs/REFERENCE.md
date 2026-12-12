@@ -187,6 +187,13 @@ container in the panel or with `ludock.enable`. Invalid label values are
 ignored. **Settings → System → Container label problems** lists an invalid
 `ludock.enable` or `ludock.address` and incomplete Compose labels.
 
+Ludock can back up eight separate data folders per server. A folder
+already covered by its parent counts only once. If there are more than
+eight, or an explicit path falls outside the approved mounts, Ludock
+refuses the backup before stopping the game. Check **Backups** and set
+`ludock.files` to just the folders to include. Previously saved archives
+remain available.
+
 `ludock.files` never offers a folder that holds, or is inside, one of Ludock's
 own folders or volumes, and offers none while Ludock can't inspect its own
 container. A host's `/` mounted into Ludock holds every folder, so then none
@@ -1008,6 +1015,12 @@ is refused until it is dealt with: undo or finish the restore it belongs to,
 or, if none needs it, copy out what you need and delete it on the host.
 
 ### How outages are timed
+
+While Docker's health check is still starting, Ludock waits five times
+**Wait before alerting** before reporting a slow start. This extra time
+is capped at 30 minutes, and a longer configured wait still applies.
+A game that has never answered a status query doesn't trigger an automatic
+restart.
 
 **Outage since** is the stop Docker reports even if Ludock wasn't watching
 then, but the wait before alerting counts from when Ludock noticed. A

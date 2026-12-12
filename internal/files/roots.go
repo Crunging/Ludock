@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/games"
 	"github.com/Crunging/Ludock/internal/helper"
 	"github.com/Crunging/Ludock/internal/identity"
@@ -131,8 +132,15 @@ func SensitiveSystemPath(value string) bool {
 // owns each path, so a label cannot bypass a read-only or sensitive nested
 // mount by naming its parent.
 func Roots(gameType string, labels map[string]string, mounts []identity.Mount, own self.Info) []Root {
+	roots, _ := DataRoots(gameType, labels, mounts, own)
+	return roots
+}
+
+// DataRoots keeps valid folders browsable even when a backup would be incomplete.
+func DataRoots(gameType string, labels map[string]string, mounts []identity.Mount, own self.Info) ([]Root, *apperr.Error) {
 	var candidates []string
-	if configured, ok := labels[games.LabelFiles]; ok {
+	configured, explicit := labels[games.LabelFiles]
+	if explicit {
 		for _, value := range strings.Split(configured, ",") {
 			candidates = append(candidates, strings.TrimSpace(value))
 		}
@@ -158,15 +166,30 @@ func Roots(gameType string, labels map[string]string, mounts []identity.Mount, o
 		}
 	}
 	var paths []string
+	var problem *apperr.Error
+	reject := func() {
+		if explicit {
+			problem = apperr.New("INVALID_BACKUP_FOLDER", 409, "Ludock can’t include every folder in ludock.files. Check that each path is inside a safe, writable mount in the container.")
+		}
+	}
 	for _, value := range candidates {
+		if value == "" {
+			continue
+		}
 		if !strings.HasPrefix(value, "/") || strings.Contains(value, "\x00") || slices.Contains(strings.Split(value, "/"), "..") {
+			reject()
 			continue
 		}
 		normalized := strings.TrimSuffix(path.Clean(value), "/")
-		if normalized == "" || textutil.Length(normalized) > 512 || slices.Contains(paths, normalized) || SensitiveSystemPath(normalized) {
+		if normalized == "" || textutil.Length(normalized) > 512 || SensitiveSystemPath(normalized) {
+			reject()
+			continue
+		}
+		if slices.Contains(paths, normalized) {
 			continue
 		}
 		if owner, ok := RootMount(normalized, mounts); !ok || !SafeWritableDataMount(owner, own) {
+			reject()
 			continue
 		}
 		paths = append(paths, normalized)
@@ -179,12 +202,16 @@ func Roots(gameType string, labels map[string]string, mounts []identity.Mount, o
 				nested = true
 			}
 		}
-		if nested || len(roots) >= 8 {
+		if nested {
 			continue
+		}
+		if len(roots) >= 8 {
+			problem = apperr.New("TOO_MANY_BACKUP_FOLDERS", 409, "Ludock found more than eight data folders. Set ludock.files to the folders you need to back up, up to eight.")
+			break
 		}
 		roots = append(roots, Root{ID: RootID(candidate), Name: rootName(gameType, candidate), Path: candidate})
 	}
-	return roots
+	return roots, problem
 }
 
 // HoldsMount reports a Docker mount inside rootPath, which a backup can't

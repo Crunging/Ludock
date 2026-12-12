@@ -497,6 +497,20 @@ func (s *Service) CreateAsAdmin(ctx context.Context, actor *db.SessionUser, toke
 	return s.create(ctx, actor, tokenHash, serverID, data, true)
 }
 
+func (s *Service) checkBackup(ctx context.Context, actor *db.SessionUser, serverID string, data Input) error {
+	if (data.Action != ops.KindBackup && !data.CreateBackup) || s.Servers == nil || s.Servers.BackupProblem == nil {
+		return nil
+	}
+	server, err := s.Servers.VerifyAuthorized(ctx, actor, serverID, authz.BackupsCreate, -1)
+	if err != nil {
+		return err
+	}
+	if problem := s.Servers.BackupProblem(serverID, server.Logical.BindingRevision, &server.Container); problem != nil {
+		return problem
+	}
+	return nil
+}
+
 func (s *Service) create(ctx context.Context, actor *db.SessionUser, tokenHash, serverID string, data Input, admin bool) (*Schedule, error) {
 	if err := payloadSize(data); err != nil {
 		return nil, err
@@ -523,6 +537,9 @@ func (s *Service) create(ctx context.Context, actor *db.SessionUser, tokenHash, 
 	id := identity.NewUUID()
 	if _, _, err := s.authority(ctx, &row{id: id, serverID: serverID, ownerID: actor.ID,
 		bindingRevision: binding.BindingRevision}, data); err != nil {
+		return nil, err
+	}
+	if err := s.checkBackup(ctx, actor, serverID, data); err != nil {
 		return nil, err
 	}
 	if err := s.assertListsPlayers(ctx, actor, serverID, data); err != nil {
@@ -708,6 +725,9 @@ func (s *Service) mutate(ctx context.Context, actor *db.SessionUser, tokenHash, 
 		// Pausing stays possible after the action grant or original binding
 		// was revoked. Editing or resuming needs requester and owner access.
 		if _, _, err := s.authority(ctx, first, data); err != nil {
+			return nil, err
+		}
+		if err := s.checkBackup(ctx, actor, serverID, data); err != nil {
 			return nil, err
 		}
 		if update != nil {

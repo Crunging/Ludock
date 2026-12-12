@@ -506,6 +506,9 @@ func (j *Jobs) planRestore(ctx context.Context, job *ops.Context) (*restoreRun, 
 	if err != nil {
 		return nil, err
 	}
+	if (whole || job.Job.Input["createBackup"] == true) && server.Container.FolderProblem != nil {
+		return nil, server.Container.FolderProblem
+	}
 	fit := backups.FitFor(row, server)
 	if fit.Refusal != "" {
 		return nil, fail("BACKUP_FOLDERS_DIFFER", fit.Refusal)

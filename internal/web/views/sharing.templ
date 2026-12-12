@@ -79,6 +79,9 @@ func ShareCapabilities(level authz.Level, custom []string) (capabilities []authz
 
 func (v SharingView) draftLevel() authz.Level {
 	if v.DraftLevel == "" {
+		if v.ControlsHost {
+			return authz.LevelSee
+		}
 		return authz.LevelRun
 	}
 	return v.DraftLevel

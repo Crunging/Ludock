@@ -211,3 +211,13 @@ func StopCommand(gameType string, labels map[string]string) string {
 	}
 	return integration.Console.StopCommand
 }
+
+func StdinProblem(open, once bool) string {
+	if !open {
+		return "This server’s console input is closed. Add stdin_open: true where the container is defined and recreate it."
+	}
+	if once {
+		return "This server’s console input closes after one connection. Turn off StdinOnce where the container is defined and recreate it."
+	}
+	return ""
+}

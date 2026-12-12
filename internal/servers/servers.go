@@ -20,10 +20,11 @@ import (
 )
 
 type Service struct {
-	DB       *db.DB
-	Identity *identity.Store
-	Authz    *authz.Service
-	Observer *Observer
+	DB            *db.DB
+	Identity      *identity.Store
+	Authz         *authz.Service
+	Observer      *Observer
+	BackupProblem func(string, int64, *Container) *apperr.Error
 	// Now returns the current time; tests replace it.
 	Now func() time.Time
 	// Looping reports whether a run of a server seen restarting is still
@@ -222,6 +223,7 @@ type View struct {
 	// NoDataFolders: Docker shows no writable data folder Ludock could back
 	// up, which only the server's own definition can change.
 	NoDataFolders bool
+	BackupProblem *apperr.Error
 }
 
 func (v *View) Can(capability authz.Capability) bool {
@@ -319,6 +321,9 @@ func (s *Service) view(ctx context.Context, d *details, logical identity.Server,
 		view.LatestBackup = d.backups[logical.ID]
 	}
 	view.NoDataFolders = container != nil && len(container.FileRoots) == 0
+	if container != nil && s.BackupProblem != nil {
+		view.BackupProblem = s.BackupProblem(logical.ID, logical.BindingRevision, container)
+	}
 	if !slices.Contains(permissions, authz.FilesRead) {
 		view.FileRoots = nil
 	}
