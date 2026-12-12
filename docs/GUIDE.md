@@ -147,6 +147,10 @@ saves their access even if they can't use the server yet. It needs to find
 exactly one matching container, and if sharing is paused, an administrator
 must confirm the change to the game or data folders.
 
+On **Users**, a note beside the access level tells you when sharing is
+paused or the server is unavailable. Choose the server's name to review
+sharing.
+
 On **Sharing**, pick a new level and choose **Save**, or choose **Stop sharing**.
 If someone changed or removed the person's access while the tab was open,
 **Save** shows the current list so you can review it. **Stop sharing** works

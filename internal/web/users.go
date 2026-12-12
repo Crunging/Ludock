@@ -35,11 +35,13 @@ func (s *Server) usersView(r *http.Request, request *Request) views.UsersView {
 		if err != nil {
 			continue
 		}
+		levels := make(map[string]authz.Level, len(grants))
+		for _, grant := range grants {
+			levels[grant.ServerID] = authz.LevelOf(grant.Capabilities)
+		}
 		for _, name := range names {
-			for _, grant := range grants {
-				if level := authz.LevelOf(grant.Capabilities); grant.ServerID == name.ID && level != authz.LevelNone {
-					u.Reach[user.ID] = append(u.Reach[user.ID], views.Reach{ServerID: name.ID, Name: name.DisplayName, Level: level})
-				}
+			if level := levels[name.ID]; level != authz.LevelNone {
+				u.Reach[user.ID] = append(u.Reach[user.ID], views.Reach{Server: name, Level: level})
 			}
 		}
 	}
