@@ -401,7 +401,7 @@ templ ScheduleList(v SchedulesView) {
 							{ scheduleState(item) }
 						</td>
 						<td class="schedule-next-run">
-							switch {
+							switch  {
 								case item.WaitingUntil != 0:
 									if item.WaitForEmpty == nil {
 										<span class="schedule-waiting">After the countdown</span>

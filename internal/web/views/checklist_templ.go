@@ -343,7 +343,7 @@ func checklistDetail(item ChecklistItem) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "Ludock already monitors your servers for crashes, games that stop answering, and full disks, but no notification is on, so no one hears about them.")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "No destination is set to receive server problems or failed backups. Choose where you want these alerts to go.")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

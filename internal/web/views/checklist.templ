@@ -161,7 +161,7 @@ templ checklistDetail(item ChecklistItem) {
 			if item.Destination != "" {
 				Alerts to { item.Destination.Label() } are on, but none has arrived yet. { item.Reason }
 			} else {
-				Ludock already monitors your servers for crashes, games that stop answering, and full disks, but no notification is on, so no one hears about them.
+				No destination is set to receive server problems or failed backups. Choose where you want these alerts to go.
 			}
 		case ChecklistBackups:
 			if len(item.Names) > 0 {

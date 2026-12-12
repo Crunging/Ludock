@@ -25,18 +25,18 @@ type BackupsView struct {
 	// Gone: the server's container is missing, so nothing backs it up or
 	// removes its backups for retention.
 	Gone   bool
-	Active bool
+	Active  bool
 	// NoData: the server has no data folder Ludock can back up.
-	NoData bool
+	NoData       bool
 	// DeletedOnStop: Docker deletes the server when it stops, so it can't be
 	// backed up or restored; the page header says why.
 	DeletedOnStop bool
-	LatestBackup  *servers.BackupSummary
-	Backups       []backups.Backup
-	HistoryError  string
+	LatestBackup *servers.BackupSummary
+	Backups      []backups.Backup
+	HistoryError string
 	// FolderIssue says a backup folder isn't responding.
 	FolderIssue string
-	Restore     *backups.Backup
+	Restore      *backups.Backup
 	// SetAside names the folders undoing earlier restores set aside in the
 	// server's data, which restoring Restore replaces.
 	SetAside []string
@@ -225,7 +225,7 @@ type ReadinessView struct {
 	Preflight            *backups.Preflight
 	Error                string
 	Warn                 bool
-	Running              bool
+	Running               bool
 }
 
 // BackupReadiness shows only what stops a backup; a ready server shows
@@ -552,7 +552,7 @@ type BackupBrowser struct {
 	Fit             backups.Fit
 	BindingRevision int64
 	Warn            bool
-	Running         bool
+	Running          bool
 }
 
 // nameList names things in a sentence.
@@ -846,10 +846,10 @@ type UpdateView struct {
 	Blocked, Active bool
 	// Gone: the server's container is missing, so there is nothing to update;
 	// Removed: an administrator removed it from Ludock.
-	Gone, Removed bool
-	Recreate      bool
-	Capability    *update.Capability
-	Error         string
+	Gone, Removed        bool
+	Recreate             bool
+	Capability           *update.Capability
+	Error                string
 	// Check is the newest-image check, nil before it applies; ChecksOff
 	// means an administrator turned the checks off.
 	Check     *update.CheckStatus

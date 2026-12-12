@@ -14,7 +14,7 @@ type SharingView struct {
 	Paused               bool
 	// ControlsHost: the container can control the host.
 	ControlsHost bool
-	Shares       []authz.Share
+	Shares               []authz.Share
 	// People are enabled members it isn't shared with yet.
 	People        []db.User
 	Error, Notice string

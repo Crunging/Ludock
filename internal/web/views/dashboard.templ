@@ -24,19 +24,19 @@ type ServerRow struct {
 	Address    string
 	ShowBackup bool
 	// Controls are off while Docker state is unavailable or work is active.
-	Disabled      bool
-	CanStart      bool
-	CanStop       bool
-	CanRestart    bool
-	CanBackup     bool
-	CanFiles      bool
-	ConsoleLabel  string // "", "Console", "Logs", or "Shell"
-	BackupSummary bool
+	Disabled       bool
+	CanStart       bool
+	CanStop        bool
+	CanRestart     bool
+	CanBackup      bool
+	CanFiles       bool
+	ConsoleLabel   string // "", "Console", "Logs", or "Shell"
+	BackupSummary  bool
 	// BackupsTab: the viewer can open the server's Backups tab.
-	BackupsTab  bool
-	ShowPlayers bool
-	Players     PlayersView
-	Game        GameView
+	BackupsTab     bool
+	ShowPlayers    bool
+	Players        PlayersView
+	Game           GameView
 	// ImageUpdate: a newer image is available (shown to administrators).
 	ImageUpdate bool
 	// Down: the server stopped without anyone stopping it, and its outage
@@ -83,14 +83,14 @@ type FleetBlock struct{ Name, Label, Tone string }
 
 type ServerList struct {
 	// Fleet is every server the viewer can see, whatever the filters.
-	Fleet         []FleetBlock
-	Rows          []ServerRow
-	Total         int
-	Search, State string
-	States        []string
-	Admin         bool
-	Username      string
-	ShowBackup    bool
+	Fleet                []FleetBlock
+	Rows                 []ServerRow
+	Total                int
+	Search, State        string
+	States               []string
+	Admin                bool
+	Username             string
+	ShowBackup           bool
 	// ShowPlayers: some server in the list can list its players.
 	ShowPlayers          bool
 	DiscoveryUnavailable bool
@@ -345,17 +345,7 @@ func (list ServerList) filterable() bool {
 templ serverFilters(list ServerList) {
 	<form
 		class="list-toolbar"
-		id="server-filters"
-		role="search"
-		aria-label="Filter servers"
-		method="get"
-		action="/"
-		hx-get="/fragments/servers"
-		hx-target="#servers"
-		hx-swap="innerMorph"
-		hx-sync="#servers:queue last"
-		hx-trigger="submit, input changed delay:250ms target:input"
-	>
+		id="server-filters" role="search" aria-label="Filter servers" method="get" action="/" hx-get="/fragments/servers" hx-target="#servers" hx-swap="innerMorph" hx-sync="#servers:queue last" hx-trigger="submit, input changed delay:250ms target:input">
 		<label class="search-field">
 			<span class="sr-only">Find a server</span>
 			<input name="search" value={ list.Search } placeholder="Find a server…" type="search"/>
@@ -634,8 +624,8 @@ type AttentionView struct {
 	Items                []attention.Item
 	DiscoveryUnavailable bool
 	DockerProblem        string
-	Admin                bool
-	Error                string
+	Admin        bool
+	Error        string
 	// TakeOvers are the moves offered for missing servers, by server ID.
 	TakeOvers map[string]*TakeOver
 }

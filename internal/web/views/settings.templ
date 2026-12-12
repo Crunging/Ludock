@@ -14,11 +14,13 @@ import (
 )
 
 type SettingsView struct {
-	Connection        ConnectionSettings
-	Backups           BackupSettingsView
-	Notifications     []NotificationDestinationView
-	ImageUpdates      ImageUpdateSettings
-	Advanced          AdvancedSettings
+	Dismissed     bool
+	Coverage      []notify.Configuration
+	Connection    ConnectionSettings
+	Backups       BackupSettingsView
+	Notifications []NotificationDestinationView
+	ImageUpdates  ImageUpdateSettings
+	Advanced      AdvancedSettings
 	// Ludock is the check of Ludock's own image, or nil when there is none.
 	Ludock *update.CheckStatus
 	// Offer is whether Ludock can update itself from here.
@@ -130,6 +132,7 @@ templ SettingsPage(page Page, s SettingsView) {
 			<section class="settings-section settings-section--divided" aria-labelledby="notification-settings-title">
 				<h2 id="notification-settings-title" tabindex="-1">Notifications</h2>
 				<p class="section-lede">Get alerts when a server goes down, runs short of space, or a backup fails. Turn on as many destinations as you like.</p>
+				@notificationCoverage(s.Coverage)
 				<div class="notification-destinations">
 					for _, n := range s.Notifications {
 						@NotificationDestination(n)
@@ -157,6 +160,13 @@ templ SettingsPage(page Page, s SettingsView) {
 						@UploadLimitForm(s.Advanced.Upload)
 						@LoggingForm(s.Advanced.Logging)
 						@ProxyForm(s.Advanced.Proxies)
+						if s.Dismissed {
+							<section class="settings-group" id="setup-suggestions">
+								<h3>Setup suggestions</h3>
+								<p class="muted">Show dismissed suggestions to all administrators again. Personal reminders return only for your account.</p>
+								<button type="button" class="secondary-btn" hx-post="/checklist/restore" hx-target="#setup-suggestions" data-busy-label="Restoring…">Restore setup suggestions</button>
+							</section>
+						}
 						<section class="settings-group" aria-labelledby="notification-deliveries-title">
 							<h3 id="notification-deliveries-title" tabindex="-1">Recent deliveries</h3>
 							<div id="notification-deliveries" hx-get="/fragments/settings/deliveries" hx-trigger="load, notifications-changed from:document, every 30s" hx-sync="this:queue last" hx-swap="innerHTML">
@@ -687,6 +697,35 @@ func portText(port int) string {
 		return ""
 	}
 	return strconv.Itoa(port)
+}
+
+func recipients(configs []notify.Configuration, alert notify.Alert) string {
+	var names []string
+	for _, c := range configs {
+		if c.Ready() && c.Config.Alerts.Includes(alert) {
+			names = append(names, c.Destination.Label())
+		}
+	}
+	if len(names) == 0 {
+		return "Off"
+	}
+	return strings.Join(names, ", ")
+}
+
+templ notificationCoverage(configs []notify.Configuration) {
+	<dl class="metadata-list" id="notification-coverage">
+		for _, alert := range []notify.Alert{notify.ServerProblems, notify.FailedWork} {
+			<dt>{ alert.Label() }</dt>
+			<dd>{ recipients(configs, alert) }</dd>
+		}
+	</dl>
+}
+
+templ NotificationSaved(n NotificationDestinationView, configs []notify.Configuration) {
+	@NotificationDestination(n)
+	@Partial("#notification-coverage", "outerHTML") {
+		@notificationCoverage(configs)
+	}
 }
 
 // NotificationDestination is one destination's settings and test button.

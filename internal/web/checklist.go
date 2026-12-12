@@ -54,7 +54,7 @@ func alertsWorking(configurations []notify.Configuration, healths map[notify.Des
 	var unproven notify.Destination
 	reason := ""
 	for _, c := range configurations {
-		if !c.Ready() {
+		if !c.Ready() || !c.Config.Alerts.Includes(notify.ServerProblems|notify.FailedWork) {
 			continue
 		}
 		h := healths[c.Destination]
@@ -229,10 +229,16 @@ func (s *Server) recoveryTargets(ctx context.Context, all []servers.View) ([]bac
 	return targets, nil
 }
 
-func (s *Server) checklistDismissed(ctx context.Context) []string {
+func personalChecklist(userID string) string { return checklistDismissedSetting + "." + userID }
+
+func (s *Server) checklistDismissed(ctx context.Context, userID string) []string {
 	var dismissed []string
 	if _, err := s.App.DB.Setting(ctx, checklistDismissedSetting, &dismissed); err != nil {
 		return nil
+	}
+	var personal []string
+	if _, err := s.App.DB.Setting(ctx, personalChecklist(userID), &personal); err == nil {
+		dismissed = append(dismissed, personal...)
 	}
 	return dismissed
 }
@@ -242,7 +248,7 @@ func (s *Server) checklistDismissed(ctx context.Context) []string {
 func (s *Server) checklistView(r *http.Request, request *Request) views.ChecklistView {
 	ctx := r.Context()
 	user := request.User()
-	state := checklistState{TwoFactor: true, Dismissed: s.checklistDismissed(ctx)}
+	state := checklistState{TwoFactor: true, Dismissed: s.checklistDismissed(ctx, user.ID)}
 	if healths, err := s.App.Notify.Health(ctx); err == nil {
 		state.AlertsOn, state.Unproven, state.UnprovenReason = alertsWorking(s.App.Notify.Configurations(ctx), healths)
 	} else {
@@ -406,7 +412,23 @@ func (s *Server) enableRecovery(w http.ResponseWriter, r *http.Request, request 
 	s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
 }
 
-// dismissChecklistItem remembers that administrators don't want an item.
+func (s *Server) restoreChecklist(w http.ResponseWriter, r *http.Request, request *Request) {
+	userID := request.User().ID
+	err := s.App.DB.AdminMutation(r.Context(), userID, request.Principal.TokenHash, db.Now(), func(tx *sql.Tx) error {
+		for _, key := range []string{checklistDismissedSetting, personalChecklist(userID)} {
+			if err := s.App.DB.SetSetting(r.Context(), tx, key, []string{}); err != nil {
+				return err
+			}
+		}
+		return s.App.DB.WriteAudit(r.Context(), tx, db.AuditEntry{UserID: userID, Action: "checklist.restored", TargetType: "settings", IPAddress: request.Client.IP})
+	})
+	if err != nil {
+		s.fail(w, r, request, authz.AdminMutationError(err))
+		return
+	}
+	s.renderAdmin(w, r, request, http.StatusOK, views.Alert("success", "Setup suggestions restored. Open Servers to see what’s left."))
+}
+
 func (s *Server) dismissChecklistItem(w http.ResponseWriter, r *http.Request, request *Request) {
 	ctx := r.Context()
 	key := r.PathValue("item")
@@ -414,9 +436,13 @@ func (s *Server) dismissChecklistItem(w http.ResponseWriter, r *http.Request, re
 		s.fail(w, r, request, apperr.New("NOT_FOUND", 404, "Not found"))
 		return
 	}
+	setting := checklistDismissedSetting
+	if key == views.ChecklistTwoFactor {
+		setting = personalChecklist(request.User().ID)
+	}
 	err := s.App.DB.AdminMutation(ctx, request.User().ID, request.Principal.TokenHash, db.Now(), func(tx *sql.Tx) error {
 		var dismissed []string
-		value, found, err := db.RawSetting(ctx, tx, checklistDismissedSetting)
+		value, found, err := db.RawSetting(ctx, tx, setting)
 		if err != nil {
 			return err
 		}
@@ -428,7 +454,7 @@ func (s *Server) dismissChecklistItem(w http.ResponseWriter, r *http.Request, re
 			return nil
 		}
 		dismissed = append(dismissed, key)
-		if err := s.App.DB.SetSetting(ctx, tx, checklistDismissedSetting, dismissed); err != nil {
+		if err := s.App.DB.SetSetting(ctx, tx, setting, dismissed); err != nil {
 			return err
 		}
 		return s.App.DB.WriteAudit(ctx, tx, db.AuditEntry{UserID: request.User().ID, Action: "checklist.dismissed",

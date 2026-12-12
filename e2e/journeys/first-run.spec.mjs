@@ -101,6 +101,7 @@ test("a new install lists what's left to set up, and does it in a click", async 
     await webhook.getByLabel("Send alerts to the webhook").check();
     await webhook.getByRole("button", { name: "Save Webhook" }).click();
     await expect(webhook.locator("form .alert--success")).toHaveText("Webhook settings saved.");
+    await expect(page.locator("#notification-coverage dd")).toHaveText(["Webhook", "Webhook"]);
     await expect(address).toHaveValue("");
     await page.goto("/");
     await expect(checklist.locator("li strong")).toHaveText(["Back up your servers", "Restart servers that stop answering",
@@ -183,6 +184,12 @@ test("a new install lists what's left to set up, and does it in a click", async 
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Servers" })).toBeVisible();
     await expect(page.locator("#checklist")).toBeEmpty();
+    await page.goto("/settings");
+    await page.locator("#advanced-settings > summary").click();
+    await page.getByRole("button", { name: "Restore setup suggestions" }).click();
+    await expect(page.locator("#setup-suggestions")).toContainText("Setup suggestions restored");
+    await page.goto("/");
+    await expect(checklist.locator("li strong")).toContainText(["Back up your servers", "Protect your sign-in"]);
   } finally {
     hooks.close();
   }

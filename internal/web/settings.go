@@ -55,6 +55,7 @@ func (s *Server) backupSettingsView(r *http.Request) views.BackupSettingsView {
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, request *Request) {
 	view := views.SettingsView{
+		Dismissed:    len(s.checklistDismissed(r.Context(), request.User().ID)) > 0,
 		Connection:   views.ConnectionSettings{Host: s.App.Servers.ConnectionHost(r.Context()), PageHost: pageHost(r)},
 		Backups:      s.backupSettingsView(r),
 		ImageUpdates: views.ImageUpdateSettings{Enabled: s.App.Checks.Enabled(r.Context())},
@@ -64,7 +65,8 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, request *R
 		Offer:  s.App.SelfUpdate.Offer(r.Context()),
 	}
 	healths := s.notificationHealth(r.Context())
-	for _, configuration := range s.App.Notify.Configurations(r.Context()) {
+	view.Coverage = s.App.Notify.Configurations(r.Context())
+	for _, configuration := range view.Coverage {
 		view.Notifications = append(view.Notifications, views.NotificationDestinationView{Configuration: configuration,
 			Health: healths[configuration.Destination], Open: r.URL.Query().Get("destination") == string(configuration.Destination)})
 	}
@@ -463,7 +465,7 @@ func (s *Server) saveNotifications(w http.ResponseWriter, r *http.Request, reque
 		n.Notice = d.Label() + " settings saved."
 		w.Header().Set("HX-Trigger", "notifications-changed")
 	}
-	render(w, r, status, views.NotificationDestination(n))
+	render(w, r, status, views.NotificationSaved(n, s.App.Notify.Configurations(r.Context())))
 }
 
 func (s *Server) deliveriesView(r *http.Request) views.DeliveriesView {

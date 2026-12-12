@@ -31,8 +31,8 @@ type ServerDetail struct {
 	Tabs                 []DetailTab
 	// UndoBlocked: a restore that stopped partway can't be undone until the
 	// server's data folders are back as it found them.
-	UndoBlocked  bool
-	Availability *monitor.Availability
+	UndoBlocked bool
+	Availability         *monitor.Availability
 	// Recovery is what automatic restarts last did.
 	Recovery monitor.Recovery
 	Disk     monitor.DiskState

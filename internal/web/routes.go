@@ -9,6 +9,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /fragments/servers", s.authed(s.serversFragment))
 	m.HandleFunc("GET /fragments/attention", s.authed(s.attentionFragment))
 	m.HandleFunc("GET /fragments/checklist", s.admin(s.checklistFragment))
+	m.HandleFunc("POST /checklist/restore", s.admin(s.restoreChecklist))
 	m.HandleFunc("POST /checklist/backups", s.admin(s.scheduleNightlyBackups))
 	m.HandleFunc("POST /checklist/recovery", s.admin(s.enableRecovery))
 	m.HandleFunc("POST /checklist/{item}/dismiss", s.admin(s.dismissChecklistItem))
