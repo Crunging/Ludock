@@ -27,10 +27,12 @@ click, and goes away once done.
   Review the proposed times and player warnings, then uncheck any games
   you want to leave out. Backups run between 04:00 and 06:00 in your
   browser's time zone. Ludock skips servers with a repeating backup or
-  a repeating restart that backs up first, even if paused. If a server
-  can’t be backed up, choose its name to see why. Once everything else
-  is scheduled, **Review backup issues** points out folder selections or
-  nested mounts that still need fixing.
+  a repeating restart that backs up first, even if paused. If one server's
+  backups are suspended and no others need a schedule, choose **Review
+  schedule**. Otherwise, select each server named under suspended backups
+  to open its schedules. If a server can't be backed up, choose its name
+  to see why. Once everything else is scheduled, **Review backup issues**
+  lists only servers with folder problems you can fix.
 - **Restart servers that stop answering** offers **Restart automatically** for
   servers whose game Ludock can check. Uncheck any to leave them alone (see
   [Restart a game that hangs](#restart-a-game-that-hangs)).
