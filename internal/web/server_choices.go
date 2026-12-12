@@ -8,6 +8,7 @@ import (
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
+	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/web/views"
 )
@@ -17,7 +18,7 @@ const savedServerCounts = `(SELECT COUNT(*) FROM backups WHERE server_id=s.id AN
 
 // A server that switched from a recognized image to a custom one can have
 // saved sharing even if an administrator never added or removed it.
-func (s *Server) savedServers(ctx context.Context, containers []servers.Unmanaged) (map[string]views.SavedServerData, error) {
+func (s *Server) savedServers(ctx context.Context, containers []servers.Unmanaged) (map[string]views.ReturningServer, error) {
 	var keys []string
 	for _, container := range containers {
 		if !container.ControlsHost {
@@ -28,18 +29,19 @@ func (s *Server) savedServers(ctx context.Context, containers []servers.Unmanage
 		return nil, nil
 	}
 	encoded, _ := json.Marshal(keys)
-	rows, err := s.App.DB.QueryContext(ctx, `SELECT s.external_identity, s.custom_name, `+savedServerCounts+`
+	rows, err := s.App.DB.QueryContext(ctx, `SELECT s.external_identity, s.custom_name,
+    CASE WHEN s.status='missing' AND NOT (`+identity.RemovedServer+`) THEN s.panel_name ELSE '' END, `+savedServerCounts+`
     FROM logical_servers s WHERE s.host_id = (SELECT id FROM docker_hosts WHERE name='local')
       AND s.external_identity IN (SELECT value FROM json_each(?))`, string(encoded))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	saved := map[string]views.SavedServerData{}
+	saved := map[string]views.ReturningServer{}
 	for rows.Next() {
 		var external string
-		var data views.SavedServerData
-		if err := rows.Scan(&external, &data.CustomName, &data.Backups, &data.Schedules, &data.People); err != nil {
+		var data views.ReturningServer
+		if err := rows.Scan(&external, &data.CustomName, &data.MissingName, &data.Backups, &data.Schedules, &data.People); err != nil {
 			return nil, err
 		}
 		saved[external] = data

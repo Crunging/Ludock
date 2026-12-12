@@ -150,7 +150,7 @@ templ CopyAddress(address, serverName string) {
 // AddServersView lists the containers an administrator can add.
 type AddServersView struct {
 	Containers []servers.Unmanaged
-	Saved      map[string]SavedServerData
+	Saved      map[string]ReturningServer
 	// Added is the server just added, if any.
 	Added *AddedServer
 	Error string
@@ -158,17 +158,39 @@ type AddServersView struct {
 
 type AddedServer struct{ ID, Name string }
 
+type ReturningServer struct {
+	SavedServerData
+	MissingName string
+}
+
+func (s ReturningServer) note() string {
+	var parts []string
+	if s.MissingName != "" {
+		parts = append(parts, "Possible match for “"+s.MissingName+"”.")
+		// A name saved in Ludock already appears in the match.
+		s.CustomName = ""
+	}
+	if saved := s.summary(); saved != "" {
+		parts = append(parts, "Adding it back keeps "+saved+".")
+	}
+	return strings.Join(parts, " ")
+}
+
 // split separates the containers that can be added from the games left out
 // because they can control the host.
 func (v AddServersView) split() (addable, controlsHost []servers.Unmanaged) {
+	var others []servers.Unmanaged
 	for _, container := range v.Containers {
-		if container.ControlsHost {
+		switch {
+		case container.ControlsHost:
 			controlsHost = append(controlsHost, container)
-		} else {
+		case v.Saved[container.External].MissingName != "":
 			addable = append(addable, container)
+		default:
+			others = append(others, container)
 		}
 	}
-	return addable, controlsHost
+	return append(addable, others...), controlsHost
 }
 
 // GameChoice is one game an administrator can pick for a container.
@@ -207,7 +229,7 @@ templ AddServers(v AddServersView) {
 		if len(addable) > 0 {
 			<ul class="add-servers__list" aria-label="Containers you can add">
 				for index, container := range addable {
-					{{ saved := v.Saved[container.External].summary() }}
+					{{ saved := v.Saved[container.External].note() }}
 					{{ savedID := "saved-server-" + strconv.Itoa(index) }}
 					<li class="add-servers__item">
 						<div class="add-servers__identity">
@@ -222,7 +244,7 @@ templ AddServers(v AddServersView) {
 								}
 							</span>
 							if saved != "" {
-								<span id={ savedID }>Adding it back keeps { saved }.</span>
+								<span id={ savedID }>{ saved }</span>
 							}
 						</div>
 						<form class="add-servers__form" hx-post="/servers/add" hx-target="#add-servers" hx-swap="outerHTML">

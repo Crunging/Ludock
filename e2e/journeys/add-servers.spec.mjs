@@ -166,7 +166,7 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   // The container is untouched and offered again; adding it brings back its
   // sharing.
   await page.goto("/");
-  let panel = await openAddServers(page);
+  const panel = await openAddServers(page);
   const satisfactory = candidate(panel, "satisfactory");
   await expect(satisfactory).toContainText("Running");
   const add = satisfactory.getByRole("button", { name: "Add satisfactory" });
@@ -182,23 +182,29 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   await page.getByRole("dialog").getByRole("button", { name: "Remove server" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(serverRow(page, "enshrouded")).toHaveCount(0);
-  panel = await openAddServers(page);
-  const enshrouded = candidate(panel, "enshrouded");
-  await expect(enshrouded.getByLabel("Game for enshrouded")).toHaveValue("enshrouded");
-  await enshrouded.getByRole("button", { name: "Add enshrouded" }).click();
-  await expect(serverRow(page, "enshrouded")).toContainText("Enshrouded");
 
-  // An image change can take a server out of automatic discovery.
+  // A server lost after an image change comes before one deliberately removed.
   await openServer(page, "valheim");
+  const name = "Weekend-" + "a".repeat(60);
   try {
+    await fake("/fake/recreate", { container: "valheim", label: "ludock.name=" + name });
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
     await fake("/fake/recreate", { container: "valheim", image: "example.local/custom:latest" });
     await expect(page.locator("#detail-live")).toContainText("Ludock doesn’t recognize its image");
     await page.getByRole("link", { name: "Review containers" }).click();
     await expect(page.locator(".needs-attention")).toContainText("Image not recognized");
-    await expect(candidate(page.locator("#add-servers"), "valheim").getByRole("button", { name: "Add valheim" })).toBeVisible();
+    const first = panel.locator(".add-servers__item").first();
+    await expect(first.getByRole("button", { name: "Add valheim" })).toHaveAccessibleDescription(`Possible match for “${name}”.`);
+    await page.setViewportSize({ width: 375, height: 812 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   } finally {
-    await fake("/fake/recreate", { container: "valheim", image: "lloesche/valheim-server" });
+    await fake("/fake/recreate", { container: "valheim", image: "lloesche/valheim-server", label: "ludock.name" });
   }
+
+  const enshrouded = candidate(panel, "enshrouded");
+  await expect(enshrouded.getByLabel("Game for enshrouded")).toHaveValue("enshrouded");
+  await enshrouded.getByRole("button", { name: "Add enshrouded" }).click();
+  await expect(serverRow(page, "enshrouded")).toContainText("Enshrouded");
 
   // Leave the fleet as other journeys expect it.
   await openServer(page, "satisfactory");
