@@ -259,6 +259,11 @@ var Migrations = []Migration{
 		Version: 4,
 		SQL:     `ALTER TABLE logical_servers ADD COLUMN join_address TEXT NOT NULL DEFAULT '';`,
 	},
+	{
+		Version: 5,
+		SQL: `ALTER TABLE logical_servers ADD COLUMN custom_name TEXT NOT NULL DEFAULT '';
+			ALTER TABLE logical_servers ADD COLUMN panel_name TEXT GENERATED ALWAYS AS (coalesce(nullif(custom_name,''), display_name)) VIRTUAL;`,
+	},
 }
 
 func LatestVersion() int { return Migrations[len(Migrations)-1].Version }

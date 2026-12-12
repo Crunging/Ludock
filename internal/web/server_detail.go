@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/a-h/templ"
@@ -25,6 +26,7 @@ import (
 	"github.com/Crunging/Ludock/internal/resources"
 	"github.com/Crunging/Ludock/internal/schedules"
 	"github.com/Crunging/Ludock/internal/servers"
+	"github.com/Crunging/Ludock/internal/textutil"
 	"github.com/Crunging/Ludock/internal/web/views"
 )
 
@@ -431,6 +433,24 @@ func (s *Server) configureAvailability(w http.ResponseWriter, r *http.Request, r
 	render(w, r, http.StatusOK, views.Alert("success", "Monitoring settings saved."))
 }
 
+func (s *Server) saveServerName(w http.ResponseWriter, r *http.Request, request *Request) {
+	revision, err := strconv.ParseInt(r.PostFormValue("bindingRevision"), 10, 64)
+	if err != nil || !r.PostForm.Has("name") || !r.PostForm.Has("previousName") {
+		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Reload the page to edit the name."))
+		return
+	}
+	name := r.PostFormValue("name")
+	if !utf8.ValidString(name) || strings.IndexFunc(name, unicode.IsControl) >= 0 || textutil.Length(name) > 100 {
+		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Enter a name of up to 100 characters on one line."))
+		return
+	}
+	name = servers.NormalizeName(name)
+	s.saveServerDetail(w, r, request, "server.name.changed",
+		apperr.New("NAME_CHANGED", 409, "The server or its name changed. Reload to see the latest name before saving."),
+		"UPDATE logical_servers SET custom_name=? WHERE id=? AND status='active' AND custom_name=? AND binding_revision=?",
+		name, r.PathValue("id"), r.PostFormValue("previousName"), revision)
+}
+
 func (s *Server) saveJoinAddress(w http.ResponseWriter, r *http.Request, request *Request) {
 	address := strings.TrimSpace(r.PostFormValue("address"))
 	revision, err := strconv.ParseInt(r.PostFormValue("bindingRevision"), 10, 64)
@@ -447,7 +467,7 @@ func (s *Server) saveJoinAddress(w http.ResponseWriter, r *http.Request, request
 		address = views.ConnectAddress(&servers.Connection{Host: parsed.Host, Port: parsed.Port}, "")
 	}
 	// Live refreshes preserve an open draft, even after a replacement or another admin's edit.
-	s.saveJoinDetail(w, r, request, "server.address.changed",
+	s.saveServerDetail(w, r, request, "server.address.changed",
 		apperr.New("ADDRESS_CHANGED", 409, "The server or its join address changed. Reload to see the latest address before saving."),
 		"UPDATE logical_servers SET join_address=? WHERE id=? AND status='active' AND join_address=? AND binding_revision=?",
 		address, r.PathValue("id"), r.PostFormValue("previousAddress"), revision)
@@ -466,13 +486,13 @@ func (s *Server) savePlayerNote(w http.ResponseWriter, r *http.Request, request 
 		s.fail(w, r, request, apperr.New("INVALID_REQUEST", 400, "Enter a note of up to 500 characters."))
 		return
 	}
-	s.saveJoinDetail(w, r, request, "server.note.changed",
+	s.saveServerDetail(w, r, request, "server.note.changed",
 		apperr.New("NOTE_CHANGED", 409, "The server or its note changed. Copy your draft and reload to see the latest note before saving."),
 		"UPDATE logical_servers SET player_note=? WHERE id=? AND player_note=? AND binding_revision=?",
 		note, r.PathValue("id"), previous, revision)
 }
 
-func (s *Server) saveJoinDetail(w http.ResponseWriter, r *http.Request, request *Request, action string, changed error, update string, args ...any) {
+func (s *Server) saveServerDetail(w http.ResponseWriter, r *http.Request, request *Request, action string, changed error, update string, args ...any) {
 	ctx := r.Context()
 	id := r.PathValue("id")
 	err := s.App.DB.AdminMutation(ctx, request.User().ID, request.Principal.TokenHash, db.Now(), func(tx *sql.Tx) error {

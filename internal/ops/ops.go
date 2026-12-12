@@ -636,7 +636,7 @@ func (r *Runner) queueScheduledFailure(ctx context.Context, tx *sql.Tx, rw *row)
 	}
 	name := "A server"
 	var display string
-	if tx.QueryRowContext(ctx, "SELECT display_name FROM logical_servers WHERE id=?", rw.serverID).Scan(&display) == nil {
+	if tx.QueryRowContext(ctx, "SELECT panel_name FROM logical_servers WHERE id=?", rw.serverID).Scan(&display) == nil {
 		name = display
 	}
 	kind := rw.kind

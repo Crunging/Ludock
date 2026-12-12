@@ -19,6 +19,7 @@ type TakeOver struct {
 }
 
 type SavedServerData struct {
+	CustomName                 string
 	Backups, Schedules, People int
 }
 
@@ -48,6 +49,9 @@ func joinWords(words []string) string {
 
 func (o SavedServerData) summary() string {
 	var items []string
+	if o.CustomName != "" {
+		items = append(items, "the name “"+o.CustomName+"”")
+	}
 	if o.Backups > 0 {
 		items = append(items, counted(o.Backups, "backup", "backups"))
 	}
@@ -66,8 +70,8 @@ func takeOverDetail(o TakeOver, to string) string {
 	if saved := o.summary(); saved != "" {
 		text = "Its " + saved + " move to " + to + "."
 	}
-	return text + " Its activity goes too, and its monitoring settings unless " + to + " has its own. Then " + o.FromName +
-		" leaves the server list. Nothing changes in Docker."
+	return text + " Its activity moves too, along with its name and monitoring settings unless " + to +
+		" has its own. The old entry leaves the server list. Nothing changes in Docker."
 }
 
 func takeOverConfirm(o TakeOver, to string) templ.Attributes {
@@ -107,6 +111,10 @@ templ TakeOverNotice(o TakeOver) {
 // TakeOverResult says what moved, what stayed because the new server had
 // its own, and which moved schedules run alongside one of its own.
 templ TakeOverResult(d jobs.TakeOver) {
+	{{ name := d.ToName }}
+	if d.MovedName {
+		{{ name = d.FromName }}
+	}
 	<div class="alert alert--success stack-form" role="status" id="take-over-result">
 		<p>
 			Moved { d.FromName } to { d.ToName }: { counted(d.Backups, "backup", "backups") }, { counted(d.Schedules, "schedule", "schedules") }, and sharing with { counted(d.People, "person", "people") }.
@@ -114,11 +122,14 @@ templ TakeOverResult(d jobs.TakeOver) {
 				Its monitoring settings moved too.
 			}
 		</p>
+		if d.MovedName {
+			<p>You’ll see it as { name } in Ludock.</p>
+		}
 		if d.KeptMonitoring {
-			<p>{ d.ToName } kept its own monitoring settings.</p>
+			<p>{ name } kept its own monitoring settings.</p>
 		}
 		if len(d.LeftSchedules) > 0 {
-			<p>Not moved, because { d.ToName } already has the same schedule:</p>
+			<p>Not moved, because { name } already has the same schedule:</p>
 			<ul>
 				for _, input := range d.LeftSchedules {
 					<li>{ ActionLabel(input.Action) }, { ScheduleWhen(input) }</li>
@@ -127,7 +138,7 @@ templ TakeOverResult(d jobs.TakeOver) {
 		}
 		if len(d.SameTime) > 0 {
 			<p>
-				{ counted(len(d.SameTime), "moved schedule runs", "moved schedules run") } at the same time as one of { d.ToName }’s own that does something else, so both were kept. Check them on <a class="text-link" href={ templ.SafeURL("/servers/" + d.ToID + "?tab=schedules") }>its Schedules tab</a>:
+				{ counted(len(d.SameTime), "moved schedule runs", "moved schedules run") } at the same time as one of { name }’s own that does something else, so both were kept. Check them on <a class="text-link" href={ templ.SafeURL("/servers/" + d.ToID + "?tab=schedules") }>its Schedules tab</a>:
 			</p>
 			<ul>
 				for _, input := range d.SameTime {
@@ -136,16 +147,16 @@ templ TakeOverResult(d jobs.TakeOver) {
 			</ul>
 		}
 		if len(d.KeptPeople) > 0 {
-			<p>{ joinWords(d.KeptPeople) } kept the access they already had on { d.ToName }.</p>
+			<p>{ joinWords(d.KeptPeople) } kept the access they already had on { name }.</p>
 		}
 		if d.Paused {
-			<p>The people with access can use { d.ToName } once you confirm the change on its page.</p>
+			<p>The people with access can use { name } once you confirm the change on its page.</p>
 		}
 		if !d.SameData && d.Backups > 0 {
 			<p>Its backups were taken from data kept somewhere else, so a restore asks you to confirm or says why it can’t.</p>
 		}
 		<div>
-			<a class="primary-btn" href={ templ.SafeURL("/servers/" + d.ToID) }>Open { d.ToName }</a>
+			<a class="primary-btn" href={ templ.SafeURL("/servers/" + d.ToID) }>Open { name }</a>
 		</div>
 	</div>
 }

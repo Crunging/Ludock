@@ -122,7 +122,7 @@ func New(cfg config.Config, database *db.DB, setup *auth.Setup) (*App, error) {
 	backupService.CopyFailed = func(ctx context.Context, tx *sql.Tx, backupID, serverID, problem string) error {
 		name := "a server"
 		var display string
-		if tx.QueryRowContext(ctx, "SELECT display_name FROM logical_servers WHERE id=?", serverID).Scan(&display) == nil {
+		if tx.QueryRowContext(ctx, "SELECT panel_name FROM logical_servers WHERE id=?", serverID).Scan(&display) == nil {
 			name = display
 		}
 		_, err := notifications.QueueIn(ctx, tx, notify.FailedWork, "backup-copy-failed:"+backupID,

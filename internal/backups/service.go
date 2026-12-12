@@ -804,9 +804,9 @@ func (s *Service) Status(ctx context.Context) StorageStatus {
 }
 
 func (s *Service) removedServers(ctx context.Context) []RemovedServer {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, display_name, (SELECT COUNT(*) FROM backups WHERE server_id = logical_servers.id
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, panel_name, (SELECT COUNT(*) FROM backups WHERE server_id = logical_servers.id
     AND state = 'complete') AS complete FROM logical_servers WHERE `+identity.RemovedServer+` AND complete > 0
-    ORDER BY display_name COLLATE NOCASE, id`)
+    ORDER BY panel_name COLLATE NOCASE, id`)
 	if err != nil {
 		return nil
 	}

@@ -214,6 +214,8 @@ type View struct {
 	Connection      *Connection
 	BindingStatus   identity.Status
 	BindingRevision int64
+	CustomName      string
+	DetectedName    string
 	// SharingPaused is set only on administrators' views.
 	SharingPaused   bool
 	Permissions     []authz.Capability
@@ -296,11 +298,15 @@ func (s *Service) view(ctx context.Context, d *details, logical identity.Server,
 		SharingPaused: d.admin && logical.SharingPaused}
 	if container != nil {
 		view.Container = *container
+		view.DisplayName = logical.DisplayName
 		s.present(ctx, logical.ID, &view.Container)
 	} else {
 		view.Container = Container{Name: logical.DisplayName, DisplayName: logical.DisplayName, State: string(logical.Status),
 			Status: strings.ReplaceAll(string(logical.Status), "_", " "), GameType: logical.GameType,
 			GameName: games.DisplayName(logical.GameType), Created: logical.FirstSeenAt}
+	}
+	if d.admin {
+		view.CustomName, view.DetectedName = logical.CustomName, logical.DetectedName
 	}
 	// Labels configure integration internals and are never shown.
 	view.Labels = map[string]string{}
@@ -550,7 +556,9 @@ func (s *Service) verify(ctx context.Context, id string, expectedRevision int64,
 	if err := allowed(ctx); err != nil {
 		return nil, err
 	}
-	if _, err := s.Identity.AssertObservedBinding(ctx, id, observed.Observation, logical.BindingRevision); err != nil {
+	// The name used for confirmation can change during inspection without a new binding.
+	logical, err = s.Identity.AssertObservedBinding(ctx, id, observed.Observation, logical.BindingRevision)
+	if err != nil {
 		return nil, err
 	}
 	observed.Rename(logical.DisplayName)

@@ -170,7 +170,7 @@ services:
 | Label | Purpose |
 | --- | --- |
 | `ludock.enable` | `"true"` adds the container, even one that can control the host; `"false"` leaves it out, whatever the panel says |
-| `ludock.name` | Display name. Ludock trims the ends and shows repeated spaces, tabs and line breaks as one space. Type the name as shown to confirm an action. A missing or blank label falls back to the Compose service name (`minecraft`) or the container name outside Compose. For service names, Ludock adds the replica number after the first (`minecraft 2`) and the project when needed to tell servers apart (`minecraft (survival)`) |
+| `ludock.name` | Display name when no name is saved in Ludock. Ludock trims the ends and shows repeated spaces, tabs and line breaks as one space. Type the name as shown to confirm an action. A missing or blank label falls back to the Compose service name (`minecraft`) or the container name outside Compose. For service names, Ludock adds the replica number after the first (`minecraft 2`) and the project when needed to tell servers apart (`minecraft (survival)`) |
 | `ludock.game` | The game: its `ludock.game` value under [Supported games](#supported-games), or its name there, in any case. Any other value is shown as typed |
 | `ludock.address` | Exactly what players type to connect, such as `mc.example.com`, `play.example.com:30000`, or `[2001:db8::1]:2456` |
 | `ludock.console` | `minecraft-rcon`, `source-rcon`, `rust-webrcon`, `telnet-console`, or `stdin-console`; `disabled` or `none` turns commands off |

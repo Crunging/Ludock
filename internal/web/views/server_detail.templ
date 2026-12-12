@@ -645,11 +645,28 @@ templ overviewDetails(d ServerDetail) {
 						None published
 					}
 				</dd>
-				<dt>Name</dt>
-				<dd>
-					To call it something else, add a <code>ludock.name</code> label where it is defined and recreate it.
-					<small class="muted">Container <code>{ server.Name }</code></small>
-				</dd>
+				if server.BindingStatus == "active" {
+					<dt>Name</dt>
+					<dd>
+						<details id={ "server-name-" + server.ID } data-keep-draft>
+							<summary class="text-link">Edit name in Ludock</summary>
+							<form class="stack-form" method="post" hx-post={ "/servers/" + server.ID + "/name" } hx-target="#server-name-result">
+								<input type="hidden" name="bindingRevision" value={ strconv.FormatInt(server.BindingRevision, 10) }/>
+								<input type="hidden" name="previousName" value={ server.CustomName }/>
+								<label>
+									<span class="sr-only">Name in Ludock</span>
+									<input name="name" value={ server.CustomName } maxlength="100" autocomplete="off" placeholder={ server.DetectedName } aria-describedby="server-name-help"/>
+								</label>
+								<p class="muted" id="server-name-help">Everyone with access sees this name. Leave it blank to use { server.DetectedName }. The name in Docker stays the same.</p>
+								<button class="secondary-btn" type="submit">Save name</button>
+								<div id="server-name-result" aria-live="polite"></div>
+							</form>
+						</details>
+						if server.Image != "" {
+							<small class="muted">Container <code>{ server.Name }</code></small>
+						}
+					</dd>
+				}
 				if server.Image != "" {
 					<dt>Image</dt>
 					<dd><code>{ server.Image }</code></dd>

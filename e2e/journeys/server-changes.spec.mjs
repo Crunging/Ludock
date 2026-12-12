@@ -145,13 +145,23 @@ test("a new game pauses shared access until an administrator confirms it", async
   }
 });
 
-test("a renamed server keeps its backups, schedules, sharing, join address and note", async ({ session, ownServer }) => {
+test("moving a renamed server keeps its saved name, backups, schedules and sharing", async ({ session, ownServer }) => {
   const adminPage = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
   await createUser(adminPage, "mover", "mover password one");
   try {
     await shareServer(adminPage, ownServer.name, "mover", "Can run it");
     const tabs = adminPage.locator(".section-tabs");
     await tabs.getByRole("link", { name: "Overview" }).click();
+    const renamed = `${ownServer.name} world`;
+    const editName = async (value) => {
+      await adminPage.getByText("Details", { exact: true }).click();
+      await adminPage.getByText("Edit name in Ludock").click();
+      await adminPage.getByRole("textbox", { name: "Name in Ludock" }).fill(value);
+      await adminPage.getByRole("button", { name: "Save name" }).click();
+    };
+    await editName(" Friends   world ");
+    ownServer.name = "Friends world";
+    await expect(adminPage.getByRole("heading", { level: 1 })).toHaveText(ownServer.name);
     await adminPage.getByText("Add a note for players", { exact: true }).click();
     await adminPage.getByRole("textbox", { name: "Note for players" }).fill("Password: friends");
     await adminPage.getByRole("button", { name: "Save note" }).click();
@@ -170,7 +180,6 @@ test("a renamed server keeps its backups, schedules, sharing, join address and n
     await expect(adminPage).toHaveURL(/saved=created/);
     await expect(adminPage.locator("#schedule-list tbody tr")).toHaveCount(1);
 
-    const renamed = `${ownServer.name} world`;
     await recreate(ownServer.container, { name: `${ownServer.container}-world`, label: [`ludock.name=${renamed}`] });
     ownServer.container += "-world";
     const item = adminPage.locator(".needs-attention li", { hasText: ownServer.name });
@@ -187,8 +196,11 @@ test("a renamed server keeps its backups, schedules, sharing, join address and n
     await confirm.getByRole("button", { name: `Move to ${renamed}` }).click();
     const result = adminPage.locator("#action-error");
     await expect(result).toContainText(`Moved ${ownServer.name} to ${renamed}: 1 backup, 1 schedule, and sharing with 1 person.`);
-    await result.getByRole("link", { name: `Open ${renamed}` }).click();
-    await expect(adminPage.getByRole("heading", { level: 1, name: renamed })).toBeVisible();
+    await result.getByRole("link", { name: `Open ${ownServer.name}` }).click();
+    await expect(adminPage.getByRole("heading", { level: 1 })).toHaveText(ownServer.name);
+    await expect(serverRow(friend, ownServer.name)).toBeVisible();
+    await editName("");
+    await expect(adminPage.getByRole("heading", { level: 1 })).toHaveText(renamed);
     await expect(adminPage.locator(".player-note")).toHaveText("Password: friends");
     ownServer.id = adminPage.url().match(/\/servers\/([^/?]+)/)[1];
     await tabs.getByRole("link", { name: "Backups" }).click();

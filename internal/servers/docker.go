@@ -705,6 +705,10 @@ func parseLeadingInt(value string) int {
 // and line breaks but keeps non-breaking and full-width spaces.
 var nameSpacing = regexp.MustCompile(`\s+`)
 
+func NormalizeName(name string) string {
+	return nameSpacing.ReplaceAllString(strings.TrimSpace(name), " ")
+}
+
 func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, error) {
 	id, err := validContainerID(info.ID)
 	if err != nil {
@@ -741,8 +745,8 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 		GameType: gameType, GameName: games.DisplayName(gameType), Labels: games.ApprovedLabels(labels),
 		AutoRemove: info.Host.AutoRemove,
 	}
-	if display := strings.TrimSpace(labels[games.LabelName]); display != "" {
-		container.DisplayName = nameSpacing.ReplaceAllString(display, " ")
+	if display := NormalizeName(labels[games.LabelName]); display != "" {
+		container.DisplayName = display
 	}
 	if info.State.Health != nil {
 		container.Status += " (" + info.State.Health.Status + ")"
