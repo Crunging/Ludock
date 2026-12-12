@@ -226,16 +226,20 @@ Panel choices, sharing, and schedules survive the container being recreated
 
 The address on the server list is the host from **Settings → Server address**,
 or the one in your browser until it's set, with the host port published for
-the game's own port and protocol. Other images use their first published port,
-as does Core Keeper. A supported game that doesn't publish its game port shows
-no address, and ports published only on loopback are never shown. Minecraft:
-Bedrock Edition connects on TCP 19132; a server on the older UDP transport
-needs `ludock.address`.
+the game's own port and protocol. Ports published only on loopback are
+ignored. Without a game preset, Ludock shows an address only when there's
+one distinct host port. If Docker assigns the port at startup, start the
+server to see it.
+
+Core Keeper uses a game ID by default. For direct connections, Ludock looks
+for the UDP port set by `SERVER_PORT`. Minecraft: Bedrock Edition connects
+on TCP 19132. A server on the older UDP transport needs `ludock.address`.
 
 If the address is missing, open **Overview → Connect → Why no address?**
 as an administrator. Check the game port and protocol against the mapping
-in **Details**. If the server uses host networking or players join through a
-proxy, set [`ludock.address`](#labels) to the address they use. This only
+in **Details**. If several ports could be the right one, the server uses
+host networking, or players join through a proxy, set
+[`ludock.address`](#labels) to the address they use. This only
 changes the address shown in Ludock. It doesn’t open a port.
 
 ## Limits
