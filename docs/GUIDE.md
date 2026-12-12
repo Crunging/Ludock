@@ -161,9 +161,10 @@ To back up on a schedule, use **Back up every night** in
 Open **Settings → Backups → Backup coverage** to check all your servers.
 Choose a server to see its backups, or its next run to change the schedule.
 The first count checks for each server’s latest completed archive by file
-name and size, including second copies. Restore checks the contents. The
-second count includes active repeating backups and restarts that back up
-first. A paused or suspended schedule doesn’t count.
+name and size. If Ludock finds only the second copy, it counts the backup
+and says so beside the server. Restore checks the contents. The second
+count includes active repeating backups and restarts that back up first.
+A paused or suspended schedule doesn’t count.
 
 Administrators can choose **Check backup** from a backup's menu to verify
 the contents and checksum without stopping the game or restoring files.

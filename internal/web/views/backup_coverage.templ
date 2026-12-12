@@ -45,6 +45,9 @@ templ backupCoverage(c BackupCoverage) {
 									if note := SafetyNote(row.Archive.Reason); note != "" {
 										<small>{ note }</small>
 									}
+									if row.Archive.FromCopy {
+										<small>Only the second copy was found</small>
+									}
 							}
 							if row.Attempt != "" {
 								<small>
