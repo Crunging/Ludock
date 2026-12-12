@@ -193,13 +193,26 @@ func TestFileSort(t *testing.T) {
 	}
 }
 
-// Reading files confirms its container directly instead of discovering the
-// whole fleet for every listing.
-func TestFileReadsSkipDiscovery(t *testing.T) {
+// Opening Files picks up a replacement even within the discovery window.
+// An old filter sees that its folder went away. Filtering and reading
+// files don't discover the fleet again.
+func TestFilesRefreshOnOpen(t *testing.T) {
 	t.Parallel()
-	p := newPages(t)
+	p := newDataPages(t)
+	now := time.Now()
+	p.app.Servers.Now = func() time.Time { return now }
 	p.engine.Update(p.docker, func(c *fakedocker.Container) { c.State.Running, c.State.Status = true, "running" })
+	p.engine.Recreate(p.docker, url.Values{"label": {"ludock.name=New world", "ludock.files="}})
+	page := p.do("GET", "/files/"+p.server, p.admin, nil, nil).Body.String()
+	if !strings.Contains(page, "New world") || !strings.Contains(page, "Running") {
+		t.Fatal("Files missed a container replacement")
+	}
 	before := len(p.engine.Requests)
+	fragment := "/fragments/files/" + p.server + "?q=world&root=" + files.RootID("/config")
+	list := p.do("GET", fragment, p.admin, nil, map[string]string{"HX-Request": "true"})
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), "This data folder is no longer available") {
+		t.Fatal(list.Code, list.Body.String())
+	}
 	request := httptest.NewRequest("GET", "/files/"+p.server, nil)
 	action, err := p.web.startAction(request, &Request{Principal: p.admin}, p.server, authz.FilesRead)
 	if err != nil {

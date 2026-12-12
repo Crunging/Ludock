@@ -106,36 +106,50 @@ templ fileIcon(kind string) {
 	</svg>
 }
 
+templ filesHeading(f FilesView) {
+	<div id="files-heading">
+		<a class="text-link back-link" href={ templ.SafeURL("/servers/" + f.ServerID) }><span aria-hidden="true">←</span> { f.ServerName }</a>
+		<div class="files-header">
+			<div class="files-header__title">
+				<div>
+					<div class="files-header__name">
+						<h1 class="page__title" id="files-page-title" tabindex="-1">Files</h1>
+						if f.State != "" {
+							@ServerState(f.State, f.Health, f.Exit)
+						}
+					</div>
+					<p class="page__subtitle">Worlds, configuration, and mods</p>
+				</div>
+			</div>
+			if len(f.Roots) > 1 {
+				<form class="files-root" method="get" action={ templ.SafeURL("/files/" + f.ServerID) }>
+					<label>
+						Data folder
+						<select name="root" data-autosubmit>
+							for _, root := range f.Roots {
+								<option value={ root.ID } selected?={ root.ID == f.Root.ID }>{ root.Name } ({ root.Path })</option>
+							}
+						</select>
+					</label>
+					<noscript><button class="secondary-btn" type="submit">Open</button></noscript>
+				</form>
+			}
+		</div>
+	</div>
+}
+
+templ FilesRefresh(f FilesView) {
+	@DetailTitle(f.ServerName + " files")
+	@FileList(f)
+	@Partial("#files-heading", "outerMorph") {
+		@filesHeading(f)
+	}
+}
+
 templ FilesPage(page Page, f FilesView) {
 	@Shell(page) {
 		<div class="page files-page" data-files={ f.ServerID } data-files-root={ f.Root.ID } data-files-path={ f.Path } data-max-upload={ int64Text(f.MaxUploadRaw) } data-max-upload-text={ f.MaxUpload }>
-			<a class="text-link back-link" href={ templ.SafeURL("/servers/" + f.ServerID) }><span aria-hidden="true">←</span> { f.ServerName }</a>
-			<div class="files-header">
-				<div class="files-header__title">
-					<div>
-						<div class="files-header__name">
-							<h1 class="page__title" id="files-page-title" tabindex="-1">Files</h1>
-							if f.State != "" {
-								@ServerState(f.State, f.Health, f.Exit)
-							}
-						</div>
-						<p class="page__subtitle">Worlds, configuration, and mods</p>
-					</div>
-				</div>
-				if len(f.Roots) > 1 {
-					<form class="files-root" method="get" action={ templ.SafeURL("/files/" + f.ServerID) }>
-						<label>
-							Data folder
-							<select name="root" data-autosubmit>
-								for _, root := range f.Roots {
-									<option value={ root.ID } selected?={ root.ID == f.Root.ID }>{ root.Name } ({ root.Path })</option>
-								}
-							</select>
-						</label>
-						<noscript><button class="secondary-btn" type="submit">Open</button></noscript>
-					</form>
-				}
-			</div>
+			@filesHeading(f)
 			<div id="file-feedback" aria-live="polite"></div>
 			if f.Error != "" {
 				<div class="alert alert--error" role="alert">
@@ -173,7 +187,7 @@ templ FilesPage(page Page, f FilesView) {
 							}
 						</nav>
 						<div class="file-toolbar__actions">
-							<button class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" data-busy-label="Refreshing…">Refresh</button>
+							<button id="files-refresh" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" data-busy-label="Refreshing…">Refresh</button>
 							<button class="secondary-btn" type="button" aria-pressed="false" data-file-select-mode>Select</button>
 							if f.CanManage {
 								<button class="secondary-btn" type="button" disabled?={ f.Blocked } hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=create&" + f.query(f.Path) } hx-target="#file-dialog">New folder</button>
@@ -280,7 +294,7 @@ templ FileList(f FilesView) {
 			if f.ListError != "" {
 				<div class="file-list__error">
 					<p role="alert">Unable to load this folder: { f.ListError }</p>
-					<button class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID + "?" + f.listQuery() } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last">Try again</button>
+					<button id="files-retry" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID + "?" + f.listQuery() } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last">Try again</button>
 				</div>
 			} else if f.Total == 0 {
 				<p class="file-list__empty">This folder is empty.</p>

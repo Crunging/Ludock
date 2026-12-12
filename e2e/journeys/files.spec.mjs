@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, gzipSync } from "node:zlib";
-import { test, expect, asAdmin, serverRow, signIn, createUser, fake, shareServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, signIn, createUser, fake, shareServer, dockerAction } from "./fixtures.mjs";
 
 asAdmin();
 // Journeys that change files have a server of their own.
@@ -236,10 +236,12 @@ test("browsing, previewing, uploading, and changing server files", async ({ page
   await page.getByLabel("Filter filenames").fill("server");
   await expect(names).toHaveText(["server.properties"]);
 
-  // Refreshing keeps the filter and order chosen since the page loaded.
+  // Refreshing picks up a stop in Docker and keeps the filter and order.
   await page.getByLabel("Sort by").selectOption("name-desc");
   await expect(page).toHaveURL(/sort=name-desc/);
+  await dockerAction(ownServer.container, "stop");
   await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.locator(".files-header .server-state")).toHaveText("Stopped");
   await expect(page).toHaveURL(/q=server/);
   await expect(names).toHaveText(["server.properties"]);
   await expect(page.locator(".file-filter-summary")).toContainText("Showing 1 of 2 entries");
