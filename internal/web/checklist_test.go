@@ -156,9 +156,8 @@ func TestChecklistRefusesForgedRequests(t *testing.T) {
 }
 
 // A stale confirmation cannot move a backup or add one beside a suspended schedule.
-// A nightly backup whose owner was disabled is suspended: its row says so,
-// and the checklist points at it instead of adding a second beside it. A
-// server started with --rm counts among those Ludock can't back up.
+// The checklist links to each suspended server and keeps unrelated servers
+// out of the folder reminder.
 func TestChecklistBackupsRecheckPlans(t *testing.T) {
 	t.Parallel()
 	p := newDataPages(t)
@@ -198,6 +197,17 @@ func TestChecklistBackupsRecheckPlans(t *testing.T) {
 	if body := checklist(); strings.Contains(body, "Back up your servers") {
 		t.Fatal(body)
 	}
+	// When folders are the only issue left, the --rm server doesn't belong here.
+	p.engine.AddContainer(fakedocker.GameOptions{Name: "nested", Image: "itzg/minecraft-server", Mounts: []docker.MountPoint{
+		{Type: "volume", Name: "world", Destination: "/data", RW: true},
+		{Type: "volume", Name: "plugins", Destination: "/data/plugins", RW: true},
+	}})
+	if _, err := p.app.Servers.RefreshNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if body := checklist(); !strings.Contains(body, ">nested</a>") || strings.Contains(body, ">minecraft</a>") {
+		t.Error(body)
+	}
 	if err := dbtest.UpdateUserAccess(ctx, p.app.DB, other.User.ID, db.RoleAdmin, true); err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +215,7 @@ func TestChecklistBackupsRecheckPlans(t *testing.T) {
 		t.Fatal(page)
 	}
 	body := checklist()
-	if !strings.Contains(body, "Backups are suspended for 1 server") || !strings.Contains(body, ">minecraft</a>") ||
+	if !strings.Contains(body, "Backups are suspended for valheim.") || !strings.Contains(body, ">minecraft</a>") ||
 		strings.Contains(body, `hx-post="/checklist/backups"`) {
 		t.Fatal(body)
 	}
@@ -216,6 +226,30 @@ func TestChecklistBackupsRecheckPlans(t *testing.T) {
 	p.do("POST", "/checklist/backups", p.admin, strings.NewReader(values.Encode()), map[string]string{"HX-Request": "true"})
 	if list, err := p.app.Schedules.List(ctx, &p.admin.User, p.server); err != nil || len(list) != 1 {
 		t.Fatal(list, err)
+	}
+
+	// Two suspended servers need two different links.
+	container := p.engine.AddContainer(fakedocker.GameOptions{Name: "creative", Image: "itzg/minecraft-server",
+		Mounts: []docker.MountPoint{{Type: "volume", Name: "creative-data", Destination: "/data", RW: true}}})
+	if _, err := p.app.Servers.RefreshNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var creative string
+	if err := p.app.DB.QueryRowContext(ctx, "SELECT id FROM logical_servers WHERE container_id=?", container).Scan(&creative); err != nil {
+		t.Fatal(err)
+	}
+	owner := p.user("u-owner", "owner", db.RoleAdmin)
+	if _, err := p.app.Schedules.Create(ctx, &owner.User, owner.TokenHash, creative, nightly); err != nil {
+		t.Fatal(err)
+	}
+	if err := dbtest.UpdateUserAccess(ctx, p.app.DB, owner.User.ID, db.RoleAdmin, true); err != nil {
+		t.Fatal(err)
+	}
+	body = checklist()
+	for id, name := range map[string]string{creative: "creative", p.server: "valheim"} {
+		if !strings.Contains(body, `href="/servers/`+id+`?tab=schedules">`+name+`</a>`) {
+			t.Errorf("missing schedule link for %s", name)
+		}
 	}
 }
 

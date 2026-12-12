@@ -18,15 +18,16 @@ const (
 	ChecklistTwoFactor = "two-factor"
 )
 
+type ChecklistServer struct{ ID, Name string }
+
 // ChecklistItem is one thing left to set up.
 type ChecklistItem struct {
 	Key string
 	// Names are the servers or containers the item is about; Options are the
-	// servers its one-click action is confirmed for. NoData are servers
-	// the backups item can't back up, named by NoDataNames, and Suspended
-	// those whose backup schedules are suspended.
-	Names, NoData, NoDataNames, Suspended []string
-	Options                               []ConfirmOption
+	// servers its one-click action is confirmed for.
+	Names              []string
+	Options            []ConfirmOption
+	Blocked, Suspended []ChecklistServer
 	// Host is the address players are shown; Loopback when only this
 	// computer can use it.
 	Host     string
@@ -98,15 +99,14 @@ func listEnding(index, count int) string {
 	return ", "
 }
 
-func otherServers(count int, other bool) string {
-	text := intText(count)
-	if other {
-		text += " other"
+func (item ChecklistItem) reviewOne() bool {
+	return len(item.Options) == 0 && len(item.Suspended) == 1
+}
+
+templ checklistLinks(servers []ChecklistServer, tab, label string) {
+	for i, server := range servers {
+		<span><a class="text-link" aria-label={ server.Name + " " + label } href={ detailURL(server.ID, tab) }>{ server.Name }</a>{ listEnding(i, len(servers)) }</span>
 	}
-	if count == 1 {
-		return text + " server"
-	}
-	return text + " servers"
 }
 
 func recoveryConfirm(item ChecklistItem) templ.Attributes {
@@ -184,19 +184,13 @@ templ checklistDetail(item ChecklistItem) {
 					have no scheduled backups.
 				}
 			}
-			if count := len(item.Suspended); count > 0 {
-				// With nothing else to schedule, the item's button is the link.
-				if len(item.Options) > 0 {
-					Backups are suspended for { otherServers(count, len(item.Names) > 0) } (<a class="text-link" href={ detailURL(item.Suspended[0], "tab=schedules") }>review</a>).
-				} else {
-					Backups are suspended for { otherServers(count, false) }.
-				}
+			if item.reviewOne() {
+				Backups are suspended for { item.Suspended[0].Name }.
+			} else if len(item.Suspended) > 0 {
+				Backups are suspended for @checklistLinks(item.Suspended, "tab=schedules", "schedules")
 			}
-			if len(item.NoData) > 0 {
-				Ludock can’t back up
-				for i, name := range item.NoDataNames {
-					<span><a class="text-link" aria-label={ name + " backup issues" } href={ detailURL(item.NoData[i], "tab=backups") }>{ name }</a>{ listEnding(i, len(item.NoDataNames)) }</span>
-				}
+			if len(item.Blocked) > 0 {
+				Ludock can’t back up @checklistLinks(item.Blocked, "tab=backups", "backup issues")
 			}
 		case ChecklistAddress:
 			Players are shown <code>{ item.Host }</code>, which
@@ -234,8 +228,8 @@ templ checklistAction(item ChecklistItem) {
 				<a class="secondary-btn" href="/settings#notification-settings-title">Set up notifications</a>
 			}
 		case ChecklistBackups:
-			if len(item.Options) == 0 && len(item.Suspended) > 0 {
-				<a class="secondary-btn" href={ detailURL(item.Suspended[0], "tab=schedules") }>Review schedule</a>
+			if item.reviewOne() {
+				<a class="secondary-btn" href={ detailURL(item.Suspended[0].ID, "tab=schedules") }>Review schedule</a>
 			} else if len(item.Options) > 0 {
 				<form id="checklist-backups" hidden>
 					<input type="hidden" name="timezone" data-default-local-timezone/>

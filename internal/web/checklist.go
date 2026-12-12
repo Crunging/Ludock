@@ -34,12 +34,12 @@ var checklistKeys = []string{views.ChecklistAlerts, views.ChecklistBackups, view
 type checklistState struct {
 	// AlertsOn: a destination is on and hasn't only failed. Otherwise
 	// Unproven is one that is on but has never delivered, and Reason why.
-	AlertsOn                                              bool
-	Unproven                                              notify.Destination
-	UnprovenReason                                        string
-	Unbacked, Unrecovered, NoData, NoDataNames, Suspended []string
-	BackupOptions, RecoveryOptions                        []views.ConfirmOption
-	FolderChange                                          bool
+	AlertsOn                       bool
+	Unproven                       notify.Destination
+	UnprovenReason                 string
+	Unbacked, Unrecovered          []string
+	Blocked, Suspended             []views.ChecklistServer
+	BackupOptions, RecoveryOptions []views.ConfirmOption
 	// LocalHost is the loopback or private host players are shown, or "".
 	LocalHost string
 	// Unmanaged names containers that look like games Ludock doesn't manage.
@@ -79,10 +79,10 @@ func checklistItems(state checklistState) []views.ChecklistItem {
 		add(views.ChecklistItem{Key: views.ChecklistAlerts, Destination: state.Unproven, Reason: state.UnprovenReason})
 	}
 	if len(state.Unbacked) > 0 || len(state.Suspended) > 0 {
-		add(views.ChecklistItem{Key: views.ChecklistBackups, Names: state.Unbacked, Options: state.BackupOptions, NoData: state.NoData, NoDataNames: state.NoDataNames,
-			Suspended: state.Suspended})
-	} else if state.FolderChange {
-		add(views.ChecklistItem{Key: views.ChecklistFolders, NoData: state.NoData, NoDataNames: state.NoDataNames})
+		add(views.ChecklistItem{Key: views.ChecklistBackups, Names: state.Unbacked, Options: state.BackupOptions,
+			Blocked: state.Blocked, Suspended: state.Suspended})
+	} else if len(state.Blocked) > 0 {
+		add(views.ChecklistItem{Key: views.ChecklistFolders, Blocked: state.Blocked})
 	}
 	if len(state.Unrecovered) > 0 {
 		add(views.ChecklistItem{Key: views.ChecklistRecovery, Names: state.Unrecovered, Options: state.RecoveryOptions})
@@ -270,7 +270,7 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 		if targets, err := s.backupTargets(ctx, user, all); err == nil {
 			for _, target := range targets {
 				if target.Suspended {
-					state.Suspended = append(state.Suspended, target.ID)
+					state.Suspended = append(state.Suspended, views.ChecklistServer{ID: target.ID, Name: target.Name})
 					continue
 				}
 				state.Unbacked = append(state.Unbacked, target.Name)
@@ -280,11 +280,11 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 			}
 			for _, view := range all {
 				if view.BindingStatus == "active" && !canBeBackedUp(&view) && view.Can(authz.BackupsCreate) {
-					if backupBlocked(&view) && !view.AutoRemove {
-						state.FolderChange = true
+					// The standalone folder reminder only covers fixable folder issues.
+					if len(targets) == 0 && (!backupBlocked(&view) || view.AutoRemove) {
+						continue
 					}
-					state.NoData = append(state.NoData, view.ID)
-					state.NoDataNames = append(state.NoDataNames, view.DisplayName)
+					state.Blocked = append(state.Blocked, views.ChecklistServer{ID: view.ID, Name: view.DisplayName})
 				}
 			}
 		}
