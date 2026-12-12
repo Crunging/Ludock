@@ -281,8 +281,8 @@ export async function createUser(page, username, password, role = "member") {
 
 /**
  * Shares a server with an existing member from the server's Sharing tab, as
- * an administrator. access is "Can see it", "Can run it", "Full access", or a
- * list of the Custom choices' labels, such as ["Start", "Read logs"].
+ * an administrator. access is a level such as "Can start it" or a list
+ * of the Custom choices' labels, such as ["Start", "Read logs"].
  */
 export async function shareServer(page, server, username, access) {
   await page.goto("/");

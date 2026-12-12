@@ -54,9 +54,9 @@ server list.
 - **Image updates**, with a backup first and the previous version put back if
   the new one fails to start. Ludock updates itself the same way, from
   **Settings**.
-- **Sharing** a server with a friend by invite link, letting them see it, run
-  it, or also change its files and make backups. Restoring and updates stay
-  with administrators.
+- **Sharing** by invite link. Let friends see a server, start it when it's
+  stopped, or run it. You can also let them change files and make backups.
+  Restoring and updates stay with administrators.
 
 <details>
 <summary>More screenshots</summary>

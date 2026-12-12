@@ -70,18 +70,20 @@ type Level string
 const (
 	LevelNone   Level = ""
 	LevelSee    Level = "see"
+	LevelStart  Level = "start"
 	LevelRun    Level = "run"
 	LevelFull   Level = "full"
 	LevelCustom Level = "custom"
 )
 
 // Levels lists the named levels, each including the one before.
-var Levels = []Level{LevelSee, LevelRun, LevelFull}
+var Levels = []Level{LevelSee, LevelStart, LevelRun, LevelFull}
 
 var levelCapabilities = map[Level][]Capability{
-	LevelSee:  {ServerView},
-	LevelRun:  {ServerView, ServerStart, ServerStop, ServerRestart, LogsRead, ConsoleExecute},
-	LevelFull: memberCapabilities,
+	LevelSee:   {ServerView},
+	LevelStart: {ServerView, ServerStart},
+	LevelRun:   {ServerView, ServerStart, ServerStop, ServerRestart, LogsRead, ConsoleExecute},
+	LevelFull:  memberCapabilities,
 }
 
 // Capabilities lists what a named level allows; other levels allow nothing.
