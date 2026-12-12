@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"slices"
@@ -92,6 +93,7 @@ func (s *Server) share(r *http.Request, request *Request, serverID, person, user
 		if err := s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, person, serverID, capabilities); err != nil {
 			return "", nil, err
 		}
+		go s.App.Events.SharingChanged(context.Background(), person, serverID)
 		return "Shared with " + s.username(r, person, "them") + ". They can use it right away.", nil, nil
 	}
 	if _, ok := auth.RequestOrigin(r); !ok {
@@ -129,6 +131,9 @@ func (s *Server) changeShare(w http.ResponseWriter, r *http.Request, request *Re
 		err = errNoLevel
 	} else if _, err = s.App.Servers.RefreshNow(r.Context()); err == nil {
 		err = s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, capabilities)
+	}
+	if err == nil {
+		go s.App.Events.SharingChanged(context.Background(), userID, serverID)
 	}
 	name := s.username(r, userID, "them")
 	s.sharingResult(w, r, request, err, func(v *views.SharingView) {

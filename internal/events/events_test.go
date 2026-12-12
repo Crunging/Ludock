@@ -161,9 +161,9 @@ func TestChangedReachesOnlyViewers(t *testing.T) {
 	}
 }
 
-// A change that belongs to no server, such as alerts no longer being
-// delivered, refreshes administrators' pages and nobody else's.
-func TestNotifyAdminsReachesOnlyAdministrators(t *testing.T) {
+// Alert changes refresh only administrators' pages. Revoking a share
+// refreshes only that member's pages, without naming the server.
+func TestRefreshReachesIntendedViewers(t *testing.T) {
 	f := setup(t)
 	owner, allowed, denied := f.client(f.admin), f.client(f.friend), f.client(f.stranger)
 	f.hub.NotifyAdmins(ctx)
@@ -172,6 +172,14 @@ func TestNotifyAdminsReachesOnlyAdministrators(t *testing.T) {
 	}
 	if len(allowed.events()) != 0 || len(denied.events()) != 0 {
 		t.Fatal(allowed.events(), denied.events())
+	}
+	logical, _ := f.hub.Identity.List(ctx, "")
+	f.hub.SharingChanged(ctx, f.stranger.ID, logical[0].ID)
+	if events := denied.events(); len(events) != 1 || events[0].Action != "refresh" || events[0].ServerID != "" {
+		t.Fatal(events)
+	}
+	if len(owner.events()) != 1 || len(allowed.events()) != 0 {
+		t.Fatal(owner.events(), allowed.events())
 	}
 }
 

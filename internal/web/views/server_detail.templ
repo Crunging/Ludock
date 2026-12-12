@@ -175,11 +175,7 @@ templ detailBody(d ServerDetail) {
 		@TakeOverNotice(*d.TakeOver)
 	}
 	<div id="detail-status" aria-live="polite"></div>
-	<nav class="section-tabs" aria-label="Server management">
-		for _, tab := range d.Tabs {
-			<a href={ detailURL(server.ID, "tab="+tab.ID) } { inPage()... } id={ "tab-" + tab.ID } aria-current={ map[bool]string{true: "page"}[tab.ID == d.Tab] }>{ tab.Label }</a>
-		}
-	</nav>
+	@serverTabs(d)
 	<section class="section-tab-panel" aria-label={ tabLabel(d) }>
 		switch d.Tab {
 			case "activity":
@@ -202,6 +198,23 @@ templ detailBody(d ServerDetail) {
 				}
 		}
 	</section>
+}
+
+templ serverTabs(d ServerDetail) {
+	<nav id="server-tabs" class="section-tabs" aria-label="Server management">
+		for _, tab := range d.Tabs {
+			<a href={ detailURL(d.Row.Server.ID, "tab="+tab.ID) } { inPage()... } id={ "tab-" + tab.ID } aria-current={ map[bool]string{true: "page"}[tab.ID == d.Tab] }>{ tab.Label }</a>
+		}
+	</nav>
+}
+
+templ DetailUpdate(d ServerDetail) {
+	@DetailLive(d)
+	if !d.Admin {
+		@Partial("#server-tabs", "outerMorph") {
+			@serverTabs(d)
+		}
+	}
 }
 
 func tabLabel(d ServerDetail) string {

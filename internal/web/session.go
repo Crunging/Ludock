@@ -236,6 +236,8 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, request *Request, 
 	// A refusal that says what is happening names the tab after it too.
 	title, tab := "Something went wrong", "Error"
 	switch public.Code {
+	case "ACCESS_ENDED":
+		title, tab = "Sharing ended", "Sharing ended"
 	case "SERVER_PAUSED":
 		title, tab = "Server paused", "Server paused"
 	case "LUDOCK_UPDATING":
