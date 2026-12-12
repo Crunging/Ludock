@@ -59,8 +59,8 @@ func TestAServerRevokedWhileListingIsLeftOut(t *testing.T) {
 	}
 }
 
-// A server that is down is listed as down. Once its container is gone it is
-// listed once, as missing in Docker, not as down too.
+// While a container is missing, report that once. The prompt to confirm
+// a change to a shared server returns when it can be confirmed again.
 func TestAMissingServerIsListedOnce(t *testing.T) {
 	d := dbtest.Open(t)
 	admin := &db.SessionUser{ID: "11111111-1111-4111-8111-111111111111", Username: "owner", Role: db.RoleAdmin}
@@ -96,11 +96,20 @@ func TestAMissingServerIsListedOnce(t *testing.T) {
 	if got := kinds(); !slices.Equal(got, []string{"availability"}) {
 		t.Fatalf("a server that is down listed %v", got)
 	}
+	if _, err := d.Exec("UPDATE logical_servers SET sharing_paused=1 WHERE id=?", list[0].ID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := store.Reconcile(ctx, nil, "", 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := kinds(); !slices.Equal(got, []string{"binding"}) {
 		t.Fatalf("a server missing in Docker listed %v", got)
+	}
+	if _, err := store.Reconcile(ctx, seen, "", 2); err != nil {
+		t.Fatal(err)
+	}
+	if got := kinds(); !slices.Contains(got, "sharing") {
+		t.Fatalf("a shared server that returned listed %v", got)
 	}
 }
 

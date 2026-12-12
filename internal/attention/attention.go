@@ -140,8 +140,7 @@ func (s *Service) List(ctx context.Context, actor *db.SessionUser, now int64) (*
 				item.UnrecognizedImage = s.UnrecognizedImage(server.ExternalIdentity)
 			}
 			result.Items = append(result.Items, item)
-		}
-		if server.SharingPaused && current != nil && current.Role == db.RoleAdmin {
+		} else if server.SharingPaused && current != nil && current.Role == db.RoleAdmin {
 			item := base
 			item.ID, item.Kind = "sharing:"+server.ID, "sharing"
 			result.Items = append(result.Items, item)
