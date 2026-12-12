@@ -201,8 +201,10 @@ A paused or suspended schedule doesn’t count.
 Administrators can choose **Check backup** from a backup's menu to verify
 the contents and checksum without stopping the game or restoring files.
 If the original is missing or damaged and a second copy is available,
-Ludock checks that copy. When it passes, choose **Browse second copy**
-to find a file or **Download second copy** for the whole archive.
+Ludock checks that copy. When it passes, the backup's menu offers
+**Browse second copy** to find a file or **Download second copy** for the
+whole archive. After repairing the original, choose **Check backup**
+to switch back to it.
 Each backup shows the time and result of its last finished check for as
 long as **Activity** keeps that check. **Backup coverage** also shows the
 result for each server's latest backup and counts failed checks.
