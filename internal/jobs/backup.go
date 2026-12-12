@@ -19,6 +19,9 @@ import (
 // createStoppedBackup writes a backup of a stopped server. The caller holds
 // every data and storage lock and owns restoring the running state.
 func (j *Jobs) createStoppedBackup(ctx context.Context, server *servers.Context, job *ops.Context) (*backups.Backup, error) {
+	if server.Container.FolderProblem != nil {
+		return nil, server.Container.FolderProblem
+	}
 	settings, err := j.Backups.ForBackup(ctx)
 	if err != nil {
 		return nil, err

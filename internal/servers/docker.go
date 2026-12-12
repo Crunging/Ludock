@@ -92,6 +92,7 @@ type Container struct {
 	HealthAnswers bool
 	HealthyAt     int64
 	FileRoots     []files.Root
+	FolderProblem *apperr.Error
 	Ports         []Port
 	Created       int64
 	// Labels holds approved configuration labels only.
@@ -738,7 +739,7 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 		}
 	}
 	mounts := identity.DockerMounts(info)
-	container.FileRoots = files.Roots(gameType, container.Labels, mounts, own)
+	container.FileRoots, container.FolderProblem = files.DataRoots(gameType, container.Labels, mounts, own)
 	container.NestedMount = slices.ContainsFunc(container.FileRoots, func(root files.Root) bool { return files.HoldsMount(root.Path, mounts) })
 	return container, nil
 }

@@ -821,6 +821,9 @@ func (s *Service) planRoots(ctx context.Context, server *servers.Context) (*Plan
 	if err != nil {
 		return nil, err
 	}
+	if server.Container.FolderProblem != nil {
+		return nil, server.Container.FolderProblem
+	}
 	return PlanRoots(server, own, true)
 }
 
