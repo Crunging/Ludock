@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -497,12 +498,22 @@ func TestRestartRecoveryAfterItStoppedANewerRun(t *testing.T) {
 				t.Fatalf("%+v", job)
 			}
 			f.runner.Stop()
-			f.engine.OnStart, f.engine.Hang = onStart, nil
-			f.engine.Update(f.game, func(c *fakedocker.Container) { c.State = stopped })
+			// A final inspection can still reach Docker. Switch hooks under
+			// the engine lock and count starts without reading its live request log.
+			var startRequests atomic.Int32
+			f.engine.Update(f.game, func(c *fakedocker.Container) {
+				c.State = stopped
+				f.engine.OnStart, f.engine.Hang = onStart, nil
+				f.engine.Intercept = func(r *http.Request) int {
+					if strings.HasSuffix(r.URL.Path, "/containers/"+f.game+"/start") {
+						startRequests.Add(1)
+					}
+					return 0
+				}
+			})
 			if _, err := f.jobs.DB.Exec("UPDATE operations SET status='running',phase=?,recovery_json=?,result_json=NULL WHERE id=?", phase, saved, job.ID); err != nil {
 				t.Fatal(err)
 			}
-			before := len(f.engine.Requests)
 			runner := &ops.Runner{DB: f.jobs.DB, Locks: f.jobs.Locks}
 			f.jobs.Register(runner)
 			if err := runner.Start(ctx, nil); err != nil {
@@ -510,12 +521,7 @@ func TestRestartRecoveryAfterItStoppedANewerRun(t *testing.T) {
 			}
 			t.Cleanup(runner.Stop)
 			recovered, _ := runner.Get(ctx, job.ID)
-			starts := 0
-			for _, request := range f.engine.Requests[before:] {
-				if strings.HasSuffix(request, "/containers/"+f.game+"/start") {
-					starts++
-				}
-			}
+			starts := int(startRequests.Load())
 			if recovered.Status != c.status || f.running() != (c.starts == 1) || starts != c.starts {
 				t.Fatalf("%s %q, running %v, %d starts", recovered.Status, recovered.Result.Guidance, f.running(), starts)
 			}
