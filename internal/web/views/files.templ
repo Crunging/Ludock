@@ -16,6 +16,7 @@ type FilesView struct {
 	// Hidden is the refusal that hides the server, which the page fails with.
 	Hidden               error
 	ServerID, ServerName string
+	BindingRevision      int64
 	State, Health        string
 	Exit                 *servers.Exit
 	Roots                []files.Root
@@ -304,7 +305,8 @@ templ FileList(f FilesView) {
 			for index, entry := range f.Entries {
 				<div class="file-row">
 					<div class="file-row__name">
-						<input class="file-row__select" type="checkbox" name="name" value={ entry.Name } aria-label={ "Select " + entry.Name } data-file-select/>
+						// A morph must keep a check with its filename and the same server binding.
+						<input id={ "pick-" + int64Text(f.BindingRevision) + "-" + url.QueryEscape(entry.Name) } class="file-row__select" type="checkbox" name="name" value={ entry.Name } aria-label={ "Select " + entry.Name } data-file-select/>
 						@fileIcon(entry.Type)
 						switch entry.Type {
 							case "directory":

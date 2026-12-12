@@ -649,10 +649,12 @@ test("selecting several entries and deleting them", async ({ page, ownServer }) 
   await page.getByRole("checkbox", { name: "Select 2026-01.log" }).check();
   await page.getByRole("checkbox", { name: "Select 2026-02.log" }).check();
   await expect(bar).toContainText("2 selected");
+  await page.getByLabel("Sort by").selectOption("name-desc");
+  await expect(page.locator(".file-row__name").first()).toHaveText("latest.log");
   await bar.getByRole("button", { name: "Delete…" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading")).toHaveText("Delete 2 items?");
-  await expect(dialog.locator("li")).toHaveText(["2026-01.log", "2026-02.log"]);
+  await expect(dialog.locator("li")).toHaveText(["2026-02.log", "2026-01.log"]);
   await dialog.getByRole("button", { name: "Delete 2 items" }).click();
   await expect(page.locator("#file-feedback")).toHaveText("Deleted 2 items.");
   expect(await page.locator(".file-row__name").allTextContents()).toEqual(["latest.log"]);
