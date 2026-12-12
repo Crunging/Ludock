@@ -124,27 +124,22 @@ func (s *Server) username(r *http.Request, id, fallback string) string {
 func (s *Server) changeShare(w http.ResponseWriter, r *http.Request, request *Request) {
 	serverID, userID := r.PathValue("id"), r.PathValue("user")
 	level := authz.Level(r.PostFormValue("level"))
-	var capabilities []authz.Capability
-	ok := level == "none"
-	if !ok {
-		capabilities, ok = views.ShareCapabilities(level, r.PostForm["capability"])
-	}
+	capabilities, ok := views.ShareCapabilities(level, r.PostForm["capability"])
 	var err error
-	if !ok {
+	if level == "none" {
+		// Revoking a saved grant must still work while Docker is offline.
+		err = s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, nil)
+	} else if !ok {
 		err = errNoLevel
-	} else if level != "none" && len(r.PostForm["previous"]) == 0 {
+	} else if len(r.PostForm["previous"]) == 0 {
 		// A form from before the upgrade must not recreate a removed grant.
 		err = apperr.New("INVALID_REQUEST", 400, "This form is out of date. Review the current list before saving again.")
 	} else if _, err = s.App.Servers.RefreshNow(r.Context()); err == nil {
-		if level == "none" {
-			err = s.App.Authz.Share(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, nil)
-		} else {
-			var previous []authz.Capability
-			for _, value := range r.PostForm["previous"] {
-				previous = append(previous, authz.Capability(value))
-			}
-			err = s.App.Authz.ShareFrom(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, previous, capabilities)
+		var previous []authz.Capability
+		for _, value := range r.PostForm["previous"] {
+			previous = append(previous, authz.Capability(value))
 		}
+		err = s.App.Authz.ShareFrom(r.Context(), request.User(), request.Principal.TokenHash, userID, serverID, previous, capabilities)
 	}
 	if err == nil {
 		go s.App.Events.SharingChanged(context.Background(), userID, serverID)
