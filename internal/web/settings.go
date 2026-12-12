@@ -137,6 +137,7 @@ func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request, request 
 		c.Error = publicMessage(err)
 	} else {
 		s.audit(r, request, "settings.connection_updated", "", nil)
+		go s.App.Events.PublicAddressChanged(context.Background())
 		c.Host = s.App.Servers.ConnectionHost(r.Context())
 		c.Notice = "Server address cleared."
 		if c.Host != "" {
