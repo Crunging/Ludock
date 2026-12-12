@@ -15,15 +15,16 @@ import (
 
 // sharingView reads who a server is shared with, for administrators.
 func (s *Server) sharingView(r *http.Request, request *Request, serverID string) (views.SharingView, error) {
+	// Discovery can replace the binding we need to look up.
+	current, discoveryErr := s.App.Servers.Refresh(r.Context())
 	server, err := s.App.Authz.Assert(r.Context(), request.User(), serverID, authz.ServerView)
 	if err != nil {
 		return views.SharingView{}, err
 	}
 	v := views.SharingView{ServerID: server.ID, ServerName: server.DisplayName}
-	current, err := s.App.Servers.Refresh(r.Context())
 	container, found := current[server.ContainerID]
 	v.ControlsHost = container.ControlsHost
-	v.HostAccessUnknown = err != nil || !found
+	v.HostAccessUnknown = discoveryErr != nil || !found
 	if v.Shares, err = s.App.Authz.Sharing(r.Context(), server.ID); err != nil {
 		return v, err
 	}
