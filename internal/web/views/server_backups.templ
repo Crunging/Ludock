@@ -57,6 +57,7 @@ type BackupsView struct {
 	// LastFailed is the newest backup attempt when it failed or was
 	// interrupted.
 	LastFailed *ops.Job
+	Checks     map[string]*ops.Job
 }
 
 func (b BackupsView) archives() bool { return b.Admin && b.CanRead }
@@ -351,6 +352,23 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 			}
 			if complete {
 				@copyState(backup)
+				if check := b.Checks[backup.ID]; check != nil {
+					<small class="table-detail">
+						<a class="text-link" href={ OperationPath(b.ServerID, check.Kind, check.ID) } { inPage()... }>
+							switch {
+								case check.Status == ops.Failed:
+									Check failed
+								case check.Status == ops.Interrupted:
+									Check interrupted
+								case check.Result.CheckedCopyID == backup.ID:
+									Second copy passed
+								default:
+									Check passed
+							}
+							{ " " }@Time(check.UpdatedAt, "plain", "")
+						</a>
+					</small>
+				}
 			} else if backup.FolderAway {
 				<small class="table-detail backup-copy backup-copy--warning">Its backup folder can’t be reached</small>
 			}

@@ -169,8 +169,9 @@ A paused or suspended schedule doesn’t count.
 Administrators can choose **Check backup** from a backup's menu to verify
 the contents and checksum without stopping the game or restoring files.
 If the original is missing or damaged, Ludock tries the second copy
-and offers **Download second copy** if it passes. You can find the
-result again in **Activity**.
+and offers **Download second copy** if it passes. Each backup shows the
+time and result of its last finished check for as long as **Activity**
+keeps that check. Select the result to open the details.
 
 Backups need nothing set up: the example `compose.yaml` mounts a
 `ludock-backups` volume at `/backups`, and Ludock turns storage on there by
