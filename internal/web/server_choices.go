@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/Crunging/Ludock/internal/apperr"
@@ -42,6 +43,9 @@ func (s *Server) unmanagedFragment(w http.ResponseWriter, r *http.Request, reque
 func (s *Server) addServer(w http.ResponseWriter, r *http.Request, request *Request) {
 	server, err := s.App.Servers.Add(r.Context(), request.User().ID, request.Principal.TokenHash,
 		r.PostFormValue("container"), r.PostFormValue("game"), s.auditEntry(request))
+	if err == nil {
+		go s.App.Events.ServerListChanged(context.Background(), server.ID)
+	}
 	err = authz.AdminMutationError(err)
 	// An account that is no longer an administrator sees no containers.
 	if public, ok := apperr.As(err); ok && (public.Status == http.StatusUnauthorized || public.Status == http.StatusForbidden) {
@@ -64,11 +68,12 @@ func (s *Server) addServer(w http.ResponseWriter, r *http.Request, request *Requ
 
 // removeServer takes a server out of Ludock and returns to the list.
 func (s *Server) removeServer(w http.ResponseWriter, r *http.Request, request *Request) {
-	_, err := s.App.Servers.Remove(r.Context(), request.User().ID, request.Principal.TokenHash, r.PathValue("id"), s.auditEntry(request))
+	server, err := s.App.Servers.Remove(r.Context(), request.User().ID, request.Principal.TokenHash, r.PathValue("id"), s.auditEntry(request))
 	if err != nil {
 		s.fail(w, r, request, authz.AdminMutationError(err))
 		return
 	}
+	go s.App.Events.ServerListChanged(context.Background(), server.ID)
 	w.Header().Set("HX-Redirect", "/")
 	w.WriteHeader(http.StatusOK)
 }

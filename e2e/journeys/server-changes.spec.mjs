@@ -108,7 +108,7 @@ test("a new game pauses shared access until an administrator confirms it", async
     await expect(adminPage.locator(".notice-panel")).toHaveCount(0);
 
     // The friend's server and schedule come back as they were.
-    await friend.goto(serverURL);
+    await friend.getByRole("link", { name: "enshrouded", exact: true }).click();
     await expect(friend.getByRole("heading", { level: 1, name: "enshrouded" })).toBeVisible();
     await friend.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
     const schedule = friend.locator("#schedule-list tbody tr");
@@ -178,6 +178,9 @@ test("a renamed server keeps its backups, schedules, sharing, join address and n
       await adminPage.goto("/");
       await expect(item).toContainText(`Looks like it was renamed to ${renamed}`, { timeout: 1_000 });
     }).toPass({ timeout: 15_000 });
+    const friend = await session();
+    await signIn(friend, "mover", "mover password one");
+    await expect(friend.getByText("No servers shared with you yet")).toBeVisible();
     await item.getByRole("button", { name: `Move them from ${ownServer.name} to ${renamed}` }).click();
     const confirm = adminPage.getByRole("dialog", { name: `Move ${ownServer.name} to ${renamed}?` });
     await expect(confirm).toContainText("Its 1 backup, 1 schedule, and sharing with 1 person move to");
@@ -196,8 +199,6 @@ test("a renamed server keeps its backups, schedules, sharing, join address and n
     await expect(serverRow(adminPage, ownServer.name)).toHaveCount(0);
 
     // The friend has the renamed server, as they had the old one.
-    const friend = await session();
-    await signIn(friend, "mover", "mover password one");
     await expect(serverRow(friend, renamed).locator(".copy-address code")).toHaveText("[2001:db8::5]:25566");
   } finally {
     await deleteUser(adminPage, "mover");

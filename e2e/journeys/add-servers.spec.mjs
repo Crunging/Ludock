@@ -1,4 +1,4 @@
-import { test, expect, signIn, createUser, serverRow, openServer, shareServer, fake } from "./fixtures.mjs";
+import { test, expect, signIn, createUser, serverRow, openServer, shareServer, dockerAction, fake } from "./fixtures.mjs";
 import { freshStack } from "../setup.mjs";
 
 // The fake daemon runs "satisfactory" on an image Ludock doesn't recognize,
@@ -148,7 +148,6 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   await dialog.getByRole("button", { name: "Remove server" }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".server-row")).toHaveCount(4);
-  await friend.reload();
   await expect(friend.getByText("No servers shared with you yet")).toBeVisible();
   // The friend's share waits for the server, out of sight meanwhile.
   await page.goto("/users");
@@ -161,7 +160,6 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   await expect(satisfactory).toContainText("Running");
   await satisfactory.getByRole("button", { name: "Add satisfactory" }).click();
   await expect(panel.getByRole("status")).toContainText("Added satisfactory.");
-  await friend.reload();
   await expect(serverRow(friend, "satisfactory")).toBeVisible();
 
   // A server Ludock found by itself can be removed too, and its game is
@@ -182,6 +180,7 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   await page.getByRole("button", { name: "Remove from Ludock" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove server" }).click();
   await expect(page.locator(".server-row")).toHaveCount(4);
+  await dockerAction("satisfactory", "stop");
   await page.goto("/users");
   await page.locator(".user-row", { hasText: "friend1" }).getByRole("button", { name: "Delete" }).click();
   await page.getByRole("dialog", { name: "Delete friend1?" }).getByRole("button", { name: "Delete user" }).click();

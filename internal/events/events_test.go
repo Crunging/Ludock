@@ -161,8 +161,8 @@ func TestChangedReachesOnlyViewers(t *testing.T) {
 	}
 }
 
-// Alert changes refresh only administrators' pages. Revoking a share
-// refreshes only that member's pages, without naming the server.
+// Alerts, a revoked share, and changes to servers with saved shares
+// reach different viewers without naming the servers.
 func TestRefreshReachesIntendedViewers(t *testing.T) {
 	f := setup(t)
 	owner, allowed, denied := f.client(f.admin), f.client(f.friend), f.client(f.stranger)
@@ -180,6 +180,15 @@ func TestRefreshReachesIntendedViewers(t *testing.T) {
 	}
 	if len(owner.events()) != 1 || len(allowed.events()) != 0 {
 		t.Fatal(owner.events(), allowed.events())
+	}
+	for _, server := range logical {
+		f.hub.ServerListChanged(ctx, server.ID)
+	}
+	if events := allowed.events(); len(events) != 1 || events[0].Action != "refresh" || events[0].ServerID != "" {
+		t.Fatal(events)
+	}
+	if len(owner.events()) != 3 || len(denied.events()) != 1 {
+		t.Fatal(owner.events(), denied.events())
 	}
 }
 
