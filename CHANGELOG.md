@@ -1,5 +1,60 @@
 # Changelog
 
+## [1.2.0](https://github.com/Crunging/Ludock/compare/v1.1.0...v1.2.0) (2026-12-12)
+
+
+### Features
+
+* **backups:** browse files from a verified second copy ([#389](https://github.com/Crunging/Ludock/issues/389)) ([8cedb1d](https://github.com/Crunging/Ludock/commit/8cedb1d9a003e00f215d99a1dd07e9cf02937c56))
+* **backups:** download the second copy from a successful check ([#368](https://github.com/Crunging/Ludock/issues/368)) ([a12dc0a](https://github.com/Crunging/Ludock/commit/a12dc0a79e506a0f5e4974182a974669ffbdb822))
+* **backups:** show archive coverage and recurring schedules in Settings ([#357](https://github.com/Crunging/Ludock/issues/357)) ([8a53862](https://github.com/Crunging/Ludock/commit/8a53862b2339db798d929378e162bbf11f2c944c))
+* **backups:** show the latest backup check for each server in Settings ([#399](https://github.com/Crunging/Ludock/issues/399)) ([dc85c5b](https://github.com/Crunging/Ludock/commit/dc85c5bf1b1841b99cac7ad0db2522e3eee5b219))
+* **backups:** show the latest check beside each backup ([#376](https://github.com/Crunging/Ludock/issues/376)) ([d1738c9](https://github.com/Crunging/Ludock/commit/d1738c9f208f8b93c7aacdd92149ae9f9bff0ab2))
+* **backups:** verify a backup without stopping the game ([#367](https://github.com/Crunging/Ludock/issues/367)) ([6321342](https://github.com/Crunging/Ludock/commit/6321342ef7b93b29e8615fa5d70ba8ef41c16f0c))
+* **discovery:** explain missing join addresses on Overview ([#356](https://github.com/Crunging/Ludock/issues/356)) ([adfca05](https://github.com/Crunging/Ludock/commit/adfca05447b8b443d78a49e85c478ddd5ced05e4))
+* **monitoring:** show when an empty server could stop ([#396](https://github.com/Crunging/Ludock/issues/396)) ([ec4fdbb](https://github.com/Crunging/Ludock/commit/ec4fdbb531ab7d356a12263a9940f0adb8925ecc))
+* **servers:** rename servers in Ludock without changing Docker ([#384](https://github.com/Crunging/Ludock/issues/384)) ([441de08](https://github.com/Crunging/Ludock/commit/441de08602fdb43005d58a8a877c3d6f1817ab86))
+* **servers:** set a join address for one server without changing Docker ([#370](https://github.com/Crunging/Ludock/issues/370)) ([8fd06c8](https://github.com/Crunging/Ludock/commit/8fd06c8d57c5ce574a0ec32526802d16700496f3))
+* **sharing:** let friends start a stopped server with one access choice ([#378](https://github.com/Crunging/Ludock/issues/378)) ([d695cf0](https://github.com/Crunging/Ludock/commit/d695cf07ad6e511a910dab70ef9b8a90f6cd9427))
+
+
+### Bug Fixes
+
+* **backups:** count the second copy when the primary folder is offline ([#371](https://github.com/Crunging/Ludock/issues/371)) ([dabf42a](https://github.com/Crunging/Ludock/commit/dabf42a65f7b10ab09ddf114b864c1f4cbe9ec15))
+* **backups:** keep restore disabled until the current name matches ([#377](https://github.com/Crunging/Ludock/issues/377)) ([d20717c](https://github.com/Crunging/Ludock/commit/d20717ce071c1d0064c19ff1ce7dd025beb9e6e8))
+* **backups:** keep the safety backup download button on screen on phones ([#363](https://github.com/Crunging/Ludock/issues/363)) ([d424b5c](https://github.com/Crunging/Ludock/commit/d424b5c2403c3bbaeb3be6a0d90de02ae12eeee6))
+* **backups:** restore from the second copy when the original fails validation ([#362](https://github.com/Crunging/Ludock/issues/362)) ([8e5fbff](https://github.com/Crunging/Ludock/commit/8e5fbffb3f83f6a1bef9d8636974554a9cd97c11))
+* **dashboard:** check Docker when reopening the server list ([#403](https://github.com/Crunging/Ludock/issues/403)) ([130f92d](https://github.com/Crunging/Ludock/commit/130f92d83e1ece9cd4c97103faf6be6117598627))
+* **dashboard:** flag slow starts and link to logs when permitted ([#359](https://github.com/Crunging/Ludock/issues/359)) ([2cc79a0](https://github.com/Crunging/Ludock/commit/2cc79a05023218ef74693056af0fdfc132c8792f))
+* **dashboard:** offer sharing confirmation only when a server is present ([#387](https://github.com/Crunging/Ludock/issues/387)) ([9be6435](https://github.com/Crunging/Ludock/commit/9be6435fbeb23acaa781bd590b25998cfa99c38a))
+* **dashboard:** show when a running game stops answering ([#355](https://github.com/Crunging/Ludock/issues/355)) ([a47e013](https://github.com/Crunging/Ludock/commit/a47e013480eab35f5eaf11449b06dd0226dfbf34))
+* **discovery:** help owners add a server back after its image changes ([#386](https://github.com/Crunging/Ludock/issues/386)) ([cfbbfdc](https://github.com/Crunging/Ludock/commit/cfbbfdca8bb1803d1f818512d8a6468a2873529b))
+* **discovery:** match typed confirmations to the visible server name ([#383](https://github.com/Crunging/Ludock/issues/383)) ([f5e6750](https://github.com/Crunging/Ludock/commit/f5e67507426ddcaf08735fc282f3d0c34272a647))
+* **discovery:** show current containers when adding a server ([#381](https://github.com/Crunging/Ludock/issues/381)) ([037a2fc](https://github.com/Crunging/Ludock/commit/037a2fc5a23ebbe6db01c7d9e66688ec7d3c9d09))
+* **discovery:** show matches for missing servers first with their old names ([#388](https://github.com/Crunging/Ludock/issues/388)) ([fa2c83b](https://github.com/Crunging/Ludock/commit/fa2c83b99bf48fa82f91b8d4db75e46a755543e7))
+* **discovery:** show saved access before adding a server back ([#382](https://github.com/Crunging/Ludock/issues/382)) ([fc23565](https://github.com/Crunging/Ludock/commit/fc23565533a2c509cd286b98d73704032c5d4800))
+* **players:** explain console setup problems to the server owner ([#372](https://github.com/Crunging/Ludock/issues/372)) ([4256d51](https://github.com/Crunging/Ludock/commit/4256d51f820af45d0e760078d2784afd06f10f9d))
+* **players:** refresh the count when a game starts on an open page ([#373](https://github.com/Crunging/Ludock/issues/373)) ([817770c](https://github.com/Crunging/Ludock/commit/817770cca1bf8a31d76fa26d47e2960c0fc4830d))
+* prevent incomplete backups and make first-run setup match each game ([#352](https://github.com/Crunging/Ludock/issues/352)) ([08a6f9e](https://github.com/Crunging/Ludock/commit/08a6f9ed182e1b353cd05d3ace0e2c1344f8197e))
+* **servers:** avoid offering an unrelated port to players ([#365](https://github.com/Crunging/Ludock/issues/365)) ([b8f7290](https://github.com/Crunging/Ludock/commit/b8f72902d572709b24d05af40daab8d32d02ae33))
+* **servers:** check Docker when opening a server directly ([#404](https://github.com/Crunging/Ludock/issues/404)) ([0c40fa0](https://github.com/Crunging/Ludock/commit/0c40fa0947aca4479e5839e177cc28634c30de69))
+* **servers:** keep mistyped IP addresses out of player join links ([#366](https://github.com/Crunging/Ludock/issues/366)) ([9ff4684](https://github.com/Crunging/Ludock/commit/9ff46846de89a00a8b05caf9fa17a4ebbb8153db))
+* **servers:** refresh open pages when the public address changes ([#391](https://github.com/Crunging/Ludock/issues/391)) ([48d1c3b](https://github.com/Crunging/Ludock/commit/48d1c3b867e4ead732fab7585ed2b3ce4e6ca0bc))
+* **servers:** reject Docker wildcard addresses for players ([#390](https://github.com/Crunging/Ludock/issues/390)) ([35c6853](https://github.com/Crunging/Ludock/commit/35c6853f0a9c813cf8fe0ebc139781d4635caece))
+* **setup:** keep confirmations visible when the checklist refreshes ([#374](https://github.com/Crunging/Ludock/issues/374)) ([0084d5c](https://github.com/Crunging/Ludock/commit/0084d5ca4bd606ed105de122576cc16af8e72702))
+* **setup:** link each suspended server and narrow the backup folder reminder ([#360](https://github.com/Crunging/Ludock/issues/360)) ([fe3f4c7](https://github.com/Crunging/Ludock/commit/fe3f4c78cd7123390be7e400cef72d43ed5e403c))
+* **setup:** recheck backup and restart choices when a server is replaced ([#364](https://github.com/Crunging/Ludock/issues/364)) ([6f9fcc6](https://github.com/Crunging/Ludock/commit/6f9fcc60a85c8101836e51730d663e6bcafbd60a))
+* **setup:** recheck confirmed backup times and player warnings before scheduling ([#354](https://github.com/Crunging/Ludock/issues/354)) ([1c58776](https://github.com/Crunging/Ludock/commit/1c58776af52edd709077163d69d320759f1fdc1e))
+* **setup:** stagger nightly backups across time zones ([#394](https://github.com/Crunging/Ludock/issues/394)) ([41a9928](https://github.com/Crunging/Ludock/commit/41a992875a9a33fb03a1f012a8a46c51c261beca))
+* **sharing:** default to view only when Docker can't verify the server ([#395](https://github.com/Crunging/Ludock/issues/395)) ([18c1934](https://github.com/Crunging/Ludock/commit/18c193472ebd4fbcd9555bd4bd6401debbc2e1a8))
+* **sharing:** explain when a saved share has to wait ([#401](https://github.com/Crunging/Ludock/issues/401)) ([67e35ec](https://github.com/Crunging/Ludock/commit/67e35ec941dc2d77ad1adb5d9abd856dac00ab25))
+* **sharing:** keep older forms from restoring access ([#392](https://github.com/Crunging/Ludock/issues/392)) ([1e32f6a](https://github.com/Crunging/Ludock/commit/1e32f6a85eb9785332c648053650f0c485880310))
+* **sharing:** let admins stop sharing when Docker is offline ([#393](https://github.com/Crunging/Ludock/issues/393)) ([8222ac1](https://github.com/Crunging/Ludock/commit/8222ac10cde713590627167824bc4b6982dd9b66))
+* **sharing:** protect player notes from stale drafts ([#375](https://github.com/Crunging/Ludock/issues/375)) ([91c74c6](https://github.com/Crunging/Ludock/commit/91c74c6065f4d6a7992c1c6bbe4daa428fe435ae))
+* **sharing:** refresh a friend’s open pages when their access changes ([#379](https://github.com/Crunging/Ludock/issues/379)) ([cfb3d4d](https://github.com/Crunging/Ludock/commit/cfb3d4d4d1465c96aa694afaf6a647abd128a1b4))
+* **sharing:** refresh saved access when a server leaves or returns ([#380](https://github.com/Crunging/Ludock/issues/380)) ([77d4834](https://github.com/Crunging/Ludock/commit/77d483498550898d39d0f48b78b1bebccc7a0b5e))
+* **sharing:** show and clear the confirmation on open server pages ([#385](https://github.com/Crunging/Ludock/issues/385)) ([ecce858](https://github.com/Crunging/Ludock/commit/ecce858078a3c9e291983bfb12b41a376b1a1164))
+
 ## [1.1.0](https://github.com/Crunging/Ludock/compare/v1.0.0...v1.1.0) (2026-12-09)
 
 
