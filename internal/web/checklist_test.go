@@ -53,19 +53,28 @@ func TestLocalHost(t *testing.T) {
 // daylight-saving changes.
 func TestBackupTimesStaggerAcrossDaylightSaving(t *testing.T) {
 	t.Parallel()
-	if times := backupTimes(nil, 3); !slices.Equal(times, []string{"04:00", "04:15", "04:30"}) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+	if times := backupTimes(nil, 3, "UTC", now); !slices.Equal(times, []string{"04:00", "04:15", "04:30"}) {
 		t.Fatal(times)
 	}
-	if times := backupTimes([]string{"04:00", "04:30"}, 3); !slices.Equal(times, []string{"04:15", "04:45", "05:00"}) {
+	paused := nightlyBackup("04:30", "UTC")
+	paused.Enabled = false
+	taken := []schedules.Input{nightlyBackup("04:00", "UTC"), paused}
+	if times := backupTimes(taken, 3, "UTC", now); !slices.Equal(times, []string{"04:15", "04:45", "05:00"}) {
 		t.Fatal(times)
 	}
-	if times := backupTimes(nil, 9); times[8] != "04:05" {
+	// Berlin is one hour ahead of UTC in winter and two in summer.
+	taken = []schedules.Input{nightlyBackup("03:00", "UTC")}
+	if times := backupTimes(taken, 4, "Europe/Berlin", now); !slices.Equal(times, []string{"04:15", "04:30", "04:45", "05:15"}) {
 		t.Fatal(times)
 	}
-	if times := backupTimes(nil, 30); len(times) != 30 || times[24] != "04:00" {
+	if times := backupTimes(nil, 9, "UTC", now); times[8] != "04:05" {
 		t.Fatal(times)
 	}
-	times := backupTimes(nil, 8)
+	if times := backupTimes(nil, 30, "UTC", now); len(times) != 30 || times[24] != "04:00" {
+		t.Fatal(times)
+	}
+	times := backupTimes(nil, 8, "UTC", now)
 	for _, zone := range []string{"America/New_York", "Europe/Berlin", "Australia/Sydney", "Australia/Lord_Howe", "America/Santiago",
 		"America/Havana", "Asia/Beirut", "Africa/Casablanca", "Pacific/Auckland", "America/St_Johns"} {
 		location, _ := schedtime.Location(zone)

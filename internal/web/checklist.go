@@ -147,15 +147,26 @@ var backupSlots = func() []string {
 	return slots
 }()
 
+func nightlyBackup(at, timezone string) schedules.Input {
+	return schedules.Input{Kind: "recurring", Action: "backup", Enabled: true, Time: at, Timezone: timezone,
+		Days: []int{0, 1, 2, 3, 4, 5, 6}}
+}
+
 // backupTimes picks count staggered times, skipping those existing backup
 // schedules already use while any slot is free.
-func backupTimes(taken []string, count int) []string {
+func backupTimes(taken []schedules.Input, count int, timezone string, now int64) []string {
+	matcher := schedules.SameTimes{Now: now}
 	var times []string
 	for _, slot := range backupSlots {
 		if len(times) == count {
 			return times
 		}
-		if !slices.Contains(taken, slot) {
+		candidate := nightlyBackup(slot, timezone)
+		if !slices.ContainsFunc(taken, func(input schedules.Input) bool {
+			// A paused schedule still needs its slot when it resumes.
+			input.Enabled = true
+			return matcher.Same(candidate, input)
+		}) {
 			times = append(times, slot)
 		}
 	}
@@ -201,12 +212,12 @@ func confirmedTargets(targets []checklistTarget, confirmed []string) []checklist
 }
 
 // backupTargets assigns times only to servers that need a new schedule.
-func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []servers.View) ([]checklistTarget, error) {
+func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []servers.View, timezone string) ([]checklistTarget, error) {
 	if settings, _, err := s.App.Backups.SavedSettings(ctx); err != nil || settings == nil {
 		return nil, err
 	}
 	var targets []checklistTarget
-	var taken []string
+	var taken []schedules.Input
 	for _, view := range all {
 		list, err := s.App.Schedules.List(ctx, user, view.ID)
 		if err != nil {
@@ -215,7 +226,7 @@ func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []
 		covered, suspended := false, false
 		for _, schedule := range list {
 			if backsUp(schedule) {
-				taken = append(taken, schedule.Time)
+				taken = append(taken, schedule.Input)
 				if schedule.Enabled && schedule.NextRunUnavailableReason != "" {
 					suspended = true
 				} else {
@@ -228,7 +239,7 @@ func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []
 				Wait: s.App.Players.Source.Lists(view.Container), Suspended: suspended})
 		}
 	}
-	times := backupTimes(taken, len(targets))
+	times := backupTimes(taken, len(targets), timezone, db.Now())
 	for i := range targets {
 		if !targets[i].Suspended {
 			targets[i].Time, times = times[0], times[1:]
@@ -282,7 +293,14 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 		state.AlertsOn = true
 	}
 	if all, err := s.App.Servers.List(ctx, user); err == nil {
-		if targets, err := s.backupTargets(ctx, user, all); err == nil {
+		timezone := r.PostForm.Get("timezone")
+		if timezone == "" {
+			timezone = r.Header.Get("X-Ludock-Timezone")
+		}
+		if _, ok := schedtime.Location(timezone); !ok {
+			timezone = "UTC"
+		}
+		if targets, err := s.backupTargets(ctx, user, all, timezone); err == nil {
 			for _, target := range targets {
 				if target.Suspended {
 					state.Suspended = append(state.Suspended, views.ChecklistServer{ID: target.ID, Name: target.Name})
@@ -362,7 +380,7 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 		s.fail(w, r, request, err)
 		return
 	}
-	targets, err := s.backupTargets(ctx, request.User(), all)
+	targets, err := s.backupTargets(ctx, request.User(), all, timezone)
 	if err != nil {
 		s.fail(w, r, request, err)
 		return
@@ -377,8 +395,7 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 	var scheduled []string
 	var failure error
 	for _, target := range targets {
-		input := schedules.Input{Kind: "recurring", Action: "backup", Enabled: true, Time: target.Time, Timezone: timezone,
-			Days: []int{0, 1, 2, 3, 4, 5, 6}}
+		input := nightlyBackup(target.Time, timezone)
 		input.Considerate(target.Warn, target.Wait)
 		// Each schedule's write checks this session and the administrator
 		// role again, as either may end while earlier ones are made.
