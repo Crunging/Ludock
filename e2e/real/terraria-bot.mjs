@@ -126,9 +126,12 @@ function join(release) {
   });
 }
 
-// Without a release number, try them until the server takes one.
-// Terraria 1.4.5.8 is release 326.
-const releases = releaseArg ? [Number(releaseArg)] : [326, ...Array.from({ length: 200 }, (_, index) => 420 - index)];
+// Each mismatch costs a connection. Try the releases used by the rig
+// (1.4.6.2 and 1.4.5.8) first, then nearby releases for newer images.
+const current = 329;
+const nearby = Array.from({ length: 200 }, (_, index) => 420 - index)
+  .sort((a, b) => Math.abs(a - current) - Math.abs(b - current));
+const releases = releaseArg ? [Number(releaseArg)] : new Set([current, 326, ...nearby]);
 for (const release of releases) {
   const result = await join(release);
   if (result.socket) {
