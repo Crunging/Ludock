@@ -186,6 +186,7 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   // A server lost after an image change comes before one deliberately removed.
   await openServer(page, "valheim");
   const name = "Weekend-" + "a".repeat(60);
+  const viewport = page.viewportSize();
   try {
     await fake("/fake/recreate", { container: "valheim", label: "ludock.name=" + name });
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
@@ -199,6 +200,7 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   } finally {
     await fake("/fake/recreate", { container: "valheim", image: "lloesche/valheim-server", label: "ludock.name" });
+    await page.setViewportSize(viewport);
   }
 
   const enshrouded = candidate(panel, "enshrouded");

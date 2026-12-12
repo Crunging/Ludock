@@ -176,8 +176,8 @@ func (s ReturningServer) note() string {
 	return strings.Join(parts, " ")
 }
 
-// split separates the containers that can be added from the games left out
-// because they can control the host.
+// split lists possible matches first. Games that can control the host
+// stay separate because only the owner's label can add them.
 func (v AddServersView) split() (addable, controlsHost []servers.Unmanaged) {
 	var others []servers.Unmanaged
 	for _, container := range v.Containers {
