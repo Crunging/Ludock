@@ -206,7 +206,7 @@ func TestChecklistBackupsRecheckPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	if body := checklist(); !strings.Contains(body, ">nested</a>") || strings.Contains(body, ">minecraft</a>") {
-		t.Error(body)
+		t.Fatal(body)
 	}
 	if err := dbtest.UpdateUserAccess(ctx, p.app.DB, other.User.ID, db.RoleAdmin, true); err != nil {
 		t.Fatal(err)
