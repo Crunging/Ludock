@@ -529,17 +529,14 @@ func (s *Service) FoundBytes(ctx context.Context) (total, kept int64, err error)
 // early would hold a healthy folder as not responding.
 func (s *Service) foundBytes(ctx context.Context, budget time.Duration, latest map[string]ArchiveStatus) (total, kept int64, unlisted bool, err error) {
 	start := time.Now()
-	list, err := db.Collect(ctx, s.DB, scanBackup, "SELECT "+backupColumns+" FROM backups WHERE state='complete'")
+	list, err := db.Collect(ctx, s.DB, scanBackup, "SELECT "+backupColumns+`
+    FROM backups WHERE state='complete' ORDER BY server_id,created_at DESC,id`)
 	if err != nil {
 		return 0, 0, false, err
 	}
 	// A nil listing is a folder that couldn't be listed.
 	listings := map[string]map[string]int64{}
-	var unchecked bool
-	gone := func(folder string, backup *Backup) bool {
-		if folder == "" {
-			return true
-		}
+	listing := func(folder string) map[string]int64 {
 		sizes, seen := listings[folder]
 		if !seen {
 			var listed map[string]int64
@@ -552,22 +549,38 @@ func (s *Service) foundBytes(ctx context.Context, budget time.Duration, latest m
 			}
 			listings[folder] = sizes
 		}
-		if sizes == nil {
-			unlisted, unchecked = true, true
-			return false
-		}
-		size, found := sizes[backup.ID+".tar"]
-		return !found || size != backup.Size
+		return sizes
 	}
 	for _, backup := range list {
 		copied := ""
 		if backup.CopyState == "complete" {
 			copied = backup.copyDestination
 		}
-		unchecked = false
-		missing := gone(backup.destination, backup) && gone(copied, backup) && gone(backup.copyPrevious, backup)
-		if latest != nil && backup.CreatedAt > latest[backup.ServerID].CreatedAt {
-			latest[backup.ServerID] = ArchiveStatus{CreatedAt: backup.CreatedAt, Reason: backup.Reason, Missing: missing, Unchecked: unchecked}
+		_, seen := latest[backup.ServerID]
+		newest := latest != nil && !seen
+		var found, unchecked, fromCopy bool
+		for i, folder := range [...]string{backup.destination, copied, backup.copyPrevious} {
+			if folder == "" {
+				continue
+			}
+			sizes := listing(folder)
+			if sizes == nil {
+				unlisted, unchecked = true, true
+				// The limit already counts this archive. Only coverage needs to look further.
+				if !newest {
+					break
+				}
+				continue
+			}
+			if size, ok := sizes[backup.ID+".tar"]; ok && size == backup.Size {
+				found, fromCopy = true, i > 0
+				break
+			}
+		}
+		missing := !found && !unchecked
+		if newest {
+			latest[backup.ServerID] = ArchiveStatus{CreatedAt: backup.CreatedAt, Reason: backup.Reason,
+				Missing: missing, Unchecked: !found && unchecked, FromCopy: fromCopy}
 		}
 		if missing {
 			continue
@@ -648,9 +661,9 @@ func readinessIssue(err error, fallback Issue) Issue {
 // ArchiveStatus comes from the storage listing. A matching file size is
 // evidence of presence only. Restore still checks the contents.
 type ArchiveStatus struct {
-	CreatedAt          int64
-	Reason             string
-	Missing, Unchecked bool
+	CreatedAt                    int64
+	Reason                       string
+	Missing, Unchecked, FromCopy bool
 }
 
 // StorageStatus is the storage readiness shown to administrators.

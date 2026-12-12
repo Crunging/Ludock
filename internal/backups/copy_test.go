@@ -791,6 +791,11 @@ func TestBackupsInALostFolder(t *testing.T) {
 	if !listed[0].FolderAway || !listed[0].FromCopy {
 		t.Fatalf("%+v", listed[0])
 	}
+	status := f.s.Status(ctx)
+	latest := status.Latest[f.serverID]
+	if latest.CreatedAt != listed[0].CreatedAt || latest.Missing || latest.Unchecked || !latest.FromCopy || !status.Unlisted {
+		t.Fatal("coverage missed the second copy or the unavailable folder", latest, status.Unlisted)
+	}
 
 	if _, err := f.s.Delete(ctx, f.serverID, list[0].ID, false, nil); !apperr.Is(err, "BACKUP_FOLDER_AWAY") {
 		t.Fatal("deleted without saying the archive stays behind", err)
