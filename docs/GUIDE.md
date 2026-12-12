@@ -160,6 +160,11 @@ name and size, including second copies. Restore checks the contents. The
 second count includes active repeating backups and restarts that back up
 first. A paused or suspended schedule doesn’t count.
 
+Administrators can choose **Check backup** from a backup's menu to verify
+the contents and checksum without stopping the game or restoring files.
+If the original is missing or damaged, Ludock tries the second copy.
+**Activity** keeps the result for that backup.
+
 Backups need nothing set up: the example `compose.yaml` mounts a
 `ludock-backups` volume at `/backups`, and Ludock turns storage on there by
 itself. **Settings → Backups** shows where backups go and how much space they

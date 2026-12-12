@@ -132,6 +132,7 @@ func Capitalize(value string) string {
 }
 
 var phaseLabels = map[string]string{"saving_world": "Saving world", "waiting_for_save": "Waiting for save", "save_skipped": "Save skipped",
+	"checking_archive": "Checking the archive and checksum",
 	"checking_players": "Checking who is online", "warning_players": "Warning players", "warning": "Giving players 1 minute", "warned": "Going ahead", "stopping": "Waiting for server to stop", "verifying_stop": "Checking shutdown", "starting": "Starting server",
 	"sending_command": "Sending command", "pulling": "Downloading the new image", "creating": "Preparing the updated server", "replacing": "Swapping in the updated server",
 	"restore_staging": "Unpacking the backup", "restore_moving_old": "Moving the current data aside", "restore_old_moved": "Putting the backup in place",
@@ -166,7 +167,7 @@ func OperationLabel(status, phase string) string {
 // tab for backups and restores, the Activity tab for anything else.
 func OperationPath(serverID, kind, operationID string) string {
 	tab := "activity"
-	if kind == "backup" || kind == "restore" {
+	if kind == ops.KindBackup || kind == ops.KindBackupCheck || kind == ops.KindRestore {
 		tab = "backups"
 	}
 	return "/servers/" + serverID + "?tab=" + tab + "&operation=" + operationID

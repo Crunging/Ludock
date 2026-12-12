@@ -60,6 +60,7 @@ const (
 	KindStop        = "stop"
 	KindRestart     = "restart"
 	KindBackup      = "backup"
+	KindBackupCheck = "backup_check"
 	KindRestore     = "restore"
 	KindUndoRestore = "undo_restore"
 	KindUpdate      = "update"

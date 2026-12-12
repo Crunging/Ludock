@@ -42,6 +42,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /servers/{id}/backups/{backup}/download", s.admin(s.downloadBackup))
 	m.HandleFunc("GET /servers/{id}/backups/{backup}/file", s.admin(s.downloadBackupFile))
 	m.HandleFunc("GET /fragments/servers/{id}/backups/{backup}/folder", s.admin(s.backupFolder))
+	m.HandleFunc("POST /servers/{id}/backups/{backup}/check", s.admin(s.checkBackup))
 	m.HandleFunc("POST /servers/{id}/backups/{backup}/delete", s.admin(s.deleteBackup))
 	m.HandleFunc("POST /servers/{id}/backups/{backup}/keep", s.admin(s.keepBackup))
 	m.HandleFunc("POST /servers/{id}/backups/{backup}/release", s.admin(s.releaseBackup))

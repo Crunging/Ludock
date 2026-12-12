@@ -258,7 +258,7 @@ func (s *Server) queue(r *http.Request, request *Request, resolved *servers.Cont
 		return err
 	}
 	var err error
-	if kind == ops.KindRestore || kind == ops.KindUpdate || kind == ops.KindUndoRestore {
+	if kind == ops.KindBackupCheck || kind == ops.KindRestore || kind == ops.KindUpdate || kind == ops.KindUndoRestore {
 		err = s.App.DB.AdminMutation(r.Context(), user.ID, request.Principal.TokenHash, db.Now(), write)
 	} else {
 		err = s.App.DB.Tx(r.Context(), write)
@@ -370,6 +370,25 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *
 func renamed(r *http.Request, typed, name string) bool {
 	shown := r.PostFormValue("shownName")
 	return isHTMX(r) && typed != "" && typed == shown && shown != name
+}
+
+func (s *Server) checkBackup(w http.ResponseWriter, r *http.Request, request *Request) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	user := request.User()
+	logical, err := s.App.Authz.Assert(ctx, user, id, authz.BackupsRead)
+	if err != nil {
+		s.fail(w, r, request, err)
+		return
+	}
+	backup, err := s.App.Backups.Get(ctx, id, r.PathValue("backup"))
+	if err != nil {
+		s.fail(w, r, request, err)
+		return
+	}
+	// The archive belongs to the logical server even after its container is gone.
+	s.enqueue(w, r, request, &servers.Context{Logical: logical}, user, ops.KindBackupCheck,
+		map[string]any{"backupId": backup.ID, "backupCreatedAt": backup.CreatedAt})
 }
 
 func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, request *Request) {
