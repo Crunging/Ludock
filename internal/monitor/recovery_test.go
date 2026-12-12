@@ -485,6 +485,7 @@ func TestStopWhenEmpty(t *testing.T) {
 				return GameAnswering
 			}
 			c := servers.Container{ID: "mc", State: "running", StateSince: 100, Query: &games.StatusQuery{}}
+			view := &servers.View{ID: server.ID, BindingStatus: server.Status}
 			switch scenario {
 			case "starting":
 				c.Health = "starting"
@@ -495,6 +496,7 @@ func TestStopWhenEmpty(t *testing.T) {
 			case "no query":
 				c.Query = nil
 			case "queued work":
+				view.ActiveOperation = &servers.ActiveOperation{Kind: "backup", Status: ops.Queued}
 				if _, err := s.Runner.Enqueue(ctx, nil, ops.EnqueueOptions{ActorID: "admin", Kind: "backup", ServerID: server.ID}); err != nil {
 					t.Fatal(err)
 				}
@@ -507,6 +509,7 @@ func TestStopWhenEmpty(t *testing.T) {
 			case "startup fence":
 				defer s.Locks.Fence()()
 			case "awaiting review":
+				view.SharingPaused = true
 				if _, err := s.DB.Exec("UPDATE logical_servers SET sharing_paused=1"); err != nil {
 					t.Fatal(err)
 				}
@@ -554,13 +557,19 @@ func TestStopWhenEmpty(t *testing.T) {
 				if i == 3 && scenario == "stale" {
 					at += 180000
 				}
-				if scenario == "empty" {
+				switch scenario {
+				case "empty", "starting", "stale", "awaiting review", "no query", "deleted on stop",
+					"switched off", "maintenance", "monitoring off", "queued work", "server busy":
 					a, err := s.Get(ctx, server.ID)
 					if err != nil {
 						t.Fatal(err)
 					}
-					view := &servers.View{ID: server.ID, Container: c}
-					if stop := s.EmptyStopAt(view, a, at); stop != 301000 {
+					view.Container = c
+					var want int64
+					if scenario == "empty" || (scenario == "stale" && i < 3) {
+						want = 301000
+					}
+					if stop := s.EmptyStopAt(view, a, at); stop != want {
 						t.Fatalf("at %d, estimated stop at %d", at, stop)
 					}
 				}

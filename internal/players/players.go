@@ -325,14 +325,23 @@ func (s *Service) Get(serverID string, container servers.Container) *Reading {
 	return reading
 }
 
-// EmptySince dates uninterrupted zero counts through the latest fresh reading.
+// EmptySince dates uninterrupted zero counts as of this reading. A page
+// can show it while the next reading is in progress.
+func (r *Reading) EmptySince(now int64) int64 {
+	if r == nil || now < r.CheckedAt || now-r.CheckedAt > answerFresh.Milliseconds() {
+		return 0
+	}
+	return r.emptySince
+}
+
+// A stop must wait for any reading in progress. The source releases the
+// server lock before the poller publishes its result.
 func (s *Service) EmptySince(serverID string, container servers.Container, now int64) (since, through int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.readings[serverID]
-	// The source releases its lock before the poller publishes its result.
-	if _, pending := s.reading[serverID]; pending || r == nil || r.ContainerID != container.ID ||
-		r.StartedAt != container.StateSince || r.emptySince == 0 || now < r.CheckedAt || now-r.CheckedAt > answerFresh.Milliseconds() {
+	if _, pending := s.reading[serverID]; pending || r.EmptySince(now) == 0 ||
+		r.ContainerID != container.ID || r.StartedAt != container.StateSince {
 		return 0, 0
 	}
 	return r.emptySince, r.CheckedAt

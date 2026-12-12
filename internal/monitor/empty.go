@@ -24,7 +24,7 @@ func (s *Service) EmptyStopAt(server *servers.View, a *Availability, now int64) 
 		s.suppressed(server.ID, a.Policy, a.State.SuppressedUntil, now, server.ActiveOperation != nil) {
 		return 0
 	}
-	since, _ := s.Players.EmptySince(server.ID, server.Container, now)
+	since := s.Players.Get(server.ID, server.Container).EmptySince(now)
 	if since == 0 {
 		return 0
 	}
