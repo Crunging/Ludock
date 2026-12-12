@@ -242,6 +242,14 @@ test("moving a renamed server keeps its saved name, backups, schedules and shari
     await expect(adminPage.locator("#schedule-list tbody tr")).toHaveCount(1);
     await adminPage.goto("/");
     await expect(serverRow(adminPage, ownServer.name)).toHaveCount(0);
+
+    await adminPage.goto("/users");
+    await expect(adminPage.getByRole("list", { name: "Servers shared with mover" })).toHaveText(`${destination} Can run it`);
+    const option = `select[name="serverId"] option[value="${ownServer.id}"]`;
+    await adminPage.goto("/activity");
+    await expect(adminPage.locator(option)).toHaveText(destination);
+    await friend.goto("/activity");
+    await expect(friend.locator(option)).toHaveText(renamed);
   } finally {
     await deleteUser(adminPage, "mover");
   }
