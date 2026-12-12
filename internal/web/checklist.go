@@ -426,9 +426,13 @@ func (s *Server) enableRecovery(w http.ResponseWriter, r *http.Request, request 
 		s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
 		return
 	}
-	var enabled []string
+	var enabled, changed []string
 	for _, target := range targets {
 		if err := s.App.Monitor.SetRecovery(ctx, request.User().ID, request.Principal.TokenHash, target.ID, target.Revision, true); err != nil {
+			if apperr.Is(err, "RECOVERY_CHANGED") {
+				changed = append(changed, target.Name)
+				continue
+			}
 			s.fail(w, r, request, authz.AdminMutationError(err))
 			return
 		}
@@ -436,7 +440,12 @@ func (s *Server) enableRecovery(w http.ResponseWriter, r *http.Request, request 
 		enabled = append(enabled, target.Name)
 	}
 	v := s.checklistView(r, request)
-	v.Notice = "Automatic restart is on for " + views.NameList(enabled) + "."
+	if len(enabled) > 0 {
+		v.Notice = "Automatic restart is on for " + views.NameList(enabled) + "."
+	}
+	if len(changed) > 0 {
+		v.Error = "Ludock couldn’t turn on automatic restart for " + views.NameList(changed) + ". Review the current suggestions."
+	}
 	w.Header().Set("HX-Trigger", "availability-changed")
 	s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
 }
