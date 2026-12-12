@@ -51,7 +51,8 @@ type Reading struct {
 	games.Players
 	// Failed: the source could not be read, or did not answer with a
 	// player list or count.
-	Failed bool
+	Failed         bool
+	ConsoleProblem string
 	// QueryOnline is the status reply’s own count, even when the console
 	// supplies the player list. A reply can answer without a count.
 	QueryOnline   *int
@@ -95,7 +96,7 @@ const (
 func (r *Reading) same(other *Reading) bool {
 	return other != nil && r.ContainerID == other.ContainerID && r.StartedAt == other.StartedAt && r.Failed == other.Failed &&
 		(r.QueryOnline == nil) == (other.QueryOnline == nil) && r.Online == other.Online && r.Max == other.Max && slices.Equal(r.Names, other.Names) && slices.Equal(r.IDs, other.IDs) &&
-		r.Via == other.Via &&
+		r.Via == other.Via && r.ConsoleProblem == other.ConsoleProblem &&
 		r.Answer == other.Answer && (r.AnsweredAt == 0) == (other.AnsweredAt == 0)
 }
 

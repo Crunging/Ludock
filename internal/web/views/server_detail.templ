@@ -515,7 +515,7 @@ templ OverviewLive(d ServerDetail) {
 		<section class="overview-section" aria-labelledby="players-title">
 			<h2 id="players-title">Players</h2>
 			<dl class="overview-facts overview-facts--wide">
-				@PlayersFact(d.Row.Players)
+				@PlayersFact(d.Row.Players, d.Admin)
 			</dl>
 			if d.Admin && server.ConsoleOff != "" {
 				<p class="muted">{ server.ConsoleOff } Player warnings are unavailable.</p>

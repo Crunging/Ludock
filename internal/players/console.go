@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/console"
 	"github.com/Crunging/Ludock/internal/games"
 	"github.com/Crunging/Ludock/internal/identity"
@@ -148,6 +149,11 @@ func (c *GameSource) Read(ctx context.Context, server identity.Server, ask Ask) 
 					}
 				}
 			}
+		}
+	}
+	if reading.Failed {
+		if problem, ok := apperr.As(result.ResponseErr); ok && (problem.Code == console.NotConfigured || problem.Code == console.PasswordUnreadable) {
+			reading.ConsoleProblem = problem.Message
 		}
 	}
 	return reading, nil

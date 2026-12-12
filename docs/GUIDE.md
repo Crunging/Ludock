@@ -621,6 +621,8 @@ unchanged, since games such as Minecraft log every console connection: once the
 console has listed the players, a status check that names the same players, or
 says nobody is online, stands in for it. Games with a working status check but
 no player list, or no console password, still show how many are online.
+When the count is unavailable, **Overview → Online now** shows administrators
+any console settings Ludock has identified as missing or incorrect.
 
 A kick or ban targets the player by the name or ID the game's latest list
 gave, and only when it is wholly in the game's own form, so it can't carry
