@@ -151,6 +151,13 @@ To back up on a schedule, use **Back up every night** in
 **Schedules** tab: choose **Backup** as the action, or keep **Restart** with
 **Back up first** ticked.
 
+Open **Settings → Backups → Backup coverage** to check all your servers.
+Choose a server to see its backups, or its next run to change the schedule.
+The first count checks for each server’s latest completed archive by file
+name and size, including second copies. Restore checks the contents. The
+second count includes active repeating backups and restarts that back up
+first. A paused or suspended schedule doesn’t count.
+
 Backups need nothing set up: the example `compose.yaml` mounts a
 `ludock-backups` volume at `/backups`, and Ludock turns storage on there by
 itself. **Settings → Backups** shows where backups go and how much space they

@@ -539,7 +539,12 @@ test("a backup Docker fails says so plainly, and the Backups tab shows it until 
     } finally {
       await fake("/fake/fault", { clear: "1" });
     }
-    await page.getByRole("link", { name: "Dismiss" }).click();
+    await page.goto("/settings");
+    const coverage = page.locator("#backup-coverage");
+    await coverage.locator("summary").click();
+    const valheim = coverage.locator("li", { hasText: "valheim" });
+    await expect(valheim).toContainText("Last attempt failed");
+    await valheim.getByRole("link", { name: "valheim" }).click();
     const failed = page.locator("#backup-last-failed");
     await expect(failed).toContainText(/^The last backup, started \S.*, failed\./);
     await failed.getByRole("link", { name: "See what happened" }).click();

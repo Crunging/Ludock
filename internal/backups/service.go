@@ -510,7 +510,7 @@ func (s *Service) ArchiveBytes(ctx context.Context) (total, kept int64, err erro
 // the total limit counts them. It lists each folder once; a folder that
 // can't be listed counts all its backups.
 func (s *Service) FoundBytes(ctx context.Context) (total, kept int64, err error) {
-	total, kept, _, err = s.foundBytes(ctx, 0)
+	total, kept, _, err = s.foundBytes(ctx, 0, nil)
 	return total, kept, err
 }
 
@@ -518,7 +518,7 @@ func (s *Service) FoundBytes(ctx context.Context) (total, kept int64, err error)
 // budget above 0, no folder is looked into once it is spent, and those
 // folders count as not listed. Each look keeps its full wait: one given up
 // early would hold a healthy folder as not responding.
-func (s *Service) foundBytes(ctx context.Context, budget time.Duration) (total, kept int64, unlisted bool, err error) {
+func (s *Service) foundBytes(ctx context.Context, budget time.Duration, latest map[string]ArchiveStatus) (total, kept int64, unlisted bool, err error) {
 	start := time.Now()
 	list, err := db.Collect(ctx, s.DB, scanBackup, "SELECT "+backupColumns+" FROM backups WHERE state='complete'")
 	if err != nil {
@@ -526,6 +526,7 @@ func (s *Service) foundBytes(ctx context.Context, budget time.Duration) (total, 
 	}
 	// A nil listing is a folder that couldn't be listed.
 	listings := map[string]map[string]int64{}
+	var unchecked bool
 	gone := func(folder string, backup *Backup) bool {
 		if folder == "" {
 			return true
@@ -541,17 +542,25 @@ func (s *Service) foundBytes(ctx context.Context, budget time.Duration) (total, 
 				sizes = listed
 			}
 			listings[folder] = sizes
-			unlisted = unlisted || sizes == nil
+		}
+		if sizes == nil {
+			unlisted, unchecked = true, true
+			return false
 		}
 		size, found := sizes[backup.ID+".tar"]
-		return sizes != nil && (!found || size != backup.Size)
+		return !found || size != backup.Size
 	}
 	for _, backup := range list {
 		copied := ""
 		if backup.CopyState == "complete" {
 			copied = backup.copyDestination
 		}
-		if gone(backup.destination, backup) && gone(copied, backup) && gone(backup.copyPrevious, backup) {
+		unchecked = false
+		missing := gone(backup.destination, backup) && gone(copied, backup) && gone(backup.copyPrevious, backup)
+		if latest != nil && backup.CreatedAt > latest[backup.ServerID].CreatedAt {
+			latest[backup.ServerID] = ArchiveStatus{CreatedAt: backup.CreatedAt, Reason: backup.Reason, Missing: missing, Unchecked: unchecked}
+		}
+		if missing {
 			continue
 		}
 		total += backup.Size
@@ -627,6 +636,14 @@ func readinessIssue(err error, fallback Issue) Issue {
 	return fallback
 }
 
+// ArchiveStatus comes from the storage listing. A matching file size is
+// evidence of presence only. Restore still checks the contents.
+type ArchiveStatus struct {
+	CreatedAt          int64
+	Reason             string
+	Missing, Unchecked bool
+}
+
 // StorageStatus is the storage readiness shown to administrators.
 type StorageStatus struct {
 	Configured  bool
@@ -654,6 +671,7 @@ type StorageStatus struct {
 	// Removed are the servers removed from Ludock that still have backups,
 	// which no server list shows.
 	Removed []RemovedServer
+	Latest  map[string]ArchiveStatus
 }
 
 type RemovedServer struct {
@@ -674,7 +692,9 @@ func (s *Service) inspect(ctx context.Context, serverID string, measure bool) (S
 	}
 	measured := false
 	if measure {
-		if used, kept, unlisted, err := s.foundBytes(ctx, measureWait); err == nil {
+		latest := map[string]ArchiveStatus{}
+		if used, kept, unlisted, err := s.foundBytes(ctx, measureWait, latest); err == nil {
+			status.Latest = latest
 			status.ArchiveBytes, status.KeptBytes, status.Unlisted, measured = used, kept, unlisted, true
 		}
 	}
