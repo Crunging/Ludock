@@ -458,10 +458,11 @@ the original before it's named `<id>.tar`.
   and **Restore** also verify the archive's contents and checksum. If the
   original fails, both try the second copy. **Check backup** leaves the
   game running and records the result in **Activity**. If the second copy
-  passes, choose **Download second copy** in the result. That link reads
-  only the second copy. The regular **Download** and **Browse files** still
-  use the original when it's the right size, even if it's damaged. Downloads
-  don't repeat the checksum check.
+  passes, choose **Browse second copy** or **Download second copy** in the
+  result. Both read only the second copy, including files downloaded while
+  browsing it. The regular **Download** and **Browse files** still use the
+  original when it's the right size, even if it's damaged. Browsing and
+  downloading don't repeat the checksum check.
   If the backup disk is lost, choose the second folder as the backup folder.
   If the whole host is lost,
   [restore Ludock's data](#restore-ludocks-data)

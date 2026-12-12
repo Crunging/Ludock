@@ -422,6 +422,8 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   expect(readFileSync(join(copyFolder, saved))).toEqual(readFileSync(join(backupFolder, saved)));
 
   // Each backup is copied there once its server is back.
+  mkdirSync(join(ownServer.data, "village"));
+  writeFileSync(join(ownServer.data, "village", "level.dat"), "a saved world");
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   await expect(page.locator("#create-backup")).toBeEnabled();
@@ -484,7 +486,14 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await row.getByRole("link", { name: /^Second copy passed/ }).click();
   const [intact] = await Promise.all([page.waitForEvent("download"), second.click()]);
   expect(readFileSync(await intact.path())).toEqual(readFileSync(copy));
-  await page.getByRole("link", { name: "Dismiss" }).click();
+  await page.locator("#selected-operation").getByRole("link", { name: "Browse second copy" }).click();
+  await expect(page.locator(".backup-browser")).toContainText("browsing the second copy");
+  await page.getByRole("link", { name: "village", exact: true }).click();
+  const file = page.locator("#backup-folder .file-row", { hasText: "level.dat" });
+  await file.getByRole("button", { name: "Actions for level.dat" }).click();
+  const [level] = await Promise.all([page.waitForEvent("download"), file.getByRole("link", { name: "Download" }).click()]);
+  expect(readFileSync(await level.path(), "utf8")).toBe("a saved world");
+  await page.getByRole("link", { name: "All backups" }).click();
 
   // A later failure replaces the earlier success for this backup.
   writeFileSync(copy, damaged);

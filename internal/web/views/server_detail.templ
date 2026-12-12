@@ -1167,6 +1167,9 @@ templ backupDownload(operation *ops.Job) {
 	if path, label := operationDownload(operation); path != "" {
 		<p class="inline-actions">
 			<a class="secondary-btn" href={ templ.SafeURL(path) } download>{ label }</a>
+			if id := operation.Result.CheckedCopyID; id != "" {
+				<a class="secondary-btn" href={ detailURL(operation.ServerID, "tab=backups&browse="+id+"&copy=1") }>Browse second copy</a>
+			}
 		</p>
 	}
 }
