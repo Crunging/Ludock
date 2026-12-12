@@ -242,7 +242,8 @@ and uses it if it passes. **Activity** tells you when that happens. The
 original stays as it was.
 
 **Browse files** also downloads single files from a backup without changing
-anything.
+anything. If Ludock finds damage while opening a folder and has a second
+copy on record, choose **Try the second copy** to open the same folder there.
 
 A backup restores onto the same game with the same data folders inside the
 server, such as `/data`. If you moved that data to another volume or host

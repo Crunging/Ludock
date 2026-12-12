@@ -58,6 +58,7 @@ func (s *Server) backupBrowser(r *http.Request, serverID, backupID string, check
 		return &views.BackupBrowser{ServerID: serverID, Error: publicMessage(refused)}
 	}
 	if err != nil {
+		browser.TryCopy = backup.CanTryCopy(err)
 		browser.Error = publicMessage(err)
 		return browser
 	}
