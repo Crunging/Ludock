@@ -10,6 +10,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
@@ -80,6 +81,7 @@ type Container struct {
 	// ConnectPort is the published port for the game's own port, or the
 	// first published port for other images.
 	ConnectPort int
+	AddressHint string
 	Console     *Console
 	ConsoleOff  string
 	// Query asks the game itself whether it answers, or is nil.
@@ -620,22 +622,46 @@ type binding struct {
 	hostIP string
 }
 
-var loopback = regexp.MustCompile(`^127\.`)
-
-// connectPort picks the host port players use. A recognized game counts only
-// a reachable mapping of its own port and protocol: TCP and UDP mappings are
-// independent, and a loopback-only mapping is unreachable for players.
-// Without one no address is offered rather than another port such as RCON.
-func connectPort(bindings []binding, gamePort *games.Port) int {
-	for _, b := range bindings {
-		if b.Public <= 0 || loopback.MatchString(b.hostIP) || b.hostIP == "::1" {
-			continue
-		}
-		if gamePort == nil || (b.Private == gamePort.Port && b.Type == gamePort.Protocol) {
-			return b.Public
+// Only a mapping of the game's own port and protocol can be offered to
+// players. Other ports may be for administration.
+func connectPort(bindings []binding, integration *games.Integration, env map[string]string) (int, string) {
+	var gamePort *games.Port
+	if integration != nil {
+		gamePort = integration.GamePort
+		// These games take players on the status port. A label overriding
+		// just the status check doesn't change where players connect.
+		switch integration.GameType {
+		case "minecraft", "cs2", "enshrouded":
+			port := *gamePort
+			port.Port = integration.Query.QueryPort(env)
+			gamePort = &port
 		}
 	}
-	return 0
+	local := false
+	for _, b := range bindings {
+		if b.Public <= 0 || (gamePort != nil && (b.Private != gamePort.Port || b.Type != gamePort.Protocol)) {
+			continue
+		}
+		if addr, err := netip.ParseAddr(b.hostIP); err == nil && addr.IsLoopback() {
+			local = true
+			continue
+		}
+		return b.Public, ""
+	}
+	switch {
+	case local:
+		return 0, "Only the host computer can reach the published port. If players use a proxy or tunnel, give them its address."
+	case gamePort == nil:
+		return 0, "Docker reports no public port. Check the server’s port mapping."
+	case gamePort.Port == 0:
+		return 0, "The configured game port is invalid. Check that it’s a number from 1 to 65535."
+	}
+	// Only preset numbers are public. A custom port came from the environment.
+	port := "the configured " + strings.ToUpper(gamePort.Protocol) + " game port"
+	if gamePort.Port == integration.GamePort.Port {
+		port = strings.ToUpper(gamePort.Protocol) + " port " + strconv.Itoa(gamePort.Port)
+	}
+	return 0, "Check the port mapping. Ludock found no host port for " + port + "."
 }
 
 func parseLeadingInt(value string) int {
@@ -707,23 +733,15 @@ func toContainer(info *docker.ContainerInspect, own self.Info) (*Container, erro
 	if created, err := time.Parse(time.RFC3339Nano, info.Created); err == nil {
 		container.Created = created.UnixMilli()
 	}
-	if _, present := labels[games.LabelAddress]; present {
-		container.AddressLabel = games.ParseAddress(labels[games.LabelAddress])
-	}
 	env := info.Config.Environment()
-	var gamePort *games.Port
-	if integration := games.Lookup(gameType); integration != nil {
-		gamePort = integration.GamePort
-		// These games take players on the status port. A label overriding
-		// just the status check doesn't change where players connect.
-		switch integration.GameType {
-		case "minecraft", "cs2", "enshrouded":
-			port := *gamePort
-			port.Port = integration.Query.QueryPort(env)
-			gamePort = &port
+	container.ConnectPort, container.AddressHint = connectPort(bindings, games.Lookup(gameType), env)
+	if address, present := labels[games.LabelAddress]; present {
+		container.AddressLabel = games.ParseAddress(address)
+		container.AddressHint = ""
+		if container.AddressLabel == nil {
+			container.AddressHint = "Ludock ignored the invalid address label. Use a host name or IP address with an optional port, without a URL prefix or path."
 		}
 	}
-	container.ConnectPort = connectPort(bindings, gamePort)
 	if adapter := games.ResolveAdapter(gameType, container.Labels); adapter != nil {
 		// A game that announces another way can warn players only while that
 		// way is on.
@@ -1195,7 +1213,7 @@ func (o *Observer) Diagnostics(ctx context.Context) ([]Diagnostic, error) {
 		case invalidIdentity:
 			diagnostic("INVALID_COMPOSE_IDENTITY", "Not added: its Compose labels name a project, service, or replica number but not all three. Fix them where the container is defined.")
 		case eligibility.Eligible && hasAddress && games.ParseAddress(address) == nil:
-			diagnostic("INVALID_ADDRESS_LABEL", "Its ludock.address label is ignored: use a host name or IP address with an optional port, such as play.example.com:25565 or [2001:db8::1]:2456. The detected address is shown instead.")
+			diagnostic("INVALID_ADDRESS_LABEL", "Its ludock.address label is ignored: use a host name or IP address with an optional port, such as play.example.com:25565 or [2001:db8::1]:2456. Ludock uses the detected address if available.")
 		}
 	}
 	return result, nil

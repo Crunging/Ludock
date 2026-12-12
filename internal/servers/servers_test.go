@@ -102,6 +102,7 @@ func TestSecretsFromEnvironment(t *testing.T) {
 	}
 }
 
+// Only a published game port can supply a join address unless the owner sets one.
 func TestAddressLabelAndConnectPorts(t *testing.T) {
 	engine, s := setup(t)
 	id := engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server",
@@ -130,6 +131,8 @@ func TestAddressLabelAndConnectPorts(t *testing.T) {
 		{"factoriotools/factorio", nil, []string{"34197/tcp=0.0.0.0|30000", "34197/udp=0.0.0.0|34197"}, 34197},
 		{"factoriotools/factorio", nil, []string{"34197/udp=127.0.0.1|34197", "34197/tcp=0.0.0.0|34197"}, 0},
 		{"itzg/minecraft-server", nil, []string{"25575/tcp=0.0.0.0|25575"}, 0},
+		{"itzg/minecraft-server", nil, []string{"25565/tcp=::ffff:127.0.0.1|25565"}, 0},
+		{"itzg/minecraft-server", nil, []string{"25565/tcp=::1|25565", "25565/tcp=0.0.0.0|30001"}, 30001},
 		{"itzg/minecraft-server", nil, []string{"25565/tcp=0.0.0.0|30000-30010"}, 0},
 		{"itzg/minecraft-server", nil, []string{"25565/tcp=127.0.0.1|25565", "25565/tcp=::1|25565", "25575/tcp=0.0.0.0|25575"}, 0},
 		{"example/custom-game", map[string]string{"ludock.enable": "true"}, []string{"8080/tcp=127.0.0.1|8080", "7777/udp=|7777"}, 7777},
