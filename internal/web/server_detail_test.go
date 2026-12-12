@@ -13,6 +13,7 @@ import (
 	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
+	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 	"github.com/Crunging/Ludock/internal/ops"
 	"github.com/Crunging/Ludock/internal/schedules"
@@ -50,6 +51,50 @@ func TestServerDetailFollowsGrants(t *testing.T) {
 			t.Error(user.User.Username, want, body)
 		}
 	}
+}
+
+// A health check still starting after its alert gets a warning. The live
+// state clears it even if monitoring hasn't seen the passing check yet.
+func TestSlowStartOnDashboard(t *testing.T) {
+	t.Parallel()
+	p := newPages(t)
+	ctx := context.Background()
+	started := time.Now().Add(-time.Hour)
+	p.engine.Update(p.docker, func(c *fakedocker.Container) {
+		c.State = docker.ContainerState{Running: true, Status: "running",
+			StartedAt: started.UTC().Format(time.RFC3339Nano), Health: &docker.HealthState{Status: "starting"}}
+	})
+	current, err := p.app.Servers.RefreshNow(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		for _, url := range []string{"/fragments/servers", "/servers/" + p.server} {
+			body := p.do("GET", url, p.admin, nil, map[string]string{"HX-Request": "true"}).Body.String()
+			if !strings.Contains(body, want) || strings.Contains(body, "Slow start") != (want == "Slow start") {
+				t.Errorf("%s: expected %s", url, want)
+			}
+		}
+	}
+	check("Starting")
+	if err := p.app.Monitor.Check(ctx, current, started.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	check("Slow start")
+	viewer := p.user("u-viewer", "viewer", db.RoleMember)
+	p.grant(viewer, authz.ServerView)
+	for user, want := range map[*auth.Principal]bool{viewer: false, p.admin: true} {
+		body := p.do("GET", "/servers/"+p.server, user, nil, nil).Body.String()
+		if strings.Contains(body, "/console/"+p.server+"?mode=logs") != want {
+			t.Errorf("startup log link for %s, want %t", user.User.Username, want)
+		}
+	}
+	p.engine.Update(p.docker, func(c *fakedocker.Container) { c.State.Health.Status = "healthy" })
+	if _, err := p.app.Servers.RefreshNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check("Running")
 }
 
 // Monitoring settings need an administrator.

@@ -55,6 +55,9 @@ func (r ServerRow) Status() Status {
 	status := ServerStatus(r.Server.State, r.Server.Health, r.Server.Exit)
 	// The last monitor tick may predate a restart or a fresh game answer.
 	if problem := r.Outage; problem != nil {
+		if problem.State == monitor.Starting && r.Game.Running && r.Server.Health == "starting" {
+			return Status{"Slow start", "attention"}
+		}
 		if problem.State == monitor.NotAnswering && r.Game.Running && r.Game.State == players.NotAnswering {
 			return Status{"Not answering", "failed"}
 		}
