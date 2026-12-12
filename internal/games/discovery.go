@@ -79,7 +79,7 @@ func hasKey(labels map[string]string, key string) bool {
 
 var (
 	hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[-0-9a-zA-Z]{0,61}[0-9a-zA-Z])?)*\.?$`)
-	ipv4Like        = regexp.MustCompile(`^([0-9]+\.){3}[0-9]+\.?$`)
+	numericHost     = regexp.MustCompile(`^[0-9.]+$`)
 )
 
 // ConnectionHost validates the public name or IP address players use and
@@ -96,7 +96,7 @@ func ConnectionHost(value string) (string, bool) {
 		return host, true
 	}
 	// A mistyped IPv4 address also matches the host name pattern.
-	if !ipv4Like.MatchString(host) && hostnamePattern.MatchString(host) {
+	if !numericHost.MatchString(host) && hostnamePattern.MatchString(host) {
 		return host, true
 	}
 	return "", false
