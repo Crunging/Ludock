@@ -385,6 +385,7 @@ func TestUpdatesNeedAdminAndConfirmation(t *testing.T) {
 	// opened earlier, or a forged request, is refused before any image is
 	// pulled, and so is a backup, a restart, a schedule that would back it
 	// up, and resuming one saved while it had folders.
+	p.engine.Update(p.docker, func(c *fakedocker.Container) { c.HostConfig = nil })
 	paused, err := p.app.Schedules.Create(context.Background(), &p.admin.User, p.admin.TokenHash, p.server, schedules.Input{Kind: "recurring",
 		Action: "backup", Time: "08:00", Timezone: "UTC", Days: []int{1}})
 	if err != nil {

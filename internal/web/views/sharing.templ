@@ -14,7 +14,7 @@ type SharingView struct {
 	Paused               bool
 	// ControlsHost: the container can control the host.
 	ControlsHost bool
-	Shares               []authz.Share
+	Shares       []authz.Share
 	// People are enabled members it isn't shared with yet.
 	People        []db.User
 	Error, Notice string
@@ -79,7 +79,9 @@ func ShareCapabilities(level authz.Level, custom []string) (capabilities []authz
 
 func (v SharingView) draftLevel() authz.Level {
 	if v.DraftLevel == "" {
-  if v.ControlsHost { return authz.LevelSee }
+		if v.ControlsHost {
+			return authz.LevelSee
+		}
 		return authz.LevelRun
 	}
 	return v.DraftLevel
