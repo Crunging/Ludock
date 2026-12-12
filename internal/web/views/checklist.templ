@@ -41,6 +41,7 @@ type ChecklistItem struct {
 type ChecklistView struct {
 	Items         []ChecklistItem
 	Notice, Error string
+	KeepResult    bool
 }
 
 // NameList joins up to three names: "A, B, and 2 others".
@@ -124,47 +125,51 @@ func recoveryConfirm(item ChecklistItem) templ.Attributes {
 	}
 }
 
-// Checklist is the "Finish setting up" list; it renders nothing once every
-// item is done or dismissed.
 templ Checklist(v ChecklistView) {
-	if len(v.Items) > 0 || v.Notice != "" || v.Error != "" {
+	if len(v.Items) == 0 {
+		@checklistResult(v)
+	} else {
 		<section class="checklist" aria-labelledby="checklist-title">
 			<div class="checklist__head">
 				<h2 id="checklist-title" class="checklist__title">Finish setting up</h2>
 				// On a phone the list folds to this line, so the servers come first.
-				if len(v.Items) > 0 {
-					<button type="button" class="secondary-btn checklist__toggle" aria-expanded="false" aria-controls="checklist-items" data-expands="checklist">
-						{ intText(len(v.Items)) } left
-						<svg class="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"></path></svg>
-					</button>
-				}
+				<button type="button" class="secondary-btn checklist__toggle" aria-expanded="false" aria-controls="checklist-items" data-expands="checklist">
+					{ intText(len(v.Items)) } left
+					<svg class="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"></path></svg>
+				</button>
 			</div>
-			if v.Notice != "" {
-				@Alert("success", v.Notice)
-			}
-			if v.Error != "" {
-				@Alert("error", v.Error)
-			}
-			if len(v.Items) > 0 {
-				<ul class="checklist__list" id="checklist-items">
-					for _, item := range v.Items {
-						<li class={ "checklist__item", templ.KV("checklist__item--quiet", item.Key == ChecklistTwoFactor) }>
-							<div class="checklist__text">
-								<strong>{ checklistTitle(item.Key) }</strong>
-								<span class="muted">
-									@checklistDetail(item)
-								</span>
-							</div>
-							<div class="checklist__actions">
-								@checklistAction(item)
-								<button type="button" class="text-link checklist__dismiss" hx-post={ "/checklist/" + item.Key + "/dismiss" } hx-target="#checklist" aria-label={ "Dismiss: " + checklistTitle(item.Key) }>Dismiss</button>
-							</div>
-						</li>
-					}
-				</ul>
-			}
+			@checklistResult(v)
+			<ul class="checklist__list" id="checklist-items">
+				for _, item := range v.Items {
+					<li class={ "checklist__item", templ.KV("checklist__item--quiet", item.Key == ChecklistTwoFactor) }>
+						<div class="checklist__text">
+							<strong>{ checklistTitle(item.Key) }</strong>
+							<span class="muted">
+								@checklistDetail(item)
+							</span>
+						</div>
+						<div class="checklist__actions">
+							@checklistAction(item)
+							<button type="button" class="text-link checklist__dismiss" hx-post={ "/checklist/" + item.Key + "/dismiss" } hx-target="#checklist" aria-label={ "Dismiss: " + checklistTitle(item.Key) }>Dismiss</button>
+						</div>
+					</li>
+				}
+			</ul>
 		</section>
 	}
+}
+
+// A live refresh can land just after an action, even the last one on the list.
+// Only another action replaces its result.
+templ checklistResult(v ChecklistView) {
+	<div id="checklist-result" hx-preserve?={ v.KeepResult }>
+		if v.Notice != "" {
+			@Alert("success", v.Notice)
+		}
+		if v.Error != "" {
+			@Alert("error", v.Error)
+		}
+	</div>
 }
 
 templ checklistDetail(item ChecklistItem) {

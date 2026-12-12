@@ -120,9 +120,15 @@ test("a new install lists what's left to set up, and does it in a click", async 
     await expect(checklist).toContainText("Backup plans changed. No schedules were added.");
     await backups.getByRole("button", { name: "Back up every night" }).click();
     await dialog.getByRole("button", { name: "Back up every night" }).click();
+    await expect(backups).toHaveCount(0);
+    // A refresh from the replacement can arrive just after the confirmation.
+    await page.evaluate(() => new Promise(resolve => {
+      const list = document.querySelector("#checklist");
+      list.addEventListener("htmx:finally:request", () => resolve(), { once: true });
+      document.body.dispatchEvent(new Event("refresh", { bubbles: true }));
+    }));
     await expect(checklist.locator(".alert--success")).toHaveText(
       "Nightly backups scheduled: Survival at 04:00, valheim at 04:15 (Europe/Berlin).");
-    await expect(backups).toHaveCount(0);
     await page.getByRole("link", { name: "Survival", exact: true }).click();
     await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
     const schedule = page.locator("#schedule-list tbody tr");

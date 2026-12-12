@@ -333,6 +333,7 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 
 func (s *Server) checklistFragment(w http.ResponseWriter, r *http.Request, request *Request) {
 	v := s.checklistView(r, request)
+	v.KeepResult = true
 	// Reading Docker takes a moment; the account may have changed meanwhile.
 	s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
 }

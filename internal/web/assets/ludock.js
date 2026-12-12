@@ -553,6 +553,9 @@
   document.addEventListener("htmx:before:request", function (event) {
     var ctx = event.detail.ctx, last = ctx.region && shown[ctx.region];
     if (last && last.node === ctx.target) ctx.request.headers["If-None-Match"] = last.tag;
+    // Checklist refreshes preserve this node. An action replaces it, so a
+    // refresh already in flight would bring back a completed suggestion.
+    if (ctx.region === "checklist") ctx.checklistResult = ctx.target.querySelector("#checklist-result");
   });
   // The elements a swap is about to change. A 304 changes none.
   function swapTargets(detail) {
@@ -561,6 +564,8 @@
     }).map(function (task) { return task.target; });
   }
   document.addEventListener("htmx:before:swap", function (event) {
+    var result = event.detail.ctx.checklistResult;
+    if (result && !result.isConnected) event.preventDefault();
     if (!event.defaultPrevented) swapTargets(event.detail).forEach(forget);
   });
   document.addEventListener("htmx:after:swap", function (event) {
