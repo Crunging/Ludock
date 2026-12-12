@@ -168,9 +168,6 @@ templ DetailTitle(name string) {
 templ detailBody(d ServerDetail) {
 	{{ server := d.Row.Server }}
 	@DetailLive(d)
-	if server.SharingPaused {
-		@ConfirmChange(server.ID, server.BindingRevision)
-	}
 	if d.TakeOver != nil {
 		@TakeOverNotice(*d.TakeOver)
 	}
@@ -296,6 +293,9 @@ templ DetailLive(d ServerDetail) {
 		} else {
 			<div class="alert alert--error" role="alert">{ BindingNote(string(server.BindingStatus)) } Controls come back once Docker has exactly one container for it.</div>
 		}
+		if server.SharingPaused && server.BindingStatus == identity.StatusActive {
+			@ConfirmChange(server.ID, server.BindingRevision)
+		}
 		if d.UndoBlocked && d.Admin {
 			@Alert("warning", UndoBlockedNote)
 		} else if d.UndoBlocked {
@@ -317,7 +317,8 @@ templ DetailLive(d ServerDetail) {
 }
 
 templ ConfirmChange(serverID string, revision int64) {
-	<form class="notice-panel stack-form" hx-post={ "/servers/" + serverID + "/confirm-change" } hx-target="#confirm-change-status">
+	// Keep the revision the administrator saw so a second change needs a fresh review.
+	<form id={ "confirm-change-" + serverID } hx-preserve="true" class="notice-panel stack-form" hx-post={ "/servers/" + serverID + "/confirm-change" } hx-target="#confirm-change-status">
 		<h3>This server changed in Docker</h3>
 		<p>
 			Its game or data folders changed. People you shared it with can’t use it, and their schedules wait, until you confirm it’s still the server you meant to share. You can keep using it as usual.
