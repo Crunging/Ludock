@@ -1,11 +1,12 @@
 package games
 
 import (
+	"net/netip"
 	"regexp"
-
-	"github.com/Crunging/Ludock/internal/textutil"
 	"strconv"
 	"strings"
+
+	"github.com/Crunging/Ludock/internal/textutil"
 )
 
 const (
@@ -78,8 +79,7 @@ func hasKey(labels map[string]string, key string) bool {
 
 var (
 	hostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[-0-9a-zA-Z]{0,61}[0-9a-zA-Z])?)*\.?$`)
-	ipv4Pattern     = regexp.MustCompile(`^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$`)
-	ipv6Pattern     = regexp.MustCompile(`^(([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:))$`)
+	ipv4Like        = regexp.MustCompile(`^([0-9]+\.){3}[0-9]+\.?$`)
 )
 
 // ConnectionHost validates the public name or IP address players use and
@@ -89,10 +89,14 @@ func ConnectionHost(value string) (string, bool) {
 	if len(host) > 253 || host == "" {
 		return "", false
 	}
-	if ipv4Pattern.MatchString(host) || ipv6Pattern.MatchString(host) {
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") && strings.Contains(host, ":") {
+		host = strings.TrimSpace(host[1 : len(host)-1])
+	}
+	if addr, err := netip.ParseAddr(host); err == nil && addr.Zone() == "" {
 		return host, true
 	}
-	if length := len(strings.TrimSuffix(host, ".")); length >= 1 && length <= 253 && hostnamePattern.MatchString(host) {
+	// A mistyped IPv4 address also matches the host name pattern.
+	if !ipv4Like.MatchString(host) && hostnamePattern.MatchString(host) {
 		return host, true
 	}
 	return "", false
@@ -104,10 +108,7 @@ type Address struct {
 	Port int // 0 when absent
 }
 
-var (
-	bracketedAddress = regexp.MustCompile(`^\[([^\]]+)\](?::([0-9]+))?$`)
-	hostAndPort      = regexp.MustCompile(`^([^:\[\]]+):([0-9]+)$`)
-)
+var hostAndPort = regexp.MustCompile(`^(\[[^\]]+\]|[^:\[\]]+):([0-9]+)$`)
 
 // ParseAddress reads ludock.address: a host name or IP address with an
 // optional port, such as mc.example.com, 203.0.113.10:30000, or
@@ -119,15 +120,8 @@ func ParseAddress(value string) *Address {
 		return nil
 	}
 	host, port := text, ""
-	bracketed := false
-	if match := bracketedAddress.FindStringSubmatch(text); match != nil {
-		host, port, bracketed = match[1], match[2], true
-	} else if match := hostAndPort.FindStringSubmatch(text); match != nil {
+	if match := hostAndPort.FindStringSubmatch(text); match != nil {
 		host, port = match[1], match[2]
-	}
-	// Brackets only ever wrap IPv6 addresses.
-	if bracketed && !strings.Contains(host, ":") {
-		return nil
 	}
 	parsed, ok := ConnectionHost(host)
 	if !ok {

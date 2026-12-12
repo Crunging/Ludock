@@ -10,18 +10,20 @@ import (
 
 func TestParseAddress(t *testing.T) {
 	for input, want := range map[string]Address{
-		" Play.Example.com ": {"play.example.com", 0},
-		"203.0.113.10:30000": {"203.0.113.10", 30000},
-		"[2001:db8::1]:2456": {"2001:db8::1", 2456},
-		"[2001:db8::1]":      {"2001:db8::1", 0},
-		"2001:db8::1":        {"2001:db8::1", 0},
+		" Play.Example.com ":        {"play.example.com", 0},
+		"203.0.113.10:30000":        {"203.0.113.10", 30000},
+		"[2001:db8::1]:2456":        {"2001:db8::1", 2456},
+		"[2001:db8::1]":             {"2001:db8::1", 0},
+		"2001:db8::1":               {"2001:db8::1", 0},
+		"[::ffff:192.0.2.24]:25565": {"::ffff:192.0.2.24", 25565},
 	} {
 		if got := ParseAddress(input); got == nil || *got != want {
 			t.Errorf("%q: %+v", input, got)
 		}
 	}
 	for _, invalid := range []string{"", "https://play.example.com", "play.example.com:0", "play.example.com:65536",
-		"play.example.com:25565/udp", "[play.example.com]:25565", "two words", "host:port:1"} {
+		"play.example.com:25565/udp", "[play.example.com]:25565", "two words", "host:port:1",
+		"192.168.1.256:25565", "[fe80::1%eth0]:2456"} {
 		if got := ParseAddress(invalid); got != nil {
 			t.Errorf("%q: %+v", invalid, got)
 		}
