@@ -395,7 +395,11 @@ func (s *Service) listViews(ctx context.Context, actor *db.SessionUser, current 
 	return views, nil
 }
 
-type Name struct{ ID, DisplayName string }
+type Name struct {
+	ID, DisplayName string
+	BindingStatus   identity.Status
+	SharingPaused   bool
+}
 
 // Names lists the servers the actor may view from saved metadata, without
 // the summaries a View reads.
@@ -411,7 +415,8 @@ func (s *Service) Names(ctx context.Context, actor *db.SessionUser) ([]Name, err
 	var names []Name
 	for _, server := range logical {
 		if slices.Contains(permissions[server.ID], authz.ServerView) {
-			names = append(names, Name{server.ID, server.DisplayName})
+			names = append(names, Name{ID: server.ID, DisplayName: server.DisplayName,
+				BindingStatus: server.Status, SharingPaused: server.SharingPaused})
 		}
 	}
 	return names, nil

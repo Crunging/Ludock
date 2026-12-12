@@ -117,7 +117,10 @@ test("a new game pauses shared access until an administrator confirms it", async
     await expect(friend.getByText("No servers shared with you yet")).toHaveCount(0);
     await expect(friend.getByText(/valheim|folder/i)).toHaveCount(0);
 
-    await adminPage.locator(".section-tabs").getByRole("link", { name: "Overview" }).click();
+    await adminPage.goto("/users");
+    const shared = adminPage.getByRole("list", { name: "Servers shared with friend" });
+    await expect(shared).toContainText("enshrouded Custom · Sharing paused");
+    await shared.getByRole("link", { name: "enshrouded" }).click();
     await notice.getByRole("button", { name: "Confirm and restore access" }).click();
     await expect(adminPage.locator(".notice-panel")).toHaveCount(0);
 
@@ -133,6 +136,7 @@ test("a new game pauses shared access until an administrator confirms it", async
     // Deleting the friend stops their schedule until an administrator saves
     // it, which makes it theirs.
     await adminPage.goto("/users");
+    await expect(shared).toHaveText("enshrouded Custom");
     await adminPage.locator(".user-row", { hasText: "friend" }).getByRole("button", { name: "Delete" }).click();
     const confirm = adminPage.getByRole("dialog", { name: "Delete friend?" });
     await expect(confirm).toContainText("Their schedule stops until an administrator saves it again.");

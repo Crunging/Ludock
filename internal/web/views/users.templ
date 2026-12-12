@@ -6,6 +6,8 @@ import (
 
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
+	"github.com/Crunging/Ludock/internal/identity"
+	"github.com/Crunging/Ludock/internal/servers"
 )
 
 type UsersView struct {
@@ -28,8 +30,21 @@ type UsersView struct {
 
 // Reach is one server shared with a member.
 type Reach struct {
-	ServerID, Name string
-	Level          authz.Level
+	Server servers.Name
+	Level  authz.Level
+}
+
+func (r Reach) access() string {
+	level := LevelName(r.Level)
+	switch {
+	case r.Server.BindingStatus == identity.StatusMissing:
+		return level + " · Server unavailable"
+	case r.Server.BindingStatus == identity.StatusAmbiguous:
+		return level + " · Multiple containers match"
+	case r.Server.SharingPaused:
+		return level + " · Sharing paused"
+	}
+	return level
 }
 
 // LinkResult is a new invite or reset link for the administrator to send.
@@ -188,7 +203,7 @@ templ userRow(u UsersView, user db.User) {
 			} else {
 				<ul aria-label={ "Servers shared with " + user.Username }>
 					for _, reach := range u.Reach[user.ID] {
-						<li><a href={ "/servers/" + reach.ServerID + "?tab=sharing" }>{ reach.Name }</a> <span class="muted">{ LevelName(reach.Level) }</span></li>
+						<li><a href={ "/servers/" + reach.Server.ID + "?tab=sharing" }>{ reach.Server.DisplayName }</a> <span class="muted">{ reach.access() }</span></li>
 					}
 				</ul>
 			}
