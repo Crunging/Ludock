@@ -1,4 +1,6 @@
-import { test, expect, asAdmin, serverRow, expectOffline, fake } from "./fixtures.mjs";
+import { join } from "node:path";
+import { observe } from "../parity/observe.mjs";
+import { test, expect, asAdmin, serverRow, expectOffline, dockerAction, fake } from "./fixtures.mjs";
 
 asAdmin();
 
@@ -108,16 +110,25 @@ test("a refresh queued behind another is checked against what that one showed", 
   await page.unroute(/\/fragments\/servers(\?|$)/);
 });
 
-test("an action Docker fails to carry out says so in Needs attention and its Activity", async ({ page }) => {
+test("an action Docker fails to carry out says so in Needs attention and its Activity", async ({ page, ownServer }) => {
+  // A retry shares the installation and would see the earlier failure.
+  await dockerAction(ownServer.container, "stop");
   await page.goto("/");
-  const valheim = serverRow(page, "valheim");
-  await fake("/fake/fault", { match: "^POST .*/containers/[^/]+/start$", status: "500", count: "1" });
+  const row = serverRow(page, ownServer.name);
+  const start = row.getByRole("button", { name: "Start", exact: true });
+  await expect.poll(async () => {
+    await refreshList(page);
+    return start.isVisible();
+  }).toBe(true);
+  // A player check can start a helper before the click reaches Docker.
+  const id = await observe(join(process.env.LUDOCK_E2E_DIR, "docker", "docker.sock"), ownServer.container).id();
+  await fake("/fake/fault", { match: `^POST .*/containers/${id}/start$`, status: "500", count: "1" });
   try {
-    await valheim.getByRole("button", { name: "Start" }).click();
+    await start.click();
     const attention = page.locator("#attention");
     await expect(attention).toContainText("Start failed");
-    await expect(valheim).toContainText("Stopped");
-    await attention.getByRole("link", { name: "Review activity: valheim, Start failed" }).click();
+    await expect(row).toContainText("Stopped");
+    await attention.getByRole("link", { name: `Review activity: ${ownServer.name}, Start failed` }).click();
     await expect(page.locator("#selected-operation")).toContainText("Docker reported an error, so this stopped.");
   } finally {
     await fake("/fake/fault", { clear: "1" });
