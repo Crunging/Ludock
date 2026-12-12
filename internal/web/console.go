@@ -6,13 +6,16 @@ import (
 
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/ops"
+	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/web/views"
 )
 
 // consolePage shows Docker logs, a game console, or an administrator shell.
 // The socket authorizes on its own; the page only decides what to offer.
 func (s *Server) consolePage(w http.ResponseWriter, r *http.Request, request *Request) {
-	snapshot, err := s.App.Servers.Summary(r.Context(), request.User(), r.PathValue("id"))
+	// The console doesn't follow server events. A stale stopped state
+	// would leave commands disabled even after a reload.
+	snapshot, err := s.App.Servers.Snapshot(r.Context(), request.User(), r.PathValue("id"), servers.SnapshotOptions{Fresh: true})
 	if err != nil {
 		s.fail(w, r, request, err)
 		return
