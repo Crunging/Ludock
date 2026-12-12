@@ -619,7 +619,8 @@ func rootList(roots []backups.Root) string {
 
 func (b BackupBrowser) values(path string) url.Values {
 	values := url.Values{"root": {b.Root.ID}}
-	if b.CopyOnly {
+	// The original can reappear at the right size with damaged contents.
+	if b.CopyOnly || b.Backup.FromCopy {
 		values.Set("copy", "1")
 	}
 	if path != "" {

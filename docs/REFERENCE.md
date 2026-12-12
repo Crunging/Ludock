@@ -465,9 +465,11 @@ the original before it's named `<id>.tar`.
   game running and records the result in **Activity**. If the second copy
   passes, choose **Browse second copy** or **Download second copy** in the
   result. Both read only the second copy, including files downloaded while
-  browsing it. The regular **Download** and **Browse files** still use the
-  original when it's the right size, even if it's damaged. Browsing and
-  downloading don't repeat the checksum check.
+  browsing it. From the backup list, **Download** and **Browse files** use
+  the original when it's the right size, even if it's damaged. If the browser
+  opens the second copy, folder links and file downloads keep using that
+  copy even if the original comes back. Browsing and downloading don't
+  repeat the checksum check.
   If the backup disk is lost, choose the second folder as the backup folder.
   If the whole host is lost,
   [restore Ludock's data](#restore-ludocks-data)
