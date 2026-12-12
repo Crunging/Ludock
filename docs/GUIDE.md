@@ -140,9 +140,11 @@ link beside the address. Everyone you share the server with can read it.
 **Custom** picks exactly which of those actions someone has. Restoring,
 downloading, and deleting backups, updates, the Shell, monitoring settings, and
 adding or removing servers stay with administrators. Changes to sharing take
-effect at once, including in pages and consoles the person has open. To change
-or end it, use the same tab: pick a new level and choose **Save**, or choose
-**Stop sharing**.
+effect at once, including in pages and consoles the person has open.
+
+On **Sharing**, pick a new level and choose **Save**, or choose **Stop sharing**.
+If someone changed or removed the person's access while the tab was open,
+**Save** shows the current list so you can review it.
 
 ### Get alerts
 

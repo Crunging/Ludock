@@ -194,9 +194,13 @@ func (s *Service) UserGrants(ctx context.Context, userID string) ([]Grant, error
 // UserGrant reads one assignment without treating binding availability as
 // revocation.
 func (s *Service) UserGrant(ctx context.Context, userID, serverID string) (*Grant, error) {
+	return userGrant(ctx, s.DB, userID, serverID)
+}
+
+func userGrant(ctx context.Context, q db.RowQueryer, userID, serverID string) (*Grant, error) {
 	var capabilities string
 	grant := Grant{ServerID: serverID}
-	err := s.DB.QueryRowContext(ctx, "SELECT capabilities_json, updated_at FROM server_grants WHERE user_id=? AND server_id=?",
+	err := q.QueryRowContext(ctx, "SELECT capabilities_json, updated_at FROM server_grants WHERE user_id=? AND server_id=?",
 		userID, serverID).Scan(&capabilities, &grant.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -575,11 +579,30 @@ func (s *Service) Sharing(ctx context.Context, serverID string) ([]Share, error)
 // actor's session and administrator role are rechecked inside the
 // transaction.
 func (s *Service) Share(ctx context.Context, actor *db.SessionUser, tokenHash, userID, serverID string, capabilities []Capability) error {
+	return s.ShareFrom(ctx, actor, tokenHash, userID, serverID, nil, capabilities)
+}
+
+// ShareFrom checks the access shown when the form opened. An empty slice
+// expects no access. A nil slice skips the check for an explicit removal.
+func (s *Service) ShareFrom(ctx context.Context, actor *db.SessionUser, tokenHash, userID, serverID string, previous, capabilities []Capability) error {
 	administrator, err := s.AssertAdministrator(ctx, actor)
 	if err != nil {
 		return err
 	}
 	err = s.DB.AdminMutation(ctx, administrator.ID, tokenHash, db.Now(), func(tx *sql.Tx) error {
+		if previous != nil {
+			grant, err := userGrant(ctx, tx, userID, serverID)
+			if err != nil {
+				return err
+			}
+			var current []Capability
+			if grant != nil {
+				current = grant.Capabilities
+			}
+			if !slices.Equal(current, previous) {
+				return apperr.New("SHARING_CHANGED", 409, "This person’s access changed. Review the current list before saving again.")
+			}
+		}
 		return s.ShareIn(ctx, tx, administrator.ID, userID, serverID, capabilities)
 	})
 	if err != nil {
