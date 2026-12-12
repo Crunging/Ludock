@@ -648,11 +648,12 @@ func connectPort(bindings []binding, integration *games.Integration, env map[str
 		}
 		return b.Public, ""
 	}
+	const automatic = " Docker shows automatically assigned ports only while the server runs."
 	switch {
 	case local:
 		return 0, "Only the host computer can reach the published port. If players use a proxy or tunnel, give them its address."
 	case gamePort == nil:
-		return 0, "Docker reports no public port. Check the server’s port mapping."
+		return 0, "Docker reports no public port." + automatic
 	case gamePort.Port == 0:
 		return 0, "The configured game port is invalid. Check that it’s a number from 1 to 65535."
 	}
@@ -661,7 +662,7 @@ func connectPort(bindings []binding, integration *games.Integration, env map[str
 	if gamePort.Port == integration.GamePort.Port {
 		port = strings.ToUpper(gamePort.Protocol) + " port " + strconv.Itoa(gamePort.Port)
 	}
-	return 0, "Check the port mapping. Ludock found no host port for " + port + "."
+	return 0, "Ludock found no mapping for " + port + "." + automatic
 }
 
 func parseLeadingInt(value string) int {

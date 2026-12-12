@@ -4606,7 +4606,7 @@ func addressHelp(server servers.View, admin bool) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 407, "</p><p>If players already connect, set the <code>ludock.address</code> label to the address they use (for example, <code>play.example.com:30000</code>) and recreate the container. This only changes what Ludock displays.</p></details></dd>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 407, "</p><p>For host networking, a proxy or another address, set the <code>ludock.address</code> label to what players type (for example, <code>play.example.com:30000</code>) and recreate the container. This only changes what Ludock displays.</p></details></dd>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
