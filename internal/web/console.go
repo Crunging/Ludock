@@ -25,7 +25,7 @@ func (s *Server) consolePage(w http.ResponseWriter, r *http.Request, request *Re
 	if snapshot.DiscoveryUnavailable {
 		c.Unavailable = "Ludock can’t reach this server right now."
 	} else {
-		c.Unavailable = views.BindingNote(string(view.BindingStatus))
+		c.Unavailable = views.BindingNote(view.BindingStatus, view.UnrecognizedImage)
 	}
 	if can(view, authz.LogsRead) {
 		c.Modes = append(c.Modes, "logs")

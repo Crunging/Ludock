@@ -188,6 +188,18 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   await enshrouded.getByRole("button", { name: "Add enshrouded" }).click();
   await expect(serverRow(page, "enshrouded")).toContainText("Enshrouded");
 
+  // An image change can take a server out of automatic discovery.
+  await openServer(page, "valheim");
+  try {
+    await fake("/fake/recreate", { container: "valheim", image: "example.local/custom:latest" });
+    await expect(page.locator("#detail-live")).toContainText("Ludock doesn’t recognize its image");
+    await page.getByRole("link", { name: "Review containers" }).click();
+    await expect(page.locator(".needs-attention")).toContainText("Image not recognized");
+    await expect(candidate(page.locator("#add-servers"), "valheim").getByRole("button", { name: "Add valheim" })).toBeVisible();
+  } finally {
+    await fake("/fake/recreate", { container: "valheim", image: "lloesche/valheim-server" });
+  }
+
   // Leave the fleet as other journeys expect it.
   await openServer(page, "satisfactory");
   await page.getByRole("button", { name: "Remove from Ludock" }).click();

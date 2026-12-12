@@ -116,11 +116,12 @@ func TestAddServerRefusesForgedRequests(t *testing.T) {
 // A standalone container renamed in Docker is a new server, and the old one
 // is missing with a member's grant and schedule, a backup, and finished
 // work. Its page and Needs attention suggest the new server when it has the
-// same game and data folders; the move gives it everything, the old server
-// leaves Ludock, and its work shows in the new server's Activity. A new
-// server with its own schedule or grant for the same person keeps its own;
-// a moved schedule that also backs up first is kept beside the new server's
-// at the same time, and the result says so.
+// same game and data folders unless Docker still lists the original name.
+// The move gives it everything, the old server leaves Ludock, and its work
+// shows in the new server's Activity. A new server with a schedule or grant
+// for the same person keeps its own. A moved schedule that also backs up
+// first is kept beside the new server's at the same time, and the result
+// says so.
 // One with other data folders, or two with none, is offered only by name:
 // moved sharing waits for a confirmation that a page opened before the move
 // can't give, and the backups say the data lived elsewhere. Work on
@@ -135,7 +136,7 @@ func TestRenamedServerTakesOver(t *testing.T) {
 		name string
 		// data moves the renamed container's data to another host folder;
 		// bare gives the server none.
-		data, bare bool
+		data, bare, originalPresent bool
 		// before runs once the renamed server is found; it returns who moves.
 		before func(t *testing.T, p *pages, member *auth.Principal, renamed string) *auth.Principal
 		status int
@@ -168,6 +169,7 @@ func TestRenamedServerTakesOver(t *testing.T) {
 				t.Fatal(details)
 			}
 		}},
+		{name: "original still present with a custom image", originalPresent: true, status: http.StatusOK},
 		{name: "new server has its own", status: http.StatusOK,
 			before: func(t *testing.T, p *pages, member *auth.Principal, renamed string) *auth.Principal {
 				if _, err := p.app.Schedules.CreateAsAdmin(ctx, &p.admin.User, p.admin.TokenHash, renamed, -1, restart); err != nil {
@@ -294,6 +296,9 @@ func TestRenamedServerTakesOver(t *testing.T) {
 				rename.Set("mount", "/config="+elsewhere)
 			}
 			p.engine.Recreate(p.docker, rename)
+			if test.originalPresent {
+				p.engine.AddContainer(fakedocker.GameOptions{Name: "valheim", Image: "example.local/custom:latest", Mounts: mounts})
+			}
 			if _, err := p.app.Servers.RefreshNow(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -302,7 +307,7 @@ func TestRenamedServerTakesOver(t *testing.T) {
 			suggested := "Looks like it was renamed to valheim-world"
 			page := p.do("GET", "/servers/"+p.server, p.admin, nil, nil).Body.String()
 			attention := p.do("GET", "/fragments/attention", p.admin, nil, map[string]string{"HX-Request": "true"}).Body.String()
-			offered := !test.data && !test.bare
+			offered := !test.data && !test.bare && !test.originalPresent
 			if renamed == "" || strings.Contains(page, suggested) != offered || strings.Contains(attention, suggested) != offered ||
 				!strings.Contains(page, `value="`+renamed+`"`) {
 				t.Fatal(renamed, page, attention)

@@ -209,6 +209,9 @@ type Observer struct {
 
 	mu          sync.Mutex
 	inspections map[string]inspection
+	// An image change can hide a container that Docker still lists. Its
+	// external identity is a hint for the owner, never a binding.
+	unrecognized map[string]bool
 	// images are the references containers listed by image ID were created
 	// from, by container ID.
 	images map[string]string
@@ -352,6 +355,12 @@ func IsImageID(image string) bool {
 	return len(id) >= 12 && len(id) <= 64 && strings.Trim(id, "0123456789abcdef") == ""
 }
 
+func (o *Observer) UnrecognizedImage(external string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.unrecognized[external]
+}
+
 // List observes every eligible container. A failure of any inspection other
 // than a vanished or forbidden container fails the whole listing, so callers
 // never reconcile a partial snapshot.
@@ -369,10 +378,18 @@ func (o *Observer) List(ctx context.Context) ([]Observed, error) {
 		return nil, err
 	}
 	var eligible []docker.ContainerSummary
+	unrecognized := map[string]bool{}
 	for _, container := range containers {
-		labels, _ := summaryCandidate(container).withChoice(choices)
-		if games.Evaluate(container.Image, labels).Eligible && !isReplacement(container.Names) {
+		if isReplacement(container.Names) {
+			continue
+		}
+		c := summaryCandidate(container)
+		labels, _ := c.withChoice(choices)
+		decision := games.Evaluate(container.Image, labels)
+		if decision.Eligible {
 			eligible = append(eligible, container)
+		} else if decision.Reason == games.ReasonUnrecognizedImage && c.unaddable() == "" {
+			unrecognized[c.external()] = true
 		}
 	}
 	o.mu.Lock()
@@ -428,7 +445,7 @@ func (o *Observer) List(ctx context.Context) ([]Observed, error) {
 	}
 	// Removed containers leave the cache with each complete listing.
 	o.mu.Lock()
-	o.inspections = current
+	o.inspections, o.unrecognized = current, unrecognized
 	o.mu.Unlock()
 	var observed []Observed
 	for _, result := range results {

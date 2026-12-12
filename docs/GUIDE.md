@@ -68,6 +68,10 @@ its **Overview**. The container keeps running. Before you add it back,
 Ludock kept, and how many people can regain access. If the game or data
 folders changed, sharing waits for your confirmation.
 
+If a server goes missing after you change its image, open its page. When
+Docker still lists a matching container with an image Ludock doesn't recognize,
+choose **Review containers**, check the game, and choose **Add**.
+
 A server missing in Docker can be removed only once its backups are deleted
 or moved to the server it became. To remove a server labeled
 `ludock.enable: "true"`, set the label to `"false"` where the container is
