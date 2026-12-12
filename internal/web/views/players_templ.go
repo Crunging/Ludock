@@ -730,7 +730,7 @@ func GameFact(g GameView, overdue bool) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		case overdue && !g.Health:
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 71, "<span>No answer since startup</span> <span class=\"muted\">Check the server logs. If the game is ready, check that its status query is on and uses the right port.</span>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 71, "<span>No answer since startup</span> <span class=\"muted\">The game may still be loading. If it’s ready, its status query may be off or using the wrong port.</span>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

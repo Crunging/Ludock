@@ -773,9 +773,7 @@ templ AvailabilityStatus(d ServerDetail) {
 		}
 		if described.OutageSince != 0 {
 			<p class="section-note">
-				if a.State.LastState == monitor.Starting {
-					Check the server logs if startup takes longer than usual.
-				} else if a.State.LastState == monitor.DockerUnavailable {
+				if a.State.LastState == monitor.DockerUnavailable {
 					Ludock can’t reach Docker to check this server.
 					if d.Admin {
 						<a class="text-link" href="/settings/system">Check the connection</a>
@@ -803,7 +801,7 @@ func outageAdvice(row ServerRow) (lead, logs, tail string) {
 	case "running":
 		// The outage lasts until a run shows the server stays up.
 		if row.Server.Health != "starting" && row.Server.Health != "unhealthy" {
-			return "It’s running again. Ludock is waiting to see that it stays up.", "", ""
+			return "It’s running now. Ludock is waiting to see that it stays up.", "", ""
 		}
 		what, act = "It’s running, but its health check hasn’t passed.", ""
 	case "restarting":
