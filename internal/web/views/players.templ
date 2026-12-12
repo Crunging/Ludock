@@ -100,7 +100,7 @@ templ PlayersCell(p PlayersView) {
 
 // PlayersFact is the overview's players entry: a count, the server's
 // capacity drawn as one block per player slot, and the names.
-templ PlayersFact(p PlayersView) {
+templ PlayersFact(p PlayersView, admin bool) {
 	<div class="overview-players">
 		<dt>Online now</dt>
 		<dd>
@@ -113,7 +113,9 @@ templ PlayersFact(p PlayersView) {
 					<span class="muted">Checking who’s online…</span>
 				case p.Reading.Failed:
 					<span>Couldn’t read players</span>
-					if p.Console != "" {
+					if admin && p.Reading.ConsoleProblem != "" {
+						<span class="muted">{ strings.TrimSuffix(p.Reading.ConsoleProblem, ".") }. Checked @Time(p.Reading.CheckedAt, "plain", "")</span>
+					} else if p.Console != "" {
 						<span class="muted">Ludock reads them over the game console. Check that it’s on and works. Checked @Time(p.Reading.CheckedAt, "plain", "")</span>
 					} else {
 						<span class="muted">Ludock counts them with the game’s status check, which hasn’t said how many are online. Checked @Time(p.Reading.CheckedAt, "plain", "")</span>

@@ -115,6 +115,31 @@ func (g *playerGame) grantOn(principal *auth.Principal, capabilities ...authz.Ca
 	}
 }
 
+// A bad console label leaves the count unknown. Only the administrator gets
+// the explanation, even when a friend can send commands.
+func TestPlayerListConsoleAdvice(t *testing.T) {
+	t.Parallel()
+	g := newPlayerGame(t)
+	operator := g.user("u-operator", "operator", db.RoleMember)
+	g.grantOn(operator, authz.ServerView, authz.ConsoleExecute)
+	g.engine.Recreate("mc", url.Values{"label": {"ludock.query=disabled", "ludock.console.password-env=PRIVATE_VARIABLE"}})
+	if _, err := g.app.Servers.RefreshNow(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	g.readPlayers()
+	for _, actor := range []*auth.Principal{g.admin, operator} {
+		page := g.do("GET", "/fragments/servers/"+g.server+"/overview", actor, nil, map[string]string{"HX-Request": "true"})
+		body := page.Body.String()
+		advice := strings.Contains(body, "The console password variable is empty or not set")
+		if page.Code != http.StatusOK || !strings.Contains(body, "Couldn’t read players") || advice != (actor == g.admin) {
+			t.Fatal(actor.User.Role, page.Code, "console advice shown", advice)
+		}
+		if strings.Contains(body, "PRIVATE_VARIABLE") || strings.Contains(body, "rcon-secret") {
+			t.Fatal("overview exposed a console setting")
+		}
+	}
+}
+
 // Someone who may see a server but not use its console can't act on its
 // players, and a request with a name the game doesn't take, or an action it
 // doesn't have, sends nothing at all.

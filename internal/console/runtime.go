@@ -132,14 +132,16 @@ var (
 	errNotRunning = apperr.New("SERVER_NOT_RUNNING", 409, "The game server must be running to accept console commands")
 )
 
-// PasswordUnreadable is the code of a console password file Ludock can't
-// read, which a game that writes it as it starts may yet write.
-const PasswordUnreadable = "CONSOLE_PASSWORD_UNREADABLE"
+const (
+	NotConfigured = "CONSOLE_NOT_CONFIGURED"
+	// A game that writes its password file as it starts may yet write it.
+	PasswordUnreadable = "CONSOLE_PASSWORD_UNREADABLE"
+)
 
 // notConfigured explains a console setting the owner must fix. Its message
 // is shown in the console, so it never includes a label or environment value.
 func notConfigured(message string) error {
-	return apperr.New("CONSOLE_NOT_CONFIGURED", 409, message)
+	return apperr.New(NotConfigured, 409, message)
 }
 
 func IsTimeout(err error) bool {
