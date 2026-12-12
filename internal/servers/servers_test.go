@@ -405,8 +405,8 @@ func TestStopTimeouts(t *testing.T) {
 	}
 }
 
-// Reads reuse a discovery from the last moments; a Docker write by Ludock,
-// a forced refresh, or the window passing discovers again. Viewers of one
+// A Docker write by Ludock, a forced refresh or the window passing ends
+// reuse of a recent discovery, even if the new one fails. Viewers of one
 // container share a stats sample.
 func TestRefreshReusesRecentDiscovery(t *testing.T) {
 	engine, s := setup(t)
@@ -451,7 +451,20 @@ func TestRefreshReusesRecentDiscovery(t *testing.T) {
 	if listings() != 4 {
 		t.Fatal("reused an expired discovery")
 	}
+	if err := engine.AddFault("^GET .*/containers/json", 500, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RefreshNow(ctx); err == nil {
+		t.Fatal("missed Docker outage")
+	}
+	if _, err := s.Refresh(ctx); err == nil {
+		t.Fatal("reused a discovery after Docker stopped answering")
+	}
+	engine.ClearFaults()
 	engine.Update(id, func(c *fakedocker.Container) { c.State.Status = "running"; c.State.Running = true })
+	if current, err := s.Refresh(ctx); err != nil || current[id].State != "running" {
+		t.Fatal("missed recovery", current[id].State, err)
+	}
 	allow := func(identity.Observation) error { return nil }
 	for range 2 {
 		if _, err := s.Observer.Stats(ctx, id, allow); err != nil {

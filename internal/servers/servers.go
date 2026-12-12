@@ -125,8 +125,11 @@ func (s *Service) discover(ctx context.Context, current *refresh) {
 	defer func() {
 		s.mu.Lock()
 		s.running = nil
+		// After a failure, reusing an older success can bring back stale controls.
 		if current.err == nil {
 			s.last = current
+		} else {
+			s.last = nil
 		}
 		s.mu.Unlock()
 		close(current.done)
