@@ -170,8 +170,9 @@ func backsUp(schedule schedules.Schedule) bool {
 	return schedule.Kind == "recurring" && (schedule.Action == "backup" || (schedule.Action == "restart" && schedule.CreateBackup))
 }
 
-type backupTarget struct {
+type checklistTarget struct {
 	ID, Name, Time string
+	Revision       int64
 	// Warn and Wait: a schedule can warn this server's players and wait
 	// for them to leave.
 	Warn, Wait bool
@@ -180,17 +181,31 @@ type backupTarget struct {
 	Suspended bool
 }
 
-// A new server can shift the times, and a recreation can change player checks.
-func (t backupTarget) confirmation() string {
-	return fmt.Sprintf("%s/%s/%t/%t", t.ID, t.Time, t.Warn, t.Wait)
+// A replacement can keep a server's name and ID while changing its game or data.
+func (t checklistTarget) confirmation() string {
+	key := fmt.Sprintf("%s/%d", t.ID, t.Revision)
+	if t.Time == "" {
+		return key
+	}
+	return fmt.Sprintf("%s/%s/%t/%t", key, t.Time, t.Warn, t.Wait)
+}
+
+func confirmedTargets(targets []checklistTarget, confirmed []string) []checklistTarget {
+	targets = slices.DeleteFunc(targets, func(target checklistTarget) bool {
+		return target.Suspended || !slices.Contains(confirmed, target.confirmation())
+	})
+	if len(targets) != len(confirmed) {
+		return nil
+	}
+	return targets
 }
 
 // backupTargets assigns times only to servers that need a new schedule.
-func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []servers.View) ([]backupTarget, error) {
+func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []servers.View) ([]checklistTarget, error) {
 	if settings, _, err := s.App.Backups.SavedSettings(ctx); err != nil || settings == nil {
 		return nil, err
 	}
-	var targets []backupTarget
+	var targets []checklistTarget
 	var taken []string
 	for _, view := range all {
 		list, err := s.App.Schedules.List(ctx, user, view.ID)
@@ -209,7 +224,7 @@ func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []
 			}
 		}
 		if !covered && view.BindingStatus == "active" && canBeBackedUp(&view) && view.Can(authz.BackupsCreate) {
-			targets = append(targets, backupTarget{ID: view.ID, Name: view.DisplayName, Warn: canWarn(&view),
+			targets = append(targets, checklistTarget{ID: view.ID, Revision: view.BindingRevision, Name: view.DisplayName, Warn: canWarn(&view),
 				Wait: s.App.Players.Source.Lists(view.Container), Suspended: suspended})
 		}
 	}
@@ -224,8 +239,8 @@ func (s *Server) backupTargets(ctx context.Context, user *db.SessionUser, all []
 
 // recoveryTargets lists the monitored servers, not paused for maintenance,
 // whose game can say it is answering and that don't restart automatically yet.
-func (s *Server) recoveryTargets(ctx context.Context, all []servers.View) ([]backupTarget, error) {
-	var targets []backupTarget
+func (s *Server) recoveryTargets(ctx context.Context, all []servers.View) ([]checklistTarget, error) {
+	var targets []checklistTarget
 	for _, view := range all {
 		if view.BindingStatus != "active" || !monitor.RecoveryOffered(view.Container) {
 			continue
@@ -235,7 +250,7 @@ func (s *Server) recoveryTargets(ctx context.Context, all []servers.View) ([]bac
 			return nil, err
 		}
 		if availability.Policy.Enabled && !availability.Policy.Maintenance && !availability.Policy.Recover {
-			targets = append(targets, backupTarget{ID: view.ID, Name: view.DisplayName})
+			targets = append(targets, checklistTarget{ID: view.ID, Revision: view.BindingRevision, Name: view.DisplayName})
 		}
 	}
 	return targets, nil
@@ -291,7 +306,7 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 		if targets, err := s.recoveryTargets(ctx, all); err == nil {
 			for _, target := range targets {
 				state.Unrecovered = append(state.Unrecovered, target.Name)
-				state.RecoveryOptions = append(state.RecoveryOptions, views.ConfirmOption{Name: target.ID, Label: target.Name, Checked: true})
+				state.RecoveryOptions = append(state.RecoveryOptions, views.ConfirmOption{Name: target.confirmation(), Label: target.Name, Checked: true})
 			}
 		}
 		// Players see the page's host until an address is saved.
@@ -341,11 +356,7 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 	}
 	checklistBackups.Lock()
 	defer checklistBackups.Unlock()
-	if _, err := s.App.Servers.RefreshNow(ctx); err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	all, err := s.App.Servers.List(ctx, request.User())
+	all, err := s.App.Servers.ListNow(ctx, request.User())
 	if err != nil {
 		s.fail(w, r, request, err)
 		return
@@ -355,11 +366,8 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 		s.fail(w, r, request, err)
 		return
 	}
-	confirmed := r.PostForm["server"]
-	targets = slices.DeleteFunc(targets, func(target backupTarget) bool {
-		return target.Suspended || !slices.Contains(confirmed, target.confirmation())
-	})
-	if len(targets) != len(confirmed) || len(targets) == 0 {
+	targets = confirmedTargets(targets, r.PostForm["server"])
+	if len(targets) == 0 {
 		v := s.checklistView(r, request)
 		v.Error = "Backup plans changed. No schedules were added. Please review the current suggestions."
 		s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
@@ -373,7 +381,7 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 		input.Considerate(target.Warn, target.Wait)
 		// Each schedule's write checks this session and the administrator
 		// role again, as either may end while earlier ones are made.
-		if _, err := s.App.Schedules.CreateAsAdmin(ctx, request.User(), request.Principal.TokenHash, target.ID, input); err != nil {
+		if _, err := s.App.Schedules.CreateAsAdmin(ctx, request.User(), request.Principal.TokenHash, target.ID, target.Revision, input); err != nil {
 			if public, ok := apperr.As(err); !ok || public.Status == http.StatusUnauthorized || public.Status == http.StatusForbidden {
 				s.fail(w, r, request, err)
 				return
@@ -402,8 +410,8 @@ func (s *Server) enableRecovery(w http.ResponseWriter, r *http.Request, request 
 		s.fail(w, r, request, err)
 		return
 	}
-	all, err := s.App.Servers.List(ctx, request.User())
-	var targets []backupTarget
+	all, err := s.App.Servers.ListNow(ctx, request.User())
+	var targets []checklistTarget
 	if err == nil {
 		targets, err = s.recoveryTargets(ctx, all)
 	}
@@ -411,13 +419,20 @@ func (s *Server) enableRecovery(w http.ResponseWriter, r *http.Request, request 
 		s.fail(w, r, request, err)
 		return
 	}
-	confirmed := r.PostForm["server"]
-	var enabled []string
+	targets = confirmedTargets(targets, r.PostForm["server"])
+	if len(targets) == 0 {
+		v := s.checklistView(r, request)
+		v.Error = "The selected servers changed. Please review the current suggestions."
+		s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
+		return
+	}
+	var enabled, changed []string
 	for _, target := range targets {
-		if !slices.Contains(confirmed, target.ID) {
-			continue
-		}
-		if err := s.App.Monitor.SetRecovery(ctx, request.User().ID, request.Principal.TokenHash, target.ID, true); err != nil {
+		if err := s.App.Monitor.SetRecovery(ctx, request.User().ID, request.Principal.TokenHash, target.ID, target.Revision, true); err != nil {
+			if apperr.Is(err, "RECOVERY_CHANGED") {
+				changed = append(changed, target.Name)
+				continue
+			}
 			s.fail(w, r, request, authz.AdminMutationError(err))
 			return
 		}
@@ -427,6 +442,9 @@ func (s *Server) enableRecovery(w http.ResponseWriter, r *http.Request, request 
 	v := s.checklistView(r, request)
 	if len(enabled) > 0 {
 		v.Notice = "Automatic restart is on for " + views.NameList(enabled) + "."
+	}
+	if len(changed) > 0 {
+		v.Error = "Ludock couldn’t turn on automatic restart for " + views.NameList(changed) + ". Review the current suggestions."
 	}
 	w.Header().Set("HX-Trigger", "availability-changed")
 	s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))

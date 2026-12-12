@@ -92,7 +92,7 @@ func recoveryOf(r *row, err error) (Recovery, error) {
 // SetRecovery turns recovery on or off for a server, keeping the rest of its
 // policy. The administrator's session and role are checked again in the
 // transaction that saves it.
-func (s *Service) SetRecovery(ctx context.Context, adminID, tokenHash, serverID string, on bool) error {
+func (s *Service) SetRecovery(ctx context.Context, adminID, tokenHash, serverID string, revision int64, on bool) error {
 	return s.DB.AdminMutation(ctx, adminID, tokenHash, db.Now(), func(tx *sql.Tx) error {
 		var raw string
 		var recovery sql.NullString
@@ -104,6 +104,14 @@ func (s *Service) SetRecovery(ctx context.Context, adminID, tokenHash, serverID 
 			}
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		server, err := s.Store.GetIn(ctx, tx, serverID)
+		if err != nil {
+			return err
+		}
+		if server == nil || server.Status != identity.StatusActive || server.BindingRevision != revision ||
+			on && (!policy.Enabled || policy.Maintenance) {
+			return apperr.New("RECOVERY_CHANGED", 409, "The server or its monitoring settings changed. Review them and try again.")
 		}
 		if policy.Recover == on {
 			return nil

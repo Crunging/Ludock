@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, expect, admin, createUser, signIn, shareServer } from "./fixtures.mjs";
+import { test, expect, admin, createUser, signIn, shareServer, fake } from "./fixtures.mjs";
 import { freshStack } from "../setup.mjs";
 
 // Other files leave their worker's install set up, so these journeys start
@@ -110,10 +110,15 @@ test("a new install lists what's left to set up, and does it in a click", async 
 
     // Backups: one click, after saying what it does, schedules a staggered
     // nightly backup for each server that can be backed up.
-    await item(page, "Back up your servers").getByRole("button", { name: "Back up every night" }).click();
+    await backups.getByRole("button", { name: "Back up every night" }).click();
     const dialog = page.getByRole("dialog", { name: "Back up the selected servers every night?" });
     await expect(dialog).toContainText("for everyone to leave");
     await expect(dialog).toContainText("Each running server goes offline for a few minutes during its backup, then goes back to how it was.");
+    // The replacement keeps its name and slot. Review both servers again.
+    await fake("/fake/recreate", { container: "valheim" }, stack.env.LUDOCK_E2E_DIR);
+    await dialog.getByRole("button", { name: "Back up every night" }).click();
+    await expect(checklist).toContainText("Backup plans changed. No schedules were added.");
+    await backups.getByRole("button", { name: "Back up every night" }).click();
     await dialog.getByRole("button", { name: "Back up every night" }).click();
     await expect(checklist.locator(".alert--success")).toHaveText(
       "Nightly backups scheduled: Survival at 04:00, valheim at 04:15 (Europe/Berlin).");
@@ -147,6 +152,11 @@ test("a new install lists what's left to set up, and does it in a click", async 
     const confirm = page.getByRole("dialog", { name: "Restart the selected servers if their game stops answering?" });
     await expect(confirm).toContainText("Ludock restarts it the way the Restart button does, at most 3 times in 6 hours.");
     const enable = confirm.getByRole("button", { name: "Turn on automatic restart" });
+    await fake("/fake/recreate", { container: "enshrouded" }, stack.env.LUDOCK_E2E_DIR);
+    await enable.click();
+    await expect(checklist).toContainText("The selected servers changed.");
+    await restarts.getByRole("button", { name: "Restart automatically" }).click();
+    await expect(confirm.getByRole("checkbox")).toHaveCount(3);
     for (const box of await confirm.getByRole("checkbox").all()) await box.uncheck();
     await expect(enable).toBeDisabled();
     await confirm.getByRole("checkbox", { name: "Survival" }).check();

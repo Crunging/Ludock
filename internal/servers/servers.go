@@ -339,6 +339,15 @@ func (s *Service) List(ctx context.Context, actor *db.SessionUser) ([]View, erro
 	return s.listViews(ctx, actor, current)
 }
 
+// ListNow starts a fresh discovery before checking a confirmation.
+func (s *Service) ListNow(ctx context.Context, actor *db.SessionUser) ([]View, error) {
+	current, err := s.RefreshNow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.listViews(ctx, actor, current)
+}
+
 // ListSaved lists visible servers from saved metadata only, for a Docker
 // outage.
 func (s *Service) ListSaved(ctx context.Context, actor *db.SessionUser) ([]View, error) {

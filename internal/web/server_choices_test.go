@@ -170,7 +170,7 @@ func TestRenamedServerTakesOver(t *testing.T) {
 		}},
 		{name: "new server has its own", status: http.StatusOK,
 			before: func(t *testing.T, p *pages, member *auth.Principal, renamed string) *auth.Principal {
-				if _, err := p.app.Schedules.CreateAsAdmin(ctx, &p.admin.User, p.admin.TokenHash, renamed, restart); err != nil {
+				if _, err := p.app.Schedules.CreateAsAdmin(ctx, &p.admin.User, p.admin.TokenHash, renamed, -1, restart); err != nil {
 					t.Fatal(err)
 				}
 				if err := p.app.Authz.Share(ctx, &p.admin.User, p.admin.TokenHash, member.User.ID, renamed, []authz.Capability{authz.ServerView}); err != nil {
@@ -194,7 +194,7 @@ func TestRenamedServerTakesOver(t *testing.T) {
 		{name: "backs up first at the same time", status: http.StatusOK,
 			before: func(t *testing.T, p *pages, member *auth.Principal, renamed string) *auth.Principal {
 				p.app.DB.Exec("UPDATE schedules SET input_json=json_set(input_json,'$.createBackup',json('true'))")
-				if _, err := p.app.Schedules.CreateAsAdmin(ctx, &p.admin.User, p.admin.TokenHash, renamed, restart); err != nil {
+				if _, err := p.app.Schedules.CreateAsAdmin(ctx, &p.admin.User, p.admin.TokenHash, renamed, -1, restart); err != nil {
 					t.Fatal(err)
 				}
 				return p.admin
@@ -213,7 +213,7 @@ func TestRenamedServerTakesOver(t *testing.T) {
 				// Another name for the same zone runs at the same instant.
 				once := schedules.Input{Kind: "once", Action: "restart", Enabled: true, Time: "04:00", Timezone: "Etc/UTC",
 					Date: time.Now().UTC().AddDate(0, 0, 2).Format("2006-01-02")}
-				if _, err := p.app.Schedules.CreateAsAdmin(ctx, &p.admin.User, p.admin.TokenHash, renamed, once); err != nil {
+				if _, err := p.app.Schedules.CreateAsAdmin(ctx, &p.admin.User, p.admin.TokenHash, renamed, -1, once); err != nil {
 					t.Fatal(err)
 				}
 				return p.admin

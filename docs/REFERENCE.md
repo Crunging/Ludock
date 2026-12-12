@@ -931,6 +931,10 @@ restore access**, since what they were given has changed. Meanwhile they see
 only that the server, by its name, is paused until an administrator confirms
 a change to it. Someone whose access was removed is told it ended.
 
+If a selected server is recreated while you're confirming nightly backups
+or automatic restarts in **Finish setting up**, Ludock asks you to review
+the suggestions again, even if the server kept its name.
+
 ### Helpers
 
 Ludock runs short-lived helper containers from its own image:
