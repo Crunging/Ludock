@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -392,7 +393,31 @@ func (s *Service) listViews(ctx context.Context, actor *db.SessionUser, current 
 		}
 		views = append(views, *s.view(ctx, d, server, permissions[server.ID], current))
 	}
+	if d.admin && current != nil && len(views) > 1 {
+		distinguishListNames(views)
+	}
 	return views, nil
+}
+
+// Saved names and labels can coincide. Keep the extra container name
+// local to admin lists so it never changes what an owner types to confirm a restore.
+func distinguishListNames(views []View) {
+	count := make(map[string]int, len(views))
+	for i := range views {
+		count[views[i].DisplayName]++
+	}
+	for i := range views {
+		v := &views[i]
+		if count[v.DisplayName] < 2 || v.DisplayName == v.Name {
+			continue
+		}
+		base := v.DisplayName + " (" + v.Name + ")"
+		v.DisplayName = base
+		// A third server may already be called "Survival (minecraft)".
+		for n := 2; count[v.DisplayName] != 0; n++ {
+			v.DisplayName = base + " #" + strconv.Itoa(n)
+		}
+	}
 }
 
 type Name struct {

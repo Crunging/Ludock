@@ -387,7 +387,9 @@ Without either, Ludock uses the Compose service name, such as `minecraft`,
 or the container name outside Compose. When two servers would be called
 the same, Ludock adds the project to the service name, `minecraft (survival)`,
 for as long as the other one is there. Alerts and **Activity** can show it
-both ways.
+both ways. If two servers still share a name, administrators see their
+container names alongside it on the server list, in **Finish setting up**,
+and in **Backup coverage**.
 
 States follow Docker. A server waiting for its first health check to pass
 shows **Starting**. If it's still starting when its alert is due, the server
