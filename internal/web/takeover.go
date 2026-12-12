@@ -44,8 +44,7 @@ func (s *Server) takeOverOffer(ctx context.Context, from *identity.Server, all [
 	if offer.Likely == nil && len(offer.Others) == 0 {
 		return nil
 	}
-	err := s.App.DB.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM backups WHERE server_id=?1 AND state='complete'),
-    (SELECT COUNT(*) FROM schedules WHERE server_id=?1), (SELECT COUNT(*) FROM server_grants WHERE server_id=?1)`, from.ID).
+	err := s.App.DB.QueryRowContext(ctx, "SELECT "+savedServerCounts+" FROM logical_servers s WHERE s.id=?", from.ID).
 		Scan(&offer.Backups, &offer.Schedules, &offer.People)
 	if err != nil {
 		return nil

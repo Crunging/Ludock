@@ -63,11 +63,15 @@ Nothing changes in Docker or in the container's Compose file. A new server is
 visible only to administrators until you share it.
 
 To take a server out, open it and choose **Remove from Ludock** at the bottom of
-its **Overview**. The container keeps running. Its sharing, schedules, and
-backups come back if you add it again. A server missing in Docker can be
-removed only once its backups are deleted or moved to the server it became. A
-server labeled `ludock.enable: "true"` can't be removed from the panel: set the
-label to `"false"` where the container is defined and recreate it.
+its **Overview**. The container keeps running. Before you add it back,
+**Missing a server?** shows how many backups and schedules Ludock kept
+and how many people can regain access.
+If the game or data folders changed, sharing waits for your confirmation.
+
+A server missing in Docker can be removed only once its backups are deleted
+or moved to the server it became. To remove a server labeled
+`ludock.enable: "true"`, set the label to `"false"` where the container is
+defined and recreate it.
 
 Renaming a container or its Compose service makes it a new server, and the old
 one shows as missing. Open the missing one and choose **Move to** the new one to

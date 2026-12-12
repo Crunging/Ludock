@@ -2,30 +2,72 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
+	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/web/views"
 )
+
+const savedServerCounts = `(SELECT COUNT(*) FROM backups WHERE server_id=s.id AND state='complete'),
+  (SELECT COUNT(*) FROM schedules WHERE server_id=s.id), (SELECT COUNT(*) FROM server_grants WHERE server_id=s.id)`
+
+// A server that switched from a recognized image to a custom one can have
+// saved sharing even if an administrator never added or removed it.
+func (s *Server) savedServers(ctx context.Context, containers []servers.Unmanaged) (map[string]views.SavedServerData, error) {
+	var keys []string
+	for _, container := range containers {
+		if !container.ControlsHost {
+			keys = append(keys, container.External)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	encoded, _ := json.Marshal(keys)
+	rows, err := s.App.DB.QueryContext(ctx, `SELECT s.external_identity, `+savedServerCounts+`
+    FROM logical_servers s WHERE s.host_id = (SELECT id FROM docker_hosts WHERE name='local')
+      AND s.external_identity IN (SELECT value FROM json_each(?))`, string(encoded))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	saved := map[string]views.SavedServerData{}
+	for rows.Next() {
+		var external string
+		var data views.SavedServerData
+		if err := rows.Scan(&external, &data.Backups, &data.Schedules, &data.People); err != nil {
+			return nil, err
+		}
+		saved[external] = data
+	}
+	return saved, rows.Err()
+}
 
 // addServersView lists addable containers, or returns an error once the
 // session is no longer an administrator's.
 func (s *Server) addServersView(r *http.Request, request *Request) (views.AddServersView, error) {
 	var v views.AddServersView
-	containers, err := s.App.Observer.Unmanaged(r.Context())
-	// Listing reads Docker; the account may have changed meanwhile.
-	if err := s.recheckAdmin(r.Context(), request); err != nil {
-		return v, err
-	}
+	ctx := r.Context()
+	containers, err := s.App.Observer.Unmanaged(ctx)
 	if err != nil {
 		v.Error = "Ludock can’t list containers right now. Check the connection in Settings → System."
 		if _, public := apperr.As(err); public {
 			v.Error = publicMessage(err)
 		}
+	} else {
+		v.Containers = containers
+		if v.Saved, err = s.savedServers(ctx, containers); err != nil {
+			v.Error = "Ludock couldn’t check for saved sharing, schedules, or backups. Refresh the list to try again."
+		}
 	}
-	v.Containers = containers
+	// The account may have changed while Ludock was listing containers.
+	if err := s.recheckAdmin(ctx, request); err != nil {
+		return views.AddServersView{}, err
+	}
 	return v, nil
 }
 

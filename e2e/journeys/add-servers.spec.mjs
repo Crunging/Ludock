@@ -169,7 +169,9 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   let panel = await openAddServers(page);
   const satisfactory = candidate(panel, "satisfactory");
   await expect(satisfactory).toContainText("Running");
-  await satisfactory.getByRole("button", { name: "Add satisfactory" }).click();
+  const add = satisfactory.getByRole("button", { name: "Add satisfactory" });
+  await expect(add).toHaveAccessibleDescription("Adding it back keeps sharing with 1 person.");
+  await add.click();
   await expect(panel.getByRole("status")).toContainText("Added satisfactory.");
   await expect(serverRow(friend, "satisfactory")).toBeVisible();
 
