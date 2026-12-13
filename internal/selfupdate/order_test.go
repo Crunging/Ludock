@@ -8,12 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Crunging/Ludock/internal/identity"
-	"github.com/Crunging/Ludock/internal/launch"
-	"github.com/Crunging/Ludock/internal/notify"
-	"github.com/Crunging/Ludock/internal/ops"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,7 +26,11 @@ import (
 	"github.com/Crunging/Ludock/internal/db/dbtest"
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
+	"github.com/Crunging/Ludock/internal/identity"
+	"github.com/Crunging/Ludock/internal/launch"
 	"github.com/Crunging/Ludock/internal/locks"
+	"github.com/Crunging/Ludock/internal/notify"
+	"github.com/Crunging/Ludock/internal/ops"
 	"github.com/Crunging/Ludock/internal/self"
 	"github.com/Crunging/Ludock/internal/selfupdate"
 	"github.com/Crunging/Ludock/internal/selfupdate/fake"
@@ -44,10 +45,8 @@ const (
 	socket   = "/var/run/docker.sock"
 )
 
-// rig is one Docker host on the fake daemon, with Ludock's container and a
-// game, and the trace of the Docker changes asked for in order, by the
-// container's role. A Ludock process starts with each Ludock container and
-// dies when it stops, as in its container.
+// Each case has its own fake daemon and data folder. Starting or stopping
+// a Ludock container also starts or stops its simulated process.
 type rig struct {
 	t       *testing.T
 	engine  *fakedocker.Engine
@@ -61,17 +60,15 @@ type rig struct {
 	trace []string
 	// fail fails the first request traced as each line with its status;
 	// at runs a function when a line is first traced, before it is served.
-	fail      map[string]int
-	at        map[string]func()
-	processes map[string]*process
-	onStart   func(c *fakedocker.Container)
+	fail       map[string]int
+	at         map[string]func()
+	processes  map[string]*process
+	onNewStart func(c *fakedocker.Container)
 	// kill, set, is the running helper's end, as with its host; killed
 	// closes once a case killed it.
-	kill   context.CancelFunc
-	killed chan struct{}
-	// alerts are the types of the alerts sent.
-	alerts []notify.Alert
-	// restarts counts restartOld's restarts.
+	kill     context.CancelFunc
+	killed   chan struct{}
+	alerts   []notify.Alert
 	restarts int
 	// hidden, set by unreadable, is what Docker won't show, for hiddenFor
 	// more looks if that isn't 0.
@@ -149,14 +146,11 @@ func newRig(t *testing.T) *rig {
 
 	engine.Intercept = g.intercept
 	engine.OnStart = func(c *fakedocker.Container) {
-		// Ludock's own health check answers once it serves: until its
-		// start-up check is done, the new version isn't healthy yet. A case
-		// may set its own health instead.
 		if isNew(c) {
 			health(g, c, "booting")
-		}
-		if g.onStart != nil {
-			g.onStart(c)
+			if g.onNewStart != nil {
+				g.onNewStart(c)
+			}
 		}
 		if c.CreateRequest.Labels["ludock.internal"] == "" && c.Config.Labels["com.docker.compose.service"] == "ludock" {
 			// None starts once the case ends; those starting are waited for.
@@ -394,10 +388,10 @@ func (g *rig) lines() []string {
 	return slices.Clone(g.trace)
 }
 
-// migrate is the new version migrating the data as it starts, which the old
-// one then can't open.
+// Simulate a replacement whose schema the old version can't open.
 func (g *rig) migrate() {
-	conn, err := sql.Open("sqlite", "file:"+filepath.Join(g.dataDir, "ludock.db"))
+	path := filepath.Join(g.dataDir, "ludock.db")
+	conn, err := sql.Open("sqlite", db.FileURI(path, url.Values{"mode": {"rw"}}))
 	if err == nil {
 		_, err = conn.Exec(fmt.Sprintf("PRAGMA user_version = %d", db.LatestVersion()+1))
 		conn.Close()
@@ -405,6 +399,16 @@ func (g *rig) migrate() {
 	if err != nil {
 		g.t.Error(err)
 	}
+}
+
+func (g *rig) failAfterMigration(c *fakedocker.Container) {
+	g.migrate()
+	health(g, c, "unhealthy")
+}
+
+func (g *rig) killDuringHealthCheck(c *fakedocker.Container) {
+	health(g, c, "starting")
+	g.killHelper()
 }
 
 func isNew(c *fakedocker.Container) bool {
@@ -427,10 +431,7 @@ var (
 
 func join(parts ...[]string) []string { return slices.Concat(parts...) }
 
-// Each case updates Ludock from 1.0.0 to the image its tag points to, and
-// checks what ran in what order, which Ludock runs afterwards under its name
-// and on which data, and what it recorded. The game is never touched.
-func TestSelfUpdateOrder(t *testing.T) {
+func TestSelfUpdateOrder(suite *testing.T) {
 	ctx := context.Background()
 	cases := []struct {
 		name    string
@@ -488,27 +489,17 @@ func TestSelfUpdateOrder(t *testing.T) {
 			earlier := selfupdate.Record{ID: identity.NewUUID(), State: selfupdate.StateInterrupted, Container: g.old, Name: "ludock",
 				Policy: json.RawMessage(`{"Name":"unless-stopped","MaximumRetryCount":0}`), NoPolicy: true}
 			if err := p.d.SetSetting(ctx, nil, "ludock.update", earlier); err != nil {
-				t.Fatal(err)
+				g.t.Fatal(err)
 			}
 			g.client.SetRestartPolicy(ctx, g.old, json.RawMessage(`{"Name":"no","MaximumRetryCount":0}`))
 		}, trace: join([]string{"policy old"}, swap, []string{"policy old", "policy new", "remove old", "rename new", "remove helper"}),
 			image: newImage, state: selfupdate.StateSucceeded, probe: "after"},
 		{name: "the new version reports itself unhealthy, as one that can't use the data does", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					g.migrate()
-					health(g, c, "unhealthy")
-				}
-			}
+			g.onNewStart = g.failAfterMigration
 		}, trace: join(swap, putBack), image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored,
 			reason: "the new version reported itself unhealthy", probe: "before"},
 		{name: "an earlier update's helper left behind doesn't hide this one's put-back", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					g.migrate()
-					health(g, c, "unhealthy")
-				}
-			}
+			g.onNewStart = g.failAfterMigration
 			earlier := g.engine.AddContainer(fakedocker.GameOptions{Name: "ludock-self-update-earlier", Image: oldImage, Labels: launch.HelperLabels("self-update")})
 			g.engine.Update(earlier, func(c *fakedocker.Container) {
 				c.ExtraConfig = map[string]any{"Cmd": []string{"self-update", g.old, newImage, "earlier"}}
@@ -520,20 +511,13 @@ func TestSelfUpdateOrder(t *testing.T) {
 			trace: join(swap, putBack), image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored,
 			reason: "Docker couldn’t start the new container, for example because its port was still in use", probe: "before"},
 		{name: "the new version never reports healthy", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-				}
+			g.onNewStart = func(c *fakedocker.Container) {
+				health(g, c, "starting")
 			}
 		}, trace: join(swap, putBack), image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored,
 			reason: "the new version didn’t report healthy within 3 minutes", probe: "before"},
 		{name: "the original's restart policy fails after it started again, and its data is still put back", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					g.migrate()
-					health(g, c, "unhealthy")
-				}
-			}
+			g.onNewStart = g.failAfterMigration
 			g.at["start old"] = func() { g.fail["policy old"] = 500 }
 		}, trace: join(swap, putBack), image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored, noPolicy: true,
 			reason: "the new version reported itself unhealthy", probe: "before"},
@@ -560,12 +544,7 @@ func TestSelfUpdateOrder(t *testing.T) {
 		}, trace: join(swap, []string{"policy old", "policy new", "remove old", "rename new", "policy old", "policy new", "remove helper"}), image: newImage,
 			settler: "ludock-ludock-update-", state: selfupdate.StateInterrupted, reason: "the update stopped partway", probe: "after", copy: true, onLeftover: true},
 		{name: "the helper killed while the new version waits on its health check, which then keeps Ludock's restart policy", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					g.killHelper()
-				}
-			}
+			g.onNewStart = g.killDuringHealthCheck
 		}, then: func(t *testing.T, g *rig, p *process, running *docker.ContainerInspect) {
 			// A helper of this update, settled now, that Docker kept, doesn't
 			// make the original, started by hand, put it back.
@@ -605,49 +584,36 @@ func TestSelfUpdateOrder(t *testing.T) {
 		}, trace: join(swap, []string{"policy old", "policy new", "remove old", "rename new", "rename new", "policy new", "remove helper"}), image: newImage,
 			state: selfupdate.StateSucceeded, probe: "after"},
 		{name: "a reboot during the health check brings the original back with its data", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					g.reboot()
-				}
+			g.onNewStart = func(c *fakedocker.Container) {
+				health(g, c, "starting")
+				g.reboot()
 			}
 		}, reboot: true, image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored, reason: "the update was cut off, for example by a restart, before the new version was accepted", probe: "before"},
 		{name: "a reboot after the new version changed the data brings the original back with its own", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					g.migrate()
-					health(g, c, "starting")
-					g.reboot()
-				}
+			g.onNewStart = func(c *fakedocker.Container) {
+				g.migrate()
+				health(g, c, "starting")
+				g.reboot()
 			}
 		}, reboot: true, image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored, reason: "the update was cut off, for example by a restart, before the new version was accepted", probe: "before"},
 		{name: "a reboot with the owner's policy no brings the original back, with no again", arrange: func(g *rig) {
 			g.engine.Update(g.old, func(c *fakedocker.Container) {
 				c.HostConfig["RestartPolicy"] = map[string]any{"Name": "no", "MaximumRetryCount": 0}
 			})
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					g.reboot()
-				}
+			g.onNewStart = func(c *fakedocker.Container) {
+				health(g, c, "starting")
+				g.reboot()
 			}
 		}, reboot: true, policy: "no", image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored, reason: "the update was cut off, for example by a restart, before the new version was accepted", probe: "before"},
 		{name: "Docker restarting with the new version still up starts the original, which stops it and puts the update back", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					g.client.Start(context.Background(), g.old)
-					g.killHelper()
-				}
+			g.onNewStart = func(c *fakedocker.Container) {
+				health(g, c, "starting")
+				g.client.Start(context.Background(), g.old)
+				g.killHelper()
 			}
 		}, reboot: true, image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored, reason: "the update was cut off, for example by a restart, before the new version was accepted", probe: "before"},
 		{name: "the helper killed during the health check, then a reboot, which starts only the new version", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					g.killHelper()
-				}
-			}
+			g.onNewStart = g.killDuringHealthCheck
 		}, then: func(t *testing.T, g *rig, p *process, running *docker.ContainerInspect) {
 			g.reboot()
 			if g.engine.Container(g.old).State.Running || !g.engine.Container(running.ID).State.Running {
@@ -656,16 +622,14 @@ func TestSelfUpdateOrder(t *testing.T) {
 		}, image: newImage, settler: "ludock-ludock-update-", reboot: true,
 			state: selfupdate.StateInterrupted, reason: "the update stopped partway", probe: "after", copy: true, onLeftover: true},
 		{name: "the helper killed during the health check while Docker can't show the original, so the new version takes no policy", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					// Once the new version runs, as it does in a real update.
-					go func() {
-						g.process(c.ID)
-						g.unreadable(g.old)
-						g.killHelper()
-					}()
-				}
+			g.onNewStart = func(c *fakedocker.Container) {
+				health(g, c, "starting")
+				// Once the new version runs, as it does in a real update.
+				go func() {
+					g.process(c.ID)
+					g.unreadable(g.old)
+					g.killHelper()
+				}()
 			}
 		}, then: func(t *testing.T, g *rig, p *process, running *docker.ContainerInspect) {
 			var policy struct{ Name string }
@@ -678,13 +642,11 @@ func TestSelfUpdateOrder(t *testing.T) {
 		}, trace: join(swap, []string{"remove helper"}), image: newImage, settler: "ludock-ludock-update-", noPolicy: true,
 			state: selfupdate.StateInterrupted, reason: "the update stopped partway", probe: "after", copy: true, onLeftover: true},
 		{name: "the helper killed and removed, then the original started, which stops the new version and puts it back", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					g.killHelper()
-					g.engine.RemoveContainer(g.helper())
-					g.client.Start(context.Background(), g.old)
-				}
+			g.onNewStart = func(c *fakedocker.Container) {
+				health(g, c, "starting")
+				g.killHelper()
+				g.engine.RemoveContainer(g.helper())
+				g.client.Start(context.Background(), g.old)
 			}
 		}, reboot: true, image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored,
 			reason: "the update was cut off, for example by a restart, before the new version was accepted", probe: "before"},
@@ -692,15 +654,13 @@ func TestSelfUpdateOrder(t *testing.T) {
 			g.engine.Update(g.old, func(c *fakedocker.Container) {
 				c.HostConfig["RestartPolicy"] = map[string]any{"Name": "no", "MaximumRetryCount": 0}
 			})
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					g.reboot()
-					g.mu.Lock()
-					g.fail["remove new"] = 500
-					g.fail["policy new"] = 500
-					g.mu.Unlock()
-				}
+			g.onNewStart = func(c *fakedocker.Container) {
+				health(g, c, "starting")
+				g.reboot()
+				g.mu.Lock()
+				g.fail["remove new"] = 500
+				g.fail["policy new"] = 500
+				g.mu.Unlock()
 			}
 		}, reboot: true, policy: "no", noPolicy: true, image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored,
 			reason: "the update was cut off, for example by a restart, before the new version was accepted", probe: "before",
@@ -736,12 +696,7 @@ func TestSelfUpdateOrder(t *testing.T) {
 			g.engine.Update(g.old, func(c *fakedocker.Container) {
 				c.HostConfig["RestartPolicy"] = map[string]any{"Name": "no", "MaximumRetryCount": 0}
 			})
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					g.killHelper()
-				}
-			}
+			g.onNewStart = g.killDuringHealthCheck
 		}, then: func(t *testing.T, g *rig, p *process, running *docker.ContainerInspect) {
 			g.reboot()
 			if g.engine.Container(g.old).State.Running || g.engine.Container(running.ID).State.Running {
@@ -803,17 +758,15 @@ func TestSelfUpdateOrder(t *testing.T) {
 		}, reboot: true, image: newImage, settler: "ludock-ludock-update-",
 			state: selfupdate.StateInterrupted, reason: "the update stopped partway", probe: "after", copy: true, onLeftover: true},
 		{name: "a new version settling just before the original stops it keeps its data", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					// Once the new version's Ludock is up, Docker starts the
-					// original and the helper dies.
-					go func() {
-						g.process(c.ID)
-						g.client.Start(context.Background(), g.old)
-						g.killHelper()
-					}()
-				}
+			g.onNewStart = func(c *fakedocker.Container) {
+				health(g, c, "starting")
+				// Once the new version's Ludock is up, Docker starts the
+				// original and the helper dies.
+				go func() {
+					g.process(c.ID)
+					g.client.Start(context.Background(), g.old)
+					g.killHelper()
+				}()
 			}
 			// As the original stops it, the new version has just settled
 			// the update, and may have accepted changes since.
@@ -838,43 +791,41 @@ func TestSelfUpdateOrder(t *testing.T) {
 			}
 		}, reboot: true, image: oldImage, state: selfupdate.StateInterrupted, reason: "the update stopped partway", probe: "after", copy: true},
 		{name: "a renamed new version settling and taking a change as the original starts keeps the change", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					go func() {
-						settled := g.process(c.ID)
-						// The case plays its settle, so its own background
-						// work stops; its container runs and its lock is
-						// held. Only the original then looks at Docker.
-						settled.cancel()
-						// The owner renamed it, so Docker shows nothing by
-						// its temporary name; the helper dies and Docker
-						// starts the original.
-						g.client.Rename(context.Background(), c.ID, "renamed-ludock")
-						// After the original's last look at the record, as it
-						// checks that its own container is the only one
-						// running, and before it takes the folder, the new
-						// version settles, takes a change, and stops.
+			g.onNewStart = func(c *fakedocker.Container) {
+				health(g, c, "starting")
+				go func() {
+					settled := g.process(c.ID)
+					// The case plays its settle, so its own background
+					// work stops; its container runs and its lock is
+					// held. Only the original then looks at Docker.
+					settled.cancel()
+					// The owner renamed it, so Docker shows nothing by
+					// its temporary name; the helper dies and Docker
+					// starts the original.
+					g.client.Rename(context.Background(), c.ID, "renamed-ludock")
+					// After the original's last look at the record, as it
+					// checks that its own container is the only one
+					// running, and before it takes the folder, the new
+					// version settles, takes a change, and stops.
+					g.mu.Lock()
+					g.lookAt, g.onLook = g.old, func() {
+						// As judge settles it, taking the policy by rule 1.
+						g.client.SetRestartPolicy(context.Background(), g.old, json.RawMessage(`{"Name":"no","MaximumRetryCount":0}`))
+						g.client.SetRestartPolicy(context.Background(), c.ID, json.RawMessage(`{"Name":"unless-stopped","MaximumRetryCount":0}`))
+						record := settled.svc.Last(context.Background())
+						record.State, record.Reason, record.FinishedAt = selfupdate.StateInterrupted, "the update stopped partway", time.Now().UnixMilli()
+						record.Leftover, record.OnLeftover = "renamed-ludock", true
+						settled.d.SetSetting(context.Background(), nil, "ludock.update", record)
+						settled.d.SetSetting(context.Background(), nil, "probe", "changed")
+						g.client.Stop(context.Background(), c.ID, nil)
 						g.mu.Lock()
-						g.lookAt, g.onLook = g.old, func() {
-							// As judge settles it, taking the policy by rule 1.
-							g.client.SetRestartPolicy(context.Background(), g.old, json.RawMessage(`{"Name":"no","MaximumRetryCount":0}`))
-							g.client.SetRestartPolicy(context.Background(), c.ID, json.RawMessage(`{"Name":"unless-stopped","MaximumRetryCount":0}`))
-							record := settled.svc.Last(context.Background())
-							record.State, record.Reason, record.FinishedAt = selfupdate.StateInterrupted, "the update stopped partway", time.Now().UnixMilli()
-							record.Leftover, record.OnLeftover = "renamed-ludock", true
-							settled.d.SetSetting(context.Background(), nil, "ludock.update", record)
-							settled.d.SetSetting(context.Background(), nil, "probe", "changed")
-							g.client.Stop(context.Background(), c.ID, nil)
-							g.mu.Lock()
-							g.alerts = append(g.alerts, notify.Results)
-							g.mu.Unlock()
-						}
+						g.alerts = append(g.alerts, notify.Results)
 						g.mu.Unlock()
-						g.client.Start(context.Background(), g.old)
-						g.killHelper()
-					}()
-				}
+					}
+					g.mu.Unlock()
+					g.client.Start(context.Background(), g.old)
+					g.killHelper()
+				}()
 			}
 		}, then: func(t *testing.T, g *rig, p *process, running *docker.ContainerInspect) {
 			// Taking over, the original found it by the name it was left
@@ -891,7 +842,7 @@ func TestSelfUpdateOrder(t *testing.T) {
 			// The earlier copy holds older data than the database.
 			p.d.SetSetting(ctx, nil, "probe", "stale")
 			if err := p.d.CopyBeside(ctx, selfupdate.CopyName); err != nil {
-				t.Fatal(err)
+				g.t.Fatal(err)
 			}
 			p.d.SetSetting(ctx, nil, "probe", "live")
 			g.stale, _ = os.ReadFile(filepath.Join(g.dataDir, selfupdate.CopyName))
@@ -905,7 +856,7 @@ func TestSelfUpdateOrder(t *testing.T) {
 		{name: "a restart during the pull, where Docker first can't show the helper and then shows it missing, leaves an earlier copy", before: func(g *rig, p *process) {
 			p.d.SetSetting(ctx, nil, "probe", "stale")
 			if err := p.d.CopyBeside(ctx, selfupdate.CopyName); err != nil {
-				t.Fatal(err)
+				g.t.Fatal(err)
 			}
 			p.d.SetSetting(ctx, nil, "probe", "live")
 			g.stale, _ = os.ReadFile(filepath.Join(g.dataDir, selfupdate.CopyName))
@@ -924,7 +875,7 @@ func TestSelfUpdateOrder(t *testing.T) {
 		}, before: func(g *rig, p *process) {
 			p.d.SetSetting(ctx, nil, "probe", "stale")
 			if err := p.d.CopyBeside(ctx, selfupdate.CopyName); err != nil {
-				t.Fatal(err)
+				g.t.Fatal(err)
 			}
 			p.d.SetSetting(ctx, nil, "probe", "live")
 		}, duringCopy: func(t *testing.T, g *rig, p *process) {
@@ -932,12 +883,7 @@ func TestSelfUpdateOrder(t *testing.T) {
 		}, trace: []string{"pull", "create helper", "stop old", "start old", "policy old"}, image: oldImage, restarts: 1,
 			state: selfupdate.StateFailed, reason: "the update stopped before Ludock was replaced, so nothing was changed", probe: "live"},
 		{name: "the helper killed during the health check, then the old one started by hand, which takes the owner's policy, and leaves a later change to it", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					g.killHelper()
-				}
-			}
+			g.onNewStart = g.killDuringHealthCheck
 		}, then: func(t *testing.T, g *rig, p *process, running *docker.ContainerInspect) {
 			policyOf := func(id string) string {
 				var policy struct{ Name string }
@@ -984,12 +930,7 @@ func TestSelfUpdateOrder(t *testing.T) {
 		}, reboot: true, image: newImage, settler: "ludock-ludock-update-",
 			state: selfupdate.StateInterrupted, reason: "the update stopped partway", probe: "after", copy: true, onLeftover: true},
 		{name: "the helper killed, then the old one started by hand where Docker won't give it the policy, whose leftover no a new update doesn't take", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					health(g, c, "starting")
-					g.killHelper()
-				}
-			}
+			g.onNewStart = g.killDuringHealthCheck
 		}, then: func(t *testing.T, g *rig, p *process, running *docker.ContainerInspect) {
 			g.client.Stop(ctx, running.ID, nil)
 			g.mu.Lock()
@@ -1109,12 +1050,9 @@ func TestSelfUpdateOrder(t *testing.T) {
 			}, trace: join(swap, putBack), image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored,
 			reason: "Docker couldn’t start the new container, for example because its port was still in use", probe: "before"},
 		{name: "the helper killed after the new version changed the data, then the original started, which puts its data back", arrange: func(g *rig) {
-			g.onStart = func(c *fakedocker.Container) {
-				if isNew(c) {
-					g.migrate()
-					health(g, c, "starting")
-					g.killHelper()
-				}
+			g.onNewStart = func(c *fakedocker.Container) {
+				g.migrate()
+				g.killDuringHealthCheck(c)
 			}
 		}, after: func(g *rig) string {
 			for _, id := range g.engine.SortedIDs() {
@@ -1172,7 +1110,7 @@ func TestSelfUpdateOrder(t *testing.T) {
 		}, refused: "LUDOCK_UPDATE_UNAVAILABLE"},
 		{name: "work holds its locks", before: func(g *rig, p *process) {
 			if _, err := p.svc.Locks.Acquire([]string{"server:x"}, nil); err != nil {
-				t.Fatal(err)
+				g.t.Fatal(err)
 			}
 		}, refused: "OPERATION_CONFLICT"},
 		{name: "no health check", arrange: func(g *rig) {
@@ -1189,7 +1127,7 @@ func TestSelfUpdateOrder(t *testing.T) {
 			os.WriteFile(filepath.Join(g.dataDir, selfupdate.CopyName), []byte("kept"), 0o600)
 		}, before: func(g *rig, p *process) {
 			if offer := p.svc.Offer(ctx); !offer.Available || !offer.CopyLeft {
-				t.Errorf("offer %+v", offer)
+				g.t.Errorf("offer %+v", offer)
 			}
 		}, trace: join(swap, []string{"policy old", "policy new", "remove old", "rename new", "remove helper"}), image: newImage,
 			state: selfupdate.StateSucceeded, probe: "after"},
@@ -1203,7 +1141,7 @@ func TestSelfUpdateOrder(t *testing.T) {
 				_, err = (&ops.Runner{DB: p.d, Locks: p.svc.Locks}).Enqueue(ctx, nil, ops.EnqueueOptions{ServerID: games[0].ID, ActorID: ops.RecoveryActor, Kind: ops.KindRestart})
 			}
 			if offer := p.svc.Offer(ctx); err != nil || !offer.NoCommands || !strings.HasPrefix(offer.Reason, "Wait for the work in progress") {
-				t.Errorf("offer %+v, %v", offer, err)
+				g.t.Errorf("offer %+v, %v", offer, err)
 			}
 		}, refused: "LUDOCK_UPDATE_UNAVAILABLE"},
 		{name: "a host port Docker picks", arrange: func(g *rig) {
@@ -1213,7 +1151,8 @@ func TestSelfUpdateOrder(t *testing.T) {
 		}, refused: "LUDOCK_UPDATE_UNAVAILABLE"},
 	}
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+		suite.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			g := newRig(t)
 			if c.arrange != nil {
 				c.arrange(g)
