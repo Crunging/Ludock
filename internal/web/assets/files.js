@@ -583,6 +583,7 @@
     if (!on) rows().forEach(function (box) { box.checked = false; });
     update();
     var focus = on ? manager.querySelector("[data-file-select]") : select;
+    if (focus && focus.disabled) focus = manager.querySelector("#files-retry") || manager.querySelector(".file-filters input[name=q]");
     if (focus) focus.focus();
   }
   manager.addEventListener("click", function (event) {
