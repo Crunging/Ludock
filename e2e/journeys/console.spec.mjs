@@ -109,6 +109,7 @@ test("a command sent after the server stopped says why it can't run", async ({ p
   await survival.getByRole("button", { name: "Stop" }).click();
   await list.getByRole("dialog").getByRole("button", { name: "Stop server" }).click();
   await expect(survival).toContainText("Stopped", { timeout: 30_000 });
+  await expect(page.locator(".server-state")).toHaveText("Stopped");
 
   await page.getByLabel("Game command").fill("list");
   await page.getByRole("button", { name: "Send" }).click();
@@ -116,6 +117,7 @@ test("a command sent after the server stopped says why it can't run", async ({ p
 
   await survival.getByRole("button", { name: "Start" }).click();
   await expect(survival).toContainText("Running", { timeout: 30_000 });
+  await expect(page.locator(".server-state")).toHaveText("Running");
 });
 
 // Ludock, or Docker under it, can take a minute to restart: the console keeps

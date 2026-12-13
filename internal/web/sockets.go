@@ -13,6 +13,8 @@ import (
 	"github.com/Crunging/Ludock/internal/console"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/logging"
+	"github.com/Crunging/Ludock/internal/servers"
+	"github.com/Crunging/Ludock/internal/web/views"
 )
 
 // Console socket limits. Administrators keep a reserve so a busy panel
@@ -43,6 +45,8 @@ type socketChannel struct {
 	userID    string
 	tokenHash string
 	admin     bool
+	// Only the idle watcher updates this. Older pages can't read status messages.
+	status *views.Status
 
 	mu       sync.Mutex
 	queue    [][]byte
@@ -60,7 +64,22 @@ func newSocketChannel(conn *websocket.Conn, principal *db.SessionUser, tokenHash
 }
 
 func (c *socketChannel) Send(kind, data string) {
-	message, _ := json.Marshal(map[string]string{"type": kind, "data": data})
+	c.send(map[string]string{"type": kind, "data": data})
+}
+
+func (c *socketChannel) ServerState(state, health string, exit *servers.Exit) {
+	if c.status == nil {
+		return
+	}
+	status := views.ServerStatus(state, health, exit)
+	if status != *c.status {
+		*c.status = status
+		c.send(map[string]string{"type": "status", "data": status.Label, "tone": status.Tone})
+	}
+}
+
+func (c *socketChannel) send(frame map[string]string) {
+	message, _ := json.Marshal(frame)
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -204,7 +223,8 @@ func (s *Server) CloseSockets() {
 // the browser's Origin must match; the console package rechecks access
 // before every frame and command.
 func (s *Server) consoleSocket(w http.ResponseWriter, r *http.Request, request *Request) {
-	mode := r.URL.Query().Get("mode")
+	query := r.URL.Query()
+	mode := query.Get("mode")
 	if mode != "logs" && mode != "game" && mode != "shell" {
 		http.Error(w, "Unknown console mode", http.StatusNotFound)
 		return
@@ -235,6 +255,9 @@ func (s *Server) consoleSocket(w http.ResponseWriter, r *http.Request, request *
 	}
 	conn.SetReadLimit(maxSocketMessage)
 	channel := newSocketChannel(conn, request.User(), request.Principal.TokenHash)
+	if query.Get("status") == "1" {
+		channel.status = new(views.Status)
+	}
 	s.sockets.mu.Lock()
 	delete(s.sockets.open, pending)
 	stopping := s.sockets.stopping

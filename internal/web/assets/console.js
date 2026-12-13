@@ -81,13 +81,7 @@
       setTimeout(flush, 16);
     }
   }
-  function write(raw) {
-    var message;
-    try { message = JSON.parse(raw); } catch (error) { message = null; }
-    if (!message || typeof message.data !== "string") {
-      output("\x1b[31;1m[error] Received an invalid console message\x1b[0m\r\n");
-      return;
-    }
+  function write(message) {
     switch (message.type) {
       case "stdout": output(message.data); break;
       case "stderr": output("\x1b[31m" + message.data + "\x1b[0m"); break;
@@ -114,21 +108,21 @@
       if (pausedNote) pausedNote.hidden = !paused;
     });
   }
-  function receive(raw) {
+  function receive(message) {
     if (mode === "logs" && paused) {
-      held.push(raw);
-      heldChars += raw.length;
+      held.push(message);
+      heldChars += message.data.length;
       while (held.length > 500 || heldChars > 1000000) {
-        heldChars -= (held.shift() || "").length;
+        heldChars -= held.shift().data.length;
         dropped = true;
       }
       return;
     }
-    write(raw);
+    write(message);
   }
 
-  // Connection status and readiness. A socket counts as verified once the
-  // server's first message arrives: it is sent only after authorization.
+  // Wait for console output before enabling commands. The server badge
+  // can arrive while the console is still opening.
   var state = "disconnected", verified = false, accessDenied = false;
   function showStatus(label, tone) {
     if (!statusBox) return;
@@ -199,12 +193,26 @@
     };
     ws.onmessage = function (event) {
       if (socket !== ws || typeof event.data !== "string") return;
+      var message;
+      try { message = JSON.parse(event.data); } catch (error) { message = null; }
+      if (!message || typeof message.data !== "string") {
+        output("\x1b[31;1m[error] Received an invalid console message\x1b[0m\r\n");
+        return;
+      }
+      if (message.type === "status") {
+        var badge = wrapper.querySelector(".server-state");
+        var marker = badge.querySelector(".marker");
+        badge.className = "server-state server-state--" + message.tone;
+        marker.className = "marker marker--sm marker--" + message.tone;
+        badge.replaceChildren(marker, " " + message.data);
+        return;
+      }
       if (!verified) {
         verified = true;
         showStatus("Connected", "ok");
         updateControls();
       }
-      receive(event.data);
+      receive(message);
     };
     ws.onclose = function (event) {
       if (socket !== ws) return;

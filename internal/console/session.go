@@ -26,6 +26,7 @@ import (
 type Channel interface {
 	// Send delivers {type, data}; types are stdout, stderr, system, error.
 	Send(kind, data string)
+	ServerState(state, health string, exit *servers.Exit)
 	Close(code int, reason string)
 	Open() bool
 }
@@ -119,7 +120,10 @@ func (s *Sessions) Authorize(ctx context.Context, channel Channel, validate func
 			case <-ticker.C:
 				// The idle check inspects only this container; commands
 				// rediscover the fleet before they run.
-				access.revalidate(watch, false)
+				if current, err := access.revalidate(watch, false); err == nil {
+					c := current.Container
+					channel.ServerState(c.State, c.Health, c.Exit)
+				}
 			}
 		}
 	}()

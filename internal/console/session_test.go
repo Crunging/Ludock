@@ -27,6 +27,8 @@ type fakeChannel struct {
 	closed   int
 }
 
+func (c *fakeChannel) ServerState(string, string, *servers.Exit) {}
+
 func (c *fakeChannel) Send(kind, data string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
