@@ -1,4 +1,4 @@
-import { test, expect, asAdmin, openServer, refreshOverview, expectOperationSucceeded, fake, gameCommand, monitoringSettings } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer, refreshOverview, expectOperationSucceeded, fake, openGameConsole, sendGameCommand, monitoringSettings } from "./fixtures.mjs";
 
 asAdmin();
 // Each worker has its own Survival server, so a restart can't interrupt another worker.
@@ -59,10 +59,11 @@ test("tuning a server's monitoring and following a restart", async ({ page, ownS
   await stopEmpty.check();
   await expect(page.locator("#availability-result")).toHaveText("Monitoring settings saved.");
   const console = await page.context().newPage();
-  await gameCommand(console, "fake-join Ada", ownServer.name);
+  await openGameConsole(console, ownServer.name);
+  await sendGameCommand(console, "fake-join Ada");
   await expect(page.locator(".overview-players")).toContainText("Ada");
   await expect(automaticStop).toHaveCount(0);
-  await gameCommand(console, "fake-leave Ada", ownServer.name);
+  await sendGameCommand(console, "fake-leave Ada");
   await expect(automaticStop).toBeVisible();
   await page.reload();
   await expect(stopEmpty).toBeChecked();

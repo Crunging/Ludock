@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { createServer as createTCPServer } from "node:net";
-import { test, expect, asAdmin, createUser, dockerAction, expectOperationSucceeded, gameCommand, monitoringSettings, openServer, signIn } from "../fixtures.mjs";
+import { test, expect, asAdmin, createUser, dockerAction, expectOperationSucceeded, openGameConsole, sendGameCommand, monitoringSettings, openServer, signIn } from "../fixtures.mjs";
 
 asAdmin();
 // Each journey here passes on its own, so they spread across workers.
@@ -181,10 +181,12 @@ test("sending test alerts to ntfy, Gotify, email, and a webhook", async ({ page,
     await webhook.getByLabel("Players joining and leaving").check();
     await save(webhook, "Webhook");
     const game = await page.context().newPage();
-    await gameCommand(game, "fake-join Sam", ownServer.name);
+    await openGameConsole(game, ownServer.name);
+    await sendGameCommand(game, "fake-join Sam");
     await openServer(game, ownServer.name);
     await expect(game.locator(".overview-players .player-name")).toHaveText(["Sam"]);
-    await gameCommand(game, "fake-join Alex", ownServer.name);
+    await openGameConsole(game, ownServer.name);
+    await sendGameCommand(game, "fake-join Alex");
     await expect.poll(() => http.requests.filter(r => r.body?.alert === "players").map(r => r.body.message))
       .toContain(ownServer.name + ": Alex joined. 2 online.");
     await game.close();

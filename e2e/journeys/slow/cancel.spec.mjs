@@ -1,4 +1,4 @@
-import { test, expect, asAdmin, gameCommand, openServer, expectOperationSucceeded } from "../fixtures.mjs";
+import { test, expect, asAdmin, openGameConsole, sendGameCommand, openServer, expectOperationSucceeded } from "../fixtures.mjs";
 
 asAdmin();
 // Each journey restarts or backs up servers of its own.
@@ -26,8 +26,10 @@ async function warnedRestart(page, server) {
 test("a warned restart counts down on Activity, and is cancelled there or goes ahead after its minute", async ({ page, ownServer, otherServer }) => {
   test.setTimeout(150_000);
   const console = await page.context().newPage();
-  await gameCommand(console, "fake-join Ada", ownServer.name);
-  await gameCommand(console, "fake-join Ada", otherServer.name);
+  await openGameConsole(console, ownServer.name);
+  await sendGameCommand(console, "fake-join Ada");
+  await openGameConsole(console, otherServer.name);
+  await sendGameCommand(console, "fake-join Ada");
   const other = await page.context().newPage();
   await warnedRestart(page, ownServer.name);
   await warnedRestart(other, otherServer.name);
@@ -43,7 +45,7 @@ test("a warned restart counts down on Activity, and is cancelled there or goes a
   await expect(cancelled.getByRole("button", { name: "Cancel restart" })).toHaveCount(0);
   await expect(other.locator("#selected-operation")).toContainText("Cancelled by admin before it changed anything.");
   await expect(other.locator(".detail-header__identity")).toContainText("Running");
-  await gameCommand(console, "fake-said", otherServer.name);
+  await sendGameCommand(console, "fake-said");
   await expect(console.locator(".xterm-rows")).toContainText("Said: Server restart in 1 minute. | Server restart cancelled.");
 
   const cancel = page.locator("#selected-operation").getByRole("button", { name: "Cancel restart" });
@@ -67,7 +69,8 @@ test("a backup and a restore warn the players online first", async ({ page, ownS
   test.setTimeout(120_000);
   const server = ownServer.name;
   const console = await page.context().newPage();
-  await gameCommand(console, "fake-join Ada", server);
+  await openGameConsole(console, server);
+  await sendGameCommand(console, "fake-join Ada");
   await openServer(page, server);
   await expect(page.locator(".overview-players").getByRole("list", { name: "Online players" }).locator(".player-name"))
     .toHaveText(["Ada"], { timeout: 30_000 });
@@ -96,7 +99,8 @@ test("a backup and a restore warn the players online first", async ({ page, ownS
   // up. She rejoins before the restore.
   await openServer(page, server);
   await expect(page.locator(".overview-players .overview-figure")).toHaveText("0", { timeout: 30_000 });
-  await gameCommand(console, "fake-join Ada", server);
+  await openGameConsole(console, server);
+  await sendGameCommand(console, "fake-join Ada");
   await expect(page.locator(".overview-players").getByRole("list", { name: "Online players" }).locator(".player-name"))
     .toHaveText(["Ada"], { timeout: 30_000 });
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
@@ -109,7 +113,7 @@ test("a backup and a restore warn the players online first", async ({ page, ownS
   await details.getByRole("button", { name: "Cancel restore" }).click();
   await expect(page.locator("#detail-status")).toHaveText("Cancelled. Nothing was changed.");
 
-  await gameCommand(console, "fake-said", server);
+  await sendGameCommand(console, "fake-said");
   await expect(console.locator(".xterm-rows")).toContainText("Server restart for a backup in 1 minute. | Server restart for a backup cancelled.");
   await expect(console.locator(".xterm-rows")).toContainText(
     "Server restart to restore a backup in 1 minute. | Server restart to restore a backup cancelled.");

@@ -124,19 +124,19 @@ export async function refreshOverview(page) {
   await page.unroute(url, reload);
 }
 
-/**
- * Sends a command from a server's console page. The fake game consoles take
- * fake-join, fake-leave, fake-outage, fake-hang, and fake-said, which change
- * who is online and what their list command answers; a command sent from the
- * console also starts a new reading of who is online.
- */
-export async function gameCommand(page, text, server = "Survival") {
+export async function openGameConsole(page, server) {
   await page.goto("/");
   await serverRow(page, server).getByRole("link", { name: "Console" }).click();
   await expect(page.locator("[data-console-status]")).toHaveText("Connected");
-  await page.getByLabel("Game command").fill(text);
+}
+
+// Successful commands request a player reading ahead of the next poll.
+// See cmd/fakedocker/games.go for the fake-* commands.
+export async function sendGameCommand(page, text) {
+  const command = page.getByLabel("Game command");
+  await command.fill(text);
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.locator("[data-console-feedback]")).toHaveText("Command sent. Check the output for its result.");
+  await expect(command).toHaveValue("");
 }
 
 /**

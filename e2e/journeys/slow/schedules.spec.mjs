@@ -1,4 +1,4 @@
-import { test, expect, asAdmin, gameCommand, openServer } from "../fixtures.mjs";
+import { test, expect, asAdmin, openGameConsole, sendGameCommand, openServer } from "../fixtures.mjs";
 
 asAdmin();
 test.describe.configure({ mode: "parallel" });
@@ -49,8 +49,10 @@ async function addWaitingRestart(page, server) {
 test("a scheduled restart waits for players to leave, and a waiting run can be cancelled", async ({ page, ownServer, otherServer }) => {
   test.setTimeout(150_000);
   const console = await page.context().newPage();
-  await gameCommand(console, "fake-join Mara", ownServer.name);
-  await gameCommand(console, "fake-join Iris", otherServer.name);
+  await openGameConsole(console, ownServer.name);
+  await sendGameCommand(console, "fake-join Mara");
+  await openGameConsole(console, otherServer.name);
+  await sendGameCommand(console, "fake-join Iris");
   // Use the idle console tab for the other server so both schedules can start on the same tick.
   try {
     const [cancelled, row] = await Promise.all([
@@ -70,8 +72,10 @@ test("a scheduled restart waits for players to leave, and a waiting run can be c
     await page.locator(".section-tabs").getByRole("link", { name: "Overview" }).click();
     await expect(page.locator(".overview-facts").first()).toContainText("Restart waiting for players to leave, until");
   } finally {
-    await gameCommand(console, "fake-leave Mara", ownServer.name);
-    await gameCommand(console, "fake-leave Iris", otherServer.name);
+    await openGameConsole(console, ownServer.name);
+    await sendGameCommand(console, "fake-leave Mara");
+    await openGameConsole(console, otherServer.name);
+    await sendGameCommand(console, "fake-leave Iris");
   }
   // The restart goes ahead once the server is empty.
   await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
