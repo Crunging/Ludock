@@ -21,23 +21,40 @@ import (
 	"github.com/Crunging/Ludock/internal/servers"
 )
 
-// statusSource answers each reading's status query while answering says so.
-type statusSource struct{ answering bool }
+const (
+	statusQuery = "status query"
+	healthCheck = "health check"
+)
+
+type statusSource struct {
+	run       servers.Container
+	answering bool
+}
+
+func runningGame(base int64, signal string, answering bool) *statusSource {
+	run := servers.Container{ID: "mc", State: "running", StateSince: base - 60_000}
+	if signal == statusQuery {
+		run.Query = &games.StatusQuery{Protocol: "a2s", Port: 2457}
+	} else {
+		run.HealthAnswers, run.Health = true, "starting"
+		if answering {
+			run.Health, run.HealthyAt = "healthy", base
+		}
+	}
+	return &statusSource{run: run, answering: answering}
+}
 
 func (s *statusSource) Lists(servers.Container) bool { return true }
 
 func (s *statusSource) Read(_ context.Context, server identity.Server, _ players.Ask) (*players.Reading, error) {
 	now := time.Now().UnixMilli()
-	reading := &players.Reading{ContainerID: server.ContainerID, StartedAt: gameRun.StateSince, CheckedAt: now, Via: players.ViaQuery,
+	reading := &players.Reading{ContainerID: server.ContainerID, StartedAt: s.run.StateSince, CheckedAt: now, Via: players.ViaQuery,
 		Answer: players.Silent, AnswerAt: now}
 	if s.answering {
 		reading.Answer, reading.AnsweredAt = players.Answered, now
 	}
 	return reading, nil
 }
-
-// gameRun is the container run statusSource reads; tests set it.
-var gameRun servers.Container
 
 // lifetime is one Ludock process's monitoring and player readings over a
 // database that outlives it.
@@ -46,6 +63,7 @@ type lifetime struct {
 	players *players.Service
 	events  *[]string
 	server  identity.Server
+	run     *servers.Container
 }
 
 // restartable watches one game, with a 60-second wait before alerting and
@@ -74,7 +92,7 @@ func restartable(t *testing.T, source *statusSource, recover bool) func() *lifet
 				return true, nil
 			}}
 		watchGames(m, p)
-		return &lifetime{monitor: m, players: p, events: events, server: list[0]}
+		return &lifetime{monitor: m, players: p, events: events, server: list[0], run: &source.run}
 	}
 	first := start()
 	policy := monitor.DefaultPolicy()
@@ -96,7 +114,7 @@ func restartable(t *testing.T, source *statusSource, recover bool) func() *lifet
 // at base+offset.
 func (l *lifetime) check(t *testing.T, base, offset int64) {
 	t.Helper()
-	if gameRun.Query != nil {
+	if l.run.Query != nil {
 		l.players.ReadHeld(context.Background(), l.server)
 	}
 	l.checkUnread(t, base, offset)
@@ -106,7 +124,7 @@ func (l *lifetime) check(t *testing.T, base, offset int64) {
 // tick does.
 func (l *lifetime) checkUnread(t *testing.T, base, offset int64) {
 	t.Helper()
-	if err := l.monitor.Check(context.Background(), map[string]servers.Container{"mc": gameRun}, base+offset); err != nil {
+	if err := l.monitor.Check(context.Background(), map[string]servers.Container{"mc": *l.run}, base+offset); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -125,36 +143,26 @@ const (
 	restartMessage = "Game: the game stopped answering, so Ludock is restarting it."
 )
 
-// A game hangs and Ludock restarts before the alert's wait ends, through
-// either signal: its status query, or the image's health check, whose pass
-// Docker no longer holds by then. The new process knows the game answered in
-// this run, so the hang is not taken for a game still starting: it alerts,
-// or with recovery on restarts the game, a full wait after the new process's
-// first check, never counting Ludock's downtime as silence. That first check
-// may come before any reading; the hang is still announced once.
+// Ludock remembers that this game already answered, even after Docker
+// drops the healthy reading. Time while Ludock was down cannot count as silence.
 func TestHungGameIsCaughtAfterLudockRestarts(t *testing.T) {
-	for _, signal := range []string{"status query", "health check"} {
+	t.Parallel()
+	for _, signal := range []string{statusQuery, healthCheck} {
 		for _, recover := range []bool{false, true} {
 			base := time.Now().UnixMilli()
-			source := &statusSource{answering: true}
-			gameRun = servers.Container{ID: "mc", State: "running", StateSince: base - 60_000}
-			if signal == "status query" {
-				gameRun.Query = &games.StatusQuery{Protocol: "a2s", Port: 2457}
-			} else {
-				gameRun.HealthAnswers, gameRun.Health, gameRun.HealthyAt = true, "healthy", base
-			}
+			source := runningGame(base, signal, true)
 			ludock := restartable(t, source, recover)
 			before := ludock()
 			before.check(t, base, 1000)
 			source.answering = false
-			if gameRun.HealthAnswers {
-				gameRun.Health = "unhealthy"
+			if source.run.HealthAnswers {
+				source.run.Health = "unhealthy"
 			}
 			before.check(t, base, 2000)
 
 			// Ludock is down for 50 seconds; the game stays hung, and Docker's
 			// health log no longer holds the pass.
-			gameRun.HealthyAt = 0
+			source.run.HealthyAt = 0
 			after := ludock()
 			after.checkUnread(t, base, 52_000)
 			after.check(t, base, 100_000)
@@ -173,16 +181,12 @@ func TestHungGameIsCaughtAfterLudockRestarts(t *testing.T) {
 			}
 		}
 	}
-	gameRun = servers.Container{}
 }
 
-// An outage already alerted before Ludock restarted goes on under the same
-// alert: the first check after the restart sends nothing new.
 func TestAlertedHangOutlastsALudockRestart(t *testing.T) {
+	t.Parallel()
 	base := time.Now().UnixMilli()
-	source := &statusSource{answering: true}
-	gameRun = servers.Container{ID: "mc", State: "running", StateSince: base - 60_000, Query: &games.StatusQuery{Protocol: "a2s", Port: 2457}}
-	t.Cleanup(func() { gameRun = servers.Container{} })
+	source := runningGame(base, statusQuery, true)
 	ludock := restartable(t, source, false)
 	before := ludock()
 	before.check(t, base, 1000)
@@ -203,104 +207,89 @@ func silent(events []string) bool {
 	return slices.ContainsFunc(events, func(event string) bool { return strings.Contains(event, "stopped answering") })
 }
 
-// A game that never answered in its run before Ludock restarted, or whose
-// container started a new run since, is still waiting after the restart: it
-// isn't reported as not answering or restarted, however long it takes, until
-// it answers once. (A health check still starting past the wait alerts as
-// down, as it always has.)
+// A health check stuck at "starting" can trigger a down alert. Only a game
+// that answered in this run can trigger automatic recovery for falling silent.
 func TestStartingGameStillWaitsAfterLudockRestarts(t *testing.T) {
-	for _, signal := range []string{"status query", "health check"} {
+	t.Parallel()
+	for _, signal := range []string{statusQuery, healthCheck} {
 		for _, newRun := range []bool{false, true} {
 			base := time.Now().UnixMilli()
-			source := &statusSource{answering: newRun}
-			gameRun = servers.Container{ID: "mc", State: "running", StateSince: base - 60_000}
-			if signal == "status query" {
-				gameRun.Query = &games.StatusQuery{Protocol: "a2s", Port: 2457}
-			} else {
-				gameRun.HealthAnswers, gameRun.Health = true, "starting"
-				if newRun {
-					gameRun.Health, gameRun.HealthyAt = "healthy", base
-				}
-			}
+			source := runningGame(base, signal, newRun)
 			ludock := restartable(t, source, true)
 			ludock().check(t, base, 1000)
 
 			// While Ludock is down the container restarts, or the game is
 			// still starting; it doesn't answer yet.
 			if newRun {
-				gameRun.StateSince = base + 30_000
+				source.run.StateSince = base + 30_000
 			}
-			source.answering, gameRun.HealthyAt = false, 0
-			if gameRun.HealthAnswers {
-				gameRun.Health = "starting"
+			source.answering, source.run.HealthyAt = false, 0
+			if source.run.HealthAnswers {
+				source.run.Health = "starting"
 			}
 			after := ludock()
 			for offset := int64(52_000); offset < 400_000; offset += 30_000 {
 				after.check(t, base, offset)
 			}
-			if game := after.monitor.Game(after.server.ID, gameRun); game != monitor.GameWaiting || silent(*after.events) || after.restarts(t) != 0 {
+			if game := after.monitor.Game(after.server.ID, source.run); game != monitor.GameWaiting || silent(*after.events) || after.restarts(t) != 0 {
 				t.Fatalf("%s, new run %v: %d %v", signal, newRun, game, *after.events)
 			}
 			// Its first answer in this run is what later silence counts from.
 			source.answering = true
-			if gameRun.HealthAnswers {
-				gameRun.Health, gameRun.HealthyAt = "healthy", base+400_000
+			if source.run.HealthAnswers {
+				source.run.Health, source.run.HealthyAt = "healthy", base+400_000
 			}
 			after.check(t, base, 400_000)
 			source.answering = false
-			if gameRun.HealthAnswers {
-				gameRun.Health = "unhealthy"
+			if source.run.HealthAnswers {
+				source.run.Health = "unhealthy"
 			}
 			after.check(t, base, 401_000)
 			after.check(t, base, 462_000)
-			if events := *after.events; events[len(events)-1] != restartMessage || after.restarts(t) != 1 {
+			if events := *after.events; len(events) == 0 || events[len(events)-1] != restartMessage || after.restarts(t) != 1 {
 				t.Fatalf("%s, new run %v: %v", signal, newRun, events)
 			}
 		}
 	}
-	gameRun = servers.Container{}
 }
 
-// A game whose status check is off for its setup, such as a Valheim server
-// that isn't public, stays not checked whatever an earlier run saved.
 func TestCheckOffStaysNotCheckedAfterLudockRestarts(t *testing.T) {
+	t.Parallel()
 	base := time.Now().UnixMilli()
-	source := &statusSource{answering: true}
-	gameRun = servers.Container{ID: "mc", State: "running", StateSince: base - 60_000, Query: &games.StatusQuery{Protocol: "a2s", Port: 2457}}
-	t.Cleanup(func() { gameRun = servers.Container{} })
+	source := runningGame(base, statusQuery, true)
 	ludock := restartable(t, source, true)
 	ludock().check(t, base, 1000)
-	gameRun.Query, gameRun.QueryOff = nil, "SERVER_PUBLIC=false"
+	source.run.Query, source.run.QueryOff = nil, "SERVER_PUBLIC=false"
 	after := ludock()
 	for _, offset := range []int64{52_000, 120_000, 200_000} {
 		after.check(t, base, offset)
 	}
-	if game := after.monitor.Game(after.server.ID, gameRun); game != monitor.GameNotChecked || len(*after.events) != 0 {
+	if game := after.monitor.Game(after.server.ID, source.run); game != monitor.GameNotChecked || len(*after.events) != 0 {
 		t.Fatal(game, *after.events)
 	}
 }
 
-// What an earlier Ludock saved is written once when a run first answers,
-// then at most every ten minutes while it keeps answering.
+// Persist the first answer immediately, then at most once every ten minutes.
 func TestAnswerSavedSparingly(t *testing.T) {
+	t.Parallel()
 	base := time.Now().UnixMilli()
-	source := &statusSource{answering: true}
-	gameRun = servers.Container{ID: "mc", State: "running", StateSince: base - 60_000, HealthAnswers: true, Health: "healthy", HealthyAt: base}
-	t.Cleanup(func() { gameRun = servers.Container{} })
+	source := runningGame(base, healthCheck, true)
 	l := restartable(t, source, false)()
 	saved := func() string {
 		var value string
-		l.monitor.DB.QueryRow("SELECT COALESCE(answered_json,'') FROM availability").Scan(&value)
+		if err := l.monitor.DB.QueryRow("SELECT COALESCE(answered_json,'') FROM availability").Scan(&value); err != nil {
+			t.Fatal(err)
+		}
 		return value
 	}
 	l.check(t, base, 1000)
 	first := saved()
-	gameRun.HealthyAt = base + 5*60_000
+	source.run.HealthyAt = base + 5*60_000
 	l.check(t, base, 5*60_000)
 	if saved() != first || !strings.Contains(first, `"at":`) {
 		t.Fatal(first, saved())
 	}
-	gameRun.HealthyAt = base + 11*60_000
+	source.run.HealthyAt = base + 11*60_000
 	l.check(t, base, 11*60_000)
 	if saved() == first {
 		t.Fatal("never saved a later answer")
@@ -311,10 +300,9 @@ func TestAnswerSavedSparingly(t *testing.T) {
 // hung game: both waits still start at that first check, so the hang is
 // announced once, by the restart.
 func TestHangAcrossARestartWithDockerAway(t *testing.T) {
+	t.Parallel()
 	base := time.Now().UnixMilli()
-	source := &statusSource{answering: true}
-	gameRun = servers.Container{ID: "mc", State: "running", StateSince: base - 60_000, Query: &games.StatusQuery{Protocol: "a2s", Port: 2457}}
-	t.Cleanup(func() { gameRun = servers.Container{} })
+	source := runningGame(base, statusQuery, true)
 	ludock := restartable(t, source, true)
 	before := ludock()
 	before.check(t, base, 1000)
@@ -334,11 +322,10 @@ func TestHangAcrossARestartWithDockerAway(t *testing.T) {
 // A hang already announced before Ludock restarted keeps its recovery
 // timing, so a pause between restarts isn't lengthened by Ludock's own.
 func TestAnnouncedHangKeepsItsRecoveryTiming(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := time.Now().UnixMilli()
-	source := &statusSource{answering: true}
-	gameRun = servers.Container{ID: "mc", State: "running", StateSince: base - 60_000, Query: &games.StatusQuery{Protocol: "a2s", Port: 2457}}
-	t.Cleanup(func() { gameRun = servers.Container{} })
+	source := runningGame(base, statusQuery, true)
 	ludock := restartable(t, source, true)
 	before := ludock()
 	before.check(t, base, 1000)
@@ -364,6 +351,7 @@ func TestAnnouncedHangKeepsItsRecoveryTiming(t *testing.T) {
 // alerted without its alert, so the next process queues it, before the one
 // saying the server is running again.
 func TestOutageAlertSurvivesALudockRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := dbtest.Open(t)
 	store := &identity.Store{DB: d}

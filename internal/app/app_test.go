@@ -3,11 +3,13 @@ package app
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 	"github.com/Crunging/Ludock/internal/events"
+	"github.com/Crunging/Ludock/internal/locks"
 	"github.com/Crunging/Ludock/internal/logging"
 )
 
@@ -30,8 +33,7 @@ func testApp(t *testing.T) (*App, *fakedocker.Engine) {
 	return New(config.Config{DockerSocket: engine.Socket}, dbtest.Open(t), nil), engine
 }
 
-// A page read just before the background tick does not stand in for the
-// tick's own discovery: monitoring and schedules see Docker as it is now.
+// Monitoring and schedules need a new discovery even if a page just opened.
 func TestTickDiscoversAfterARecentRead(t *testing.T) {
 	t.Parallel()
 	a, engine := testApp(t)
@@ -56,34 +58,29 @@ func TestTickDiscoversAfterARecentRead(t *testing.T) {
 	}
 }
 
-// Player counts are read only while someone has a page open that follows
-// server changes: a reading can start a console helper on every tick.
-func TestTickReadsPlayersOnlyWhileWatched(t *testing.T) {
-	t.Parallel()
-	a, engine := testApp(t)
-	var mu sync.Mutex
-	readings := 0
+// With the status query off, the only way to count players is to ask the console.
+func addConsoleGame(t *testing.T, engine *fakedocker.Engine, name string, onList func()) string {
+	t.Helper()
 	port, err := fakedocker.ServeRCON("secret", func(string) string {
-		mu.Lock()
-		readings++
-		mu.Unlock()
+		onList()
 		return "There are 0 of a max of 10 players online:"
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server", Running: true,
-		// Without a status query, monitoring reads nothing unwatched.
+	return engine.AddContainer(fakedocker.GameOptions{Name: name, Image: "itzg/minecraft-server", Running: true,
 		Labels: map[string]string{"ludock.console.host": "127.0.0.1", "ludock.query": "disabled"},
 		Env:    []string{"RCON_PORT=" + strconv.Itoa(port), "RCON_PASSWORD=secret"}})
-	count := func() int {
-		mu.Lock()
-		defer mu.Unlock()
-		return readings
-	}
+}
+
+func TestTickReadsPlayersOnlyWhileWatched(t *testing.T) {
+	t.Parallel()
+	a, engine := testApp(t)
+	var readings atomic.Int32
+	addConsoleGame(t, engine, "mc", func() { readings.Add(1) })
 	a.Tick(context.Background())
 	a.background.Wait()
-	if count() != 0 {
+	if readings.Load() != 0 {
 		t.Fatal("read players with nobody watching")
 	}
 	unsubscribe := a.Events.Subscribe(&events.Subscriber{Validate: func(context.Context) *db.SessionUser { return nil },
@@ -91,28 +88,17 @@ func TestTickReadsPlayersOnlyWhileWatched(t *testing.T) {
 	defer unsubscribe()
 	a.Tick(context.Background())
 	a.background.Wait()
-	if count() != 1 {
-		t.Fatal("did not read players for a watched page", count())
+	if n := readings.Load(); n != 1 {
+		t.Fatal("did not read players for a watched page", n)
 	}
 	a.Events.Stop()
 }
 
-// The first page to open reads players right away, not at the next tick.
 func TestFirstViewerReadsPlayers(t *testing.T) {
 	t.Parallel()
 	a, engine := testApp(t)
 	read := make(chan struct{}, 8)
-	port, err := fakedocker.ServeRCON("secret", func(string) string {
-		read <- struct{}{}
-		return "There are 0 of a max of 10 players online:"
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server", Running: true,
-		// Without a status query, monitoring reads nothing unwatched.
-		Labels: map[string]string{"ludock.console.host": "127.0.0.1", "ludock.query": "disabled"},
-		Env:    []string{"RCON_PORT=" + strconv.Itoa(port), "RCON_PASSWORD=secret"}})
+	id := addConsoleGame(t, engine, "mc", func() { read <- struct{}{} })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.Start(ctx)
@@ -148,26 +134,19 @@ func TestViewerDuringAPassReadsPlayers(t *testing.T) {
 	release := make(chan struct{})
 	reads := map[string]chan struct{}{"first": make(chan struct{}, 8), "second": make(chan struct{}, 8)}
 	for _, name := range []string{"first", "second"} {
-		port, err := fakedocker.ServeRCON("secret", func(string) string {
+		addConsoleGame(t, engine, name, func() {
 			reads[name] <- struct{}{}
 			if name == "first" {
 				<-release
 			}
-			return "There are 0 of a max of 10 players online:"
 		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		engine.AddContainer(fakedocker.GameOptions{Name: name, Image: "itzg/minecraft-server", Running: true,
-			Labels: map[string]string{"ludock.console.host": "127.0.0.1", "ludock.query": "disabled"},
-			Env:    []string{"RCON_PORT=" + strconv.Itoa(port), "RCON_PASSWORD=secret"}})
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.Start(ctx)
 	defer a.Stop(time.Now().Add(time.Minute))
-	var released sync.Once
-	defer released.Do(func() { close(release) })
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
 	if _, err := a.Servers.RefreshNow(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +167,7 @@ func TestViewerDuringAPassReadsPlayers(t *testing.T) {
 		t.Fatal("the first page wasn't read")
 	}
 	defer follow("second")()
-	released.Do(func() { close(release) })
+	unblock()
 	select {
 	case <-reads["second"]:
 	case <-time.After(5 * time.Second):
@@ -196,9 +175,28 @@ func TestViewerDuringAPassReadsPlayers(t *testing.T) {
 	}
 }
 
-// A console helper left by an interrupted run may still be sending a
-// command. Docker refuses to remove it at first, and no work takes a server
-// until it is gone.
+func lockAfterRecovery(t *testing.T, a *App) func() {
+	t.Helper()
+	timeout := time.After(10 * time.Second)
+	for {
+		// Subscribe first to catch a fence lifted just after Acquire.
+		released := a.Locks.NextRelease()
+		release, err := a.Locks.Acquire([]string{locks.ServerKey("x")}, nil)
+		if err == nil {
+			return release
+		}
+		if err != locks.ErrRecovering {
+			t.Fatal(err)
+		}
+		select {
+		case <-released:
+		case <-timeout:
+			t.Fatal("startup recovery never finished")
+		}
+	}
+}
+
+// A leftover helper may still be sending a command when Docker refuses to remove it.
 func TestStartRemovesLeftoverConsoleHelpers(t *testing.T) {
 	t.Parallel()
 	a, engine := testApp(t)
@@ -209,31 +207,24 @@ func TestStartRemovesLeftoverConsoleHelpers(t *testing.T) {
 	defer cancel()
 	a.Start(ctx)
 	defer a.Stop(time.Now().Add(time.Minute))
-	if release, err := a.Locks.Acquire([]string{"server:x"}, nil); err == nil {
+	if release, err := a.Locks.Acquire([]string{locks.ServerKey("x")}, nil); err == nil {
 		release()
 		t.Fatal("work took a server before the leftover helper was removed")
+	} else if err != locks.ErrRecovering {
+		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		release, err := a.Locks.Acquire([]string{"server:x"}, nil)
-		if err == nil {
-			release()
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("startup recovery never finished")
-		}
-	}
+	release := lockAfterRecovery(t, a)
+	release()
 	if engine.Container(leftover) != nil {
 		t.Fatal("left the console helper")
 	}
 }
 
-// Startup recovery that can't reach Docker retries, and its log says
-// Docker is unreachable so the owner knows where to look. Once Docker
-// answers, recovery finishes and work can take servers.
 func TestStartupRetrySaysDockerIsUnreachable(t *testing.T) {
-	var logged lockedBuffer
-	logging.SetOutput(&logged, &logged)
+	// Keep this test sequential because it redirects process-wide logging.
+	logged := make(recoveryLog, 1)
+	out := io.MultiWriter(logged, t.Output())
+	logging.SetOutput(out, out)
 	defer logging.SetOutput(os.Stdout, os.Stderr)
 	socket := filepath.Join(t.TempDir(), "docker.sock")
 	if len(socket) > 100 {
@@ -249,64 +240,44 @@ func TestStartupRetrySaysDockerIsUnreachable(t *testing.T) {
 	defer cancel()
 	a.Start(ctx)
 	defer a.Stop(time.Now().Add(time.Minute))
-	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(logged.String(), "Could not recover interrupted operations"); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("startup recovery never retried", logged.String())
+	select {
+	case line := <-logged:
+		if !strings.Contains(line, `"docker":"unreachable"`) {
+			t.Fatal(line)
 		}
-	}
-	if !strings.Contains(logged.String(), `"docker":"unreachable"`) {
-		t.Fatal(logged.String())
+	case <-time.After(5 * time.Second):
+		t.Fatal("startup recovery never retried")
 	}
 	engine, err := fakedocker.StartSocket(socket)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { engine.Close() })
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if release, err := a.Locks.Acquire([]string{"server:x"}, nil); err == nil {
-			release()
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("startup recovery never finished")
+	release := lockAfterRecovery(t, a)
+	release()
+}
+
+type recoveryLog chan string
+
+func (l recoveryLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("Could not recover interrupted operations")) {
+		select {
+		case l <- string(p):
+		default:
 		}
 	}
+	return len(p), nil
 }
 
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-// Docker kills a container ten seconds after asking it to stop. Work that
-// keeps a server, such as a request or command still running, holds a
-// stopping Ludock only until its deadline; the work is left for startup
-// recovery, as a kill would leave it.
+// Docker kills a container ten seconds after asking it to stop. Ludock must
+// leave unfinished work for startup recovery before that deadline.
 func TestStopIsBounded(t *testing.T) {
 	t.Parallel()
 	a, _ := testApp(t)
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	a.Start(ctx)
-	var release func()
-	for deadline := time.Now().Add(10 * time.Second); release == nil; time.Sleep(20 * time.Millisecond) {
-		release, _ = a.Locks.Acquire([]string{"server:stuck"}, nil)
-		if time.Now().After(deadline) {
-			t.Fatal("startup recovery never finished")
-		}
-	}
-	t.Cleanup(release)
+	t.Cleanup(lockAfterRecovery(t, a))
 	cancel()
 	started := time.Now()
 	if a.Stop(started.Add(300 * time.Millisecond)) {
