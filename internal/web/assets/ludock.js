@@ -305,6 +305,35 @@
     if (event.target.matches && event.target.matches("input, select")) toggles(event.target);
   });
 
+  // Native maxlength cuts off pasted commands and counts some characters twice.
+  function scheduledCommand(field) {
+    var text = field.value.trim(), limit = Number(field.dataset.commandLimit);
+    var fits = text.length <= limit * 2 && Array.from(text).length <= limit;
+    field.setAttribute("aria-invalid", String(!fits));
+    field.form.querySelector("#schedule-command-error").hidden = fits;
+    return fits ? text : null;
+  }
+  document.addEventListener("input", function (event) {
+    if (event.target.matches?.("[data-command-limit]")) scheduledCommand(event.target);
+  });
+  // Timing previews never need the command. A large paste can exceed the
+  // form limit before the server gets a chance to return the draft.
+  document.addEventListener("htmx:config:request", function (event) {
+    var ctx = event.detail.ctx, form = ctx.request.form, body = ctx.request.body;
+    if (form?.id !== "schedule-form" || !body.has("command")) return;
+    if (ctx.sourceElement !== form || body.get("action") !== "command") {
+      body.delete("command");
+      return;
+    }
+    var field = form.elements.command, command = scheduledCommand(field);
+    if (command === null) {
+      event.preventDefault();
+      field.focus();
+    } else {
+      body.set("command", command);
+    }
+  });
+
   // Schedule forms: day presets and the browser's time zone.
   var localTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   document.addEventListener("click", function (event) {
