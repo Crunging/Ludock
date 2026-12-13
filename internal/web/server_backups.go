@@ -60,6 +60,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 		if id := r.URL.Query().Get("browse"); id != "" {
 			b.Browse = s.backupBrowser(r, view.ID, id, s.archiveAccess(r.Context(), request, view.ID))
 			b.Browse.ServerName, b.Browse.CanRestore = view.DisplayName, restoreOffered(view, d.DiscoveryUnavailable) && !d.UndoBlocked
+			b.Browse.RestorePaused = b.Active || d.UndoBlocked
 			b.Browse.Warn, b.Browse.Running = b.Warn, b.Running
 			s.fitBrowser(r.Context(), view, b.Browse)
 			return b

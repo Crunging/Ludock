@@ -771,6 +771,18 @@
     });
   });
 
+  // Show more and the live header can arrive in either order. Wait for
+  // htmx to release the folder before asking it to refresh restore options.
+  document.addEventListener("htmx:after:swap", function (event) {
+    var id = event.detail.ctx.target?.id;
+    if (id !== "detail-live" && id !== "backup-folder") return;
+    var folder = document.querySelector("#backup-folder[data-restore-paused]");
+    var live = document.querySelector("#detail-live[data-restore-paused]");
+    if (folder && live && folder.dataset.restorePaused !== live.dataset.restorePaused) {
+      setTimeout(function () { if (folder.isConnected) htmx.trigger(folder, "restore-changed"); });
+    }
+  });
+
   // Disabling Show more while it loads sends keyboard focus back to the page.
   document.addEventListener("htmx:after:swap", function (event) {
     var ctx = event.detail.ctx;

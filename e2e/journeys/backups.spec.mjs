@@ -257,9 +257,15 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   const restoreLink = page.getByRole("dialog", { name: "Restore the symbolic link “current”?" });
   await restoreLink.getByLabel("Back up first").uncheck();
   await restoreLink.getByRole("button", { name: "Restore symbolic link" }).click();
-  await expectOperationSucceeded(page);
-  expect(readlinkSync(link)).toBe("private-world-target");
+  // A folder opened while the restore runs stays open and gets Restore back.
+  await expect(page).toHaveURL(/[?&]operation=/);
+  const progress = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
+  await progress.goto(page.url());
   await page.goto(browseURL);
+  await expectOperationSucceeded(progress);
+  await progress.close();
+  await expect(linkRow).toBeVisible();
+  expect(readlinkSync(link)).toBe("private-world-target");
 
   // Items past the first page can be restored too.
   await page.getByRole("link", { name: "chunks", exact: true }).click();

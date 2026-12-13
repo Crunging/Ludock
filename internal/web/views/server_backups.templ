@@ -101,9 +101,17 @@ templ BackupsTab(b BackupsView) {
 	if b.Operation.SelectedID != "" {
 		@SelectedOperation(b.Operation)
 	}
-	// The rest reloads when the followed operation finishes, so readiness,
-	// the create button, and the list catch up.
-	<div id="backups-tab" hx-get={ string(detailURL(b.ServerID, "tab=backups")) } hx-select="#backups-tab" hx-trigger="operation-finished from:document" hx-swap="outerHTML">
+	// Only the archive list reloads on every completion. Reading a folder
+	// again scans the archive and can interrupt a search.
+	<div
+		id="backups-tab"
+		if b.Browse == nil {
+			hx-get={ string(detailURL(b.ServerID, "tab=backups")) }
+			hx-select="#backups-tab"
+			hx-trigger="operation-finished from:document"
+			hx-swap="outerHTML"
+		}
+	>
 		if b.Browse != nil {
 			@BackupBrowserView(*b.Browse)
 		} else {
@@ -601,6 +609,7 @@ type BackupBrowser struct {
 	Total, Limit  int
 	Error         string
 	CanRestore    bool
+	RestorePaused bool
 	WithoutBackup bool
 	// Fit is whether the backup restores onto the server as it is now, at
 	// BindingRevision.
@@ -668,6 +677,12 @@ func (b BackupBrowser) currentValues() url.Values {
 		values.Set("q", b.Filter)
 	}
 	return values
+}
+
+func (b BackupBrowser) refreshURL() string {
+	values := b.currentValues()
+	values.Set("limit", strconv.Itoa(b.Limit))
+	return string(b.browseURL(values))
 }
 
 func (b BackupBrowser) moreURL() string {
@@ -817,7 +832,18 @@ templ BackupBrowserView(b BackupBrowser) {
 
 // BackupFolder is a backup folder's items; Show more replaces it.
 templ BackupFolder(b BackupBrowser) {
-	<div id="backup-folder">
+	<div
+		id="backup-folder"
+		if b.Error == "" {
+			data-restore-paused={ boolText(b.RestorePaused) }
+			hx-get={ b.refreshURL() }
+			hx-trigger="restore-changed"
+			hx-select="#backups-tab"
+			hx-target="#backups-tab"
+			hx-swap="outerMorph"
+			hx-sync="this:drop"
+		}
+	>
 		if b.Error != "" {
 			@backupBrowseError(b)
 		} else {
