@@ -58,6 +58,7 @@ export const test = base.extend({
   baseURL: async ({ baseURL }, use) => use(process.env.LUDOCK_E2E_URL || baseURL),
   page: async ({ page }, use) => {
     const problems = [];
+    page.context().on("page", (tab) => watch(tab, problems));
     await use(watch(page, problems));
     expect(problems, "browser errors").toEqual([]);
   },

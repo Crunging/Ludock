@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { test, expect, asAdmin, openServer, expectOperationSucceeded, fake } from "./fixtures.mjs";
 
 asAdmin();
+test.describe.configure({ mode: "parallel" });
 
 // Each journey backs up and recreates a server of its own.
 const marker = (folder) => join(folder, "restore-rebuild.txt");

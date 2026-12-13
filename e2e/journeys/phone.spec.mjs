@@ -18,15 +18,8 @@ test.use({
   },
 });
 
-// An administrator opens every main page on a narrow phone: each fits the
-// screen without scrolling sideways, and has no accessibility problem axe can
-// find, in the light and dark schemes.
 test("Ludock is installable and its main pages fit a phone and pass an accessibility check", async ({ page }) => {
-  // Every main page is checked twice, which takes 45 seconds on a CI runner
-  // and has passed a minute on a slow one.
   test.slow();
-  // The servers come first; the setup list folds to one line that opens in
-  // place.
   await page.goto("/");
   const cdp = await page.context().newCDPSession(page);
   const { manifest, errors } = await cdp.send("Page.getAppManifest");
@@ -52,18 +45,25 @@ test("Ludock is installable and its main pages fit a phone and pass an accessibi
   const id = page.url().match(/\/servers\/([^/?]+)/)[1];
   const pages = ["/", "/activity", "/users", "/settings", "/settings/system", "/account", `/files/${id}`, `/console/${id}`, "/no-such-page",
     ...["overview", "activity", "backups", "schedules", "sharing", "update"].map((tab) => `/servers/${id}?tab=${tab}`)];
-  for (const path of pages) {
-    await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-    await page.goto(path);
-    await expect(page.locator("h1").first()).toBeVisible();
-    // Disclosures open too, such as Advanced settings and each user's password field.
-    await page.locator("details:not([open]) > summary, [data-expands][aria-expanded=false]").evaluateAll((toggles) => toggles.forEach((toggle) => toggle.click()));
-    const width = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
-    expect(width[0], `${path} scrolls sideways`).toBeLessThanOrEqual(width[1]);
-    for (const colorScheme of ["light", "dark"]) {
-      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
-      const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-      expect(violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target).join(", ")}`), `${path} in ${colorScheme}`).toEqual([]);
-    }
-  }
+  const tabs = await Promise.all([page, page.context().newPage(), page.context().newPage()]);
+  await Promise.all(tabs.map(async (tab) => {
+    while (pages.length) await checkPage(tab, pages.shift());
+  }));
 });
+
+async function checkPage(page, path) {
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  await page.goto(path);
+  await expect(page.locator("h1").first()).toBeVisible();
+  await page.locator("details:not([open]) > summary, [data-expands][aria-expanded=false]").evaluateAll((toggles) => toggles.forEach((toggle) => toggle.click()));
+  const width = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+  expect(width[0], `${path} scrolls sideways`).toBeLessThanOrEqual(width[1]);
+  await checkAccessibility(page, path + " in light");
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await checkAccessibility(page, path + " in dark");
+}
+
+async function checkAccessibility(page, label) {
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target).join(", ")}`), label).toEqual([]);
+}
