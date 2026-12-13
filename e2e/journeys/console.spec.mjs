@@ -11,26 +11,35 @@ test("sending game commands, reading logs, and using the shell", async ({ page }
   await expect(status.locator(".marker")).toHaveClass(/marker--ok/);
   await expect(output).toContainText("Connected to the game console");
 
+  const command = page.getByLabel("Game command");
   const draft = "say " + "a".repeat(1021);
-  await page.getByLabel("Game command").focus();
+  await command.focus();
   await page.keyboard.insertText(draft);
-  await expect(page.getByLabel("Game command")).toHaveValue(draft);
+  await expect(command).toHaveValue(draft);
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
   await expect(page.getByRole("alert")).toContainText("1024 characters");
 
-  await page.getByLabel("Game command").fill("list");
+  await page.context().grantPermissions(["clipboard-write"]);
+  await page.evaluate(() => navigator.clipboard.writeText("list\nsay hello"));
+  await command.fill("say waiting");
+  await command.press("ControlOrMeta+v");
+  await expect(page.getByRole("alert")).toContainText("one command at a time");
+  await command.press("Enter");
+  await expect(command).toHaveValue("say waiting");
+
+  await command.fill("list");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(output).toContainText("There are 0 of a max of 10 players online:");
   await expect(page.locator("[data-console-feedback]")).toHaveText("Command sent. Check the output for its result.");
-  await page.getByLabel("Game command").press("ArrowUp");
-  await expect(page.getByLabel("Game command")).toHaveValue("list");
+  await command.press("ArrowUp");
+  await expect(command).toHaveValue("list");
   // A reply without a trailing newline still ends its line, so the next
   // command starts on its own.
   await page.getByRole("button", { name: "Send" }).click();
   await expect(output.locator(":scope > div").filter({ hasText: /^> list\s*$/ })).toHaveCount(2);
   // An address a player wrote, made to look like a trusted one, isn't a link.
   const address = "https://xn--mnecraft-k4a.net/claim";
-  await page.getByLabel("Game command").fill(`say Free diamonds at ${address} today`);
+  await command.fill(`say Free diamonds at ${address} today`);
   await page.getByRole("button", { name: "Send" }).click();
   await expect(output).toContainText("Command completed with no response");
   const said = output.locator(":scope > div", { hasText: "[Rcon] Free diamonds" }).locator("span").filter({ hasText: address });
