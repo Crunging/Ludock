@@ -41,11 +41,13 @@ test("on a phone, a server's players come right after its main facts", async ({ 
   const page = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE, viewport: { width: 390, height: 844 } });
   await openServer(page, "Survival");
   const players = page.getByRole("heading", { level: 2, name: "Players" });
-  // Five short facts above it, and nothing Docker-facing between.
-  const above = await page.locator(".overview-facts").first().evaluate((list) => list.getBoundingClientRect().bottom);
-  const heading = await players.evaluate((element) => element.getBoundingClientRect().top);
-  expect(heading).toBeGreaterThan(above);
-  expect(heading - above).toBeLessThan(80);
+  // The game's first answer can shorten the facts between separate measurements.
+  const gap = await players.evaluate((heading) => {
+    const facts = document.querySelector(".overview-facts");
+    return heading.getBoundingClientRect().top - facts.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeGreaterThan(0);
+  expect(gap).toBeLessThan(80);
   await expect(page.locator("#overview-details")).not.toHaveAttribute("open");
   await expect(page.locator(".overview-players")).toContainText(/of 10 online/);
   // Nothing on the page scrolls sideways.
@@ -254,21 +256,24 @@ test("a filter answering after another tab opened leaves that tab alone", async 
   await expect(page.locator("#detail-body")).not.toHaveClass(/htmx-added/);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
-  await page.route(/\/fragments\/servers\/[^/]+\/activity\?/, async (route) => {
+  // Holding an earlier live refresh would block the filter in the same queue.
+  const failedResults = /\/fragments\/servers\/[^/]+\/activity\?.*status=failed/;
+  await page.route(failedResults, async (route) => {
     await held;
     await route.continue();
   });
-  const filtered = page.waitForRequest(/\/activity\?.*status=failed/);
+  const filtered = page.waitForRequest(failedResults);
   await page.getByLabel("Result").selectOption("failed");
   await filtered;
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   await expect(page.locator("#backups-tab")).toBeVisible();
-  const answered = page.waitForResponse(/\/activity\?.*status=failed/);
+  const answered = page.waitForResponse(failedResults);
   release();
   await answered;
   await page.waitForTimeout(300);
   await expect(page).toHaveURL(/\?tab=backups$/);
-  await page.unroute(/\/fragments\/servers\/[^/]+\/activity\?/);
+  await expect(page.locator("#backups-tab")).toBeVisible();
+  await page.unroute(failedResults);
 });
 
 test("quick repeated clicks end on the last tab clicked", async ({ page }) => {
