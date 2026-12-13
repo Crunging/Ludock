@@ -55,8 +55,6 @@ type Table struct {
 	holds []error
 }
 
-var Default = New()
-
 func New() *Table { return &Table{active: map[string]*holder{}} }
 
 func normalize(key string) string {

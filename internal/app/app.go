@@ -92,12 +92,12 @@ type App struct {
 	stop         chan struct{}
 }
 
-func New(cfg config.Config, database *db.DB, setup *auth.Setup) (*App, error) {
+func New(cfg config.Config, database *db.DB, setup *auth.Setup) *App {
 	clientIP := &auth.ClientIP{}
 	settings := &advanced.Service{DB: database, ClientIP: clientIP, Env: cfg}
 	settings.Apply(context.Background())
 	client := docker.New(cfg.DockerSocket)
-	table := locks.Default
+	table := locks.New()
 	store := &identity.Store{DB: database}
 	authorization := &authz.Service{DB: database, Servers: store}
 	own := self.New(client, cfg.SelfContainer)
@@ -186,7 +186,7 @@ func New(cfg config.Config, database *db.DB, setup *auth.Setup) (*App, error) {
 			Data: failed.Data, Leftover: failed.Leftover, Unchanged: failed.State == selfupdate.StateFailed,
 			Interrupted: failed.State == selfupdate.StateInterrupted, Finished: failed.Finished}
 	}
-	return a, nil
+	return a
 }
 
 // Start removes leftover file and console helpers and reconciles interrupted

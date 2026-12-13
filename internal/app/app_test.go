@@ -20,19 +20,22 @@ import (
 	"github.com/Crunging/Ludock/internal/logging"
 )
 
-// A page read just before the background tick does not stand in for the
-// tick's own discovery: monitoring and schedules see Docker as it is now.
-func TestTickDiscoversAfterARecentRead(t *testing.T) {
+func testApp(t *testing.T) (*App, *fakedocker.Engine) {
+	t.Helper()
 	engine, err := fakedocker.Start(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { engine.Close() })
+	return New(config.Config{DockerSocket: engine.Socket}, dbtest.Open(t), nil), engine
+}
+
+// A page read just before the background tick does not stand in for the
+// tick's own discovery: monitoring and schedules see Docker as it is now.
+func TestTickDiscoversAfterARecentRead(t *testing.T) {
+	t.Parallel()
+	a, engine := testApp(t)
 	engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server", Running: true})
-	a, err := New(config.Config{DockerSocket: engine.Socket}, dbtest.Open(t), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	listings := func() int {
 		n := 0
 		for _, request := range engine.Requests {
@@ -56,11 +59,8 @@ func TestTickDiscoversAfterARecentRead(t *testing.T) {
 // Player counts are read only while someone has a page open that follows
 // server changes: a reading can start a console helper on every tick.
 func TestTickReadsPlayersOnlyWhileWatched(t *testing.T) {
-	engine, err := fakedocker.Start(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { engine.Close() })
+	t.Parallel()
+	a, engine := testApp(t)
 	var mu sync.Mutex
 	readings := 0
 	port, err := fakedocker.ServeRCON("secret", func(string) string {
@@ -76,10 +76,6 @@ func TestTickReadsPlayersOnlyWhileWatched(t *testing.T) {
 		// Without a status query, monitoring reads nothing unwatched.
 		Labels: map[string]string{"ludock.console.host": "127.0.0.1", "ludock.query": "disabled"},
 		Env:    []string{"RCON_PORT=" + strconv.Itoa(port), "RCON_PASSWORD=secret"}})
-	a, err := New(config.Config{DockerSocket: engine.Socket}, dbtest.Open(t), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	count := func() int {
 		mu.Lock()
 		defer mu.Unlock()
@@ -103,11 +99,8 @@ func TestTickReadsPlayersOnlyWhileWatched(t *testing.T) {
 
 // The first page to open reads players right away, not at the next tick.
 func TestFirstViewerReadsPlayers(t *testing.T) {
-	engine, err := fakedocker.Start(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { engine.Close() })
+	t.Parallel()
+	a, engine := testApp(t)
 	read := make(chan struct{}, 8)
 	port, err := fakedocker.ServeRCON("secret", func(string) string {
 		read <- struct{}{}
@@ -120,10 +113,6 @@ func TestFirstViewerReadsPlayers(t *testing.T) {
 		// Without a status query, monitoring reads nothing unwatched.
 		Labels: map[string]string{"ludock.console.host": "127.0.0.1", "ludock.query": "disabled"},
 		Env:    []string{"RCON_PORT=" + strconv.Itoa(port), "RCON_PASSWORD=secret"}})
-	a, err := New(config.Config{DockerSocket: engine.Socket}, dbtest.Open(t), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.Start(ctx)
@@ -154,11 +143,8 @@ func TestFirstViewerReadsPlayers(t *testing.T) {
 // A server page opened while a pass is still reading another server's
 // players is read once that pass ends, not at the next tick.
 func TestViewerDuringAPassReadsPlayers(t *testing.T) {
-	engine, err := fakedocker.Start(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { engine.Close() })
+	t.Parallel()
+	a, engine := testApp(t)
 	release := make(chan struct{})
 	reads := map[string]chan struct{}{"first": make(chan struct{}, 8), "second": make(chan struct{}, 8)}
 	for _, name := range []string{"first", "second"} {
@@ -175,10 +161,6 @@ func TestViewerDuringAPassReadsPlayers(t *testing.T) {
 		engine.AddContainer(fakedocker.GameOptions{Name: name, Image: "itzg/minecraft-server", Running: true,
 			Labels: map[string]string{"ludock.console.host": "127.0.0.1", "ludock.query": "disabled"},
 			Env:    []string{"RCON_PORT=" + strconv.Itoa(port), "RCON_PASSWORD=secret"}})
-	}
-	a, err := New(config.Config{DockerSocket: engine.Socket}, dbtest.Open(t), nil)
-	if err != nil {
-		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -218,18 +200,11 @@ func TestViewerDuringAPassReadsPlayers(t *testing.T) {
 // command. Docker refuses to remove it at first, and no work takes a server
 // until it is gone.
 func TestStartRemovesLeftoverConsoleHelpers(t *testing.T) {
-	engine, err := fakedocker.Start(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { engine.Close() })
+	t.Parallel()
+	a, engine := testApp(t)
 	leftover := engine.AddContainer(fakedocker.GameOptions{Name: "ludock-console-1", Image: "ludock", Running: true,
 		Labels: map[string]string{"ludock.enable": "false", "ludock.internal": "console-helper"}})
 	engine.AddFault(`^DELETE .*/containers/[^/]+$`, 500, false, 2)
-	a, err := New(config.Config{DockerSocket: engine.Socket}, dbtest.Open(t), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.Start(ctx)
@@ -269,10 +244,7 @@ func TestStartupRetrySaysDockerIsUnreachable(t *testing.T) {
 		t.Cleanup(func() { os.RemoveAll(dir) })
 		socket = filepath.Join(dir, "docker.sock")
 	}
-	a, err := New(config.Config{DockerSocket: socket}, dbtest.Open(t), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := New(config.Config{DockerSocket: socket}, dbtest.Open(t), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a.Start(ctx)
@@ -323,15 +295,8 @@ func (b *lockedBuffer) String() string {
 // stopping Ludock only until its deadline; the work is left for startup
 // recovery, as a kill would leave it.
 func TestStopIsBounded(t *testing.T) {
-	engine, err := fakedocker.Start(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { engine.Close() })
-	a, err := New(config.Config{DockerSocket: engine.Socket}, dbtest.Open(t), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	a, _ := testApp(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	a.Start(ctx)
 	var release func()
