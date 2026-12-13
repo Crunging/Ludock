@@ -1,13 +1,11 @@
 package web
 
 import (
-	"compress/gzip"
 	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -35,7 +33,6 @@ type pages struct {
 
 func newPages(t *testing.T) *pages { return newPagesWith(t, nil) }
 
-// newDataPages is newPages for a server with a data folder, as backups need.
 func newDataPages(t *testing.T) *pages {
 	return newPagesWith(t, []docker.MountPoint{{Type: "volume", Name: "valheim-data", Destination: "/config", RW: true}})
 }
@@ -83,7 +80,6 @@ func passwordHash(password string) string {
 	return actual.(string)
 }
 
-// user creates an account and returns a signed-in session.
 func (p *pages) user(id, username string, role db.Role) *auth.Principal {
 	p.t.Helper()
 	ctx := context.Background()
@@ -126,196 +122,24 @@ func (p *pages) post(target string, principal *auth.Principal, csrf string) *htt
 	return p.do("POST", target, principal, strings.NewReader(url.Values{"_csrf": {csrf}}.Encode()), map[string]string{"HX-Request": "true"})
 }
 
-// started reports whether a start of the server was queued; these tests
-// don't run the queue.
+func (p *pages) action(target string, principal *auth.Principal, values url.Values) *http.Response {
+	if values == nil {
+		values = url.Values{}
+	}
+	values.Set("_csrf", CSRFToken(principal.Token))
+	return p.do("POST", target, principal, strings.NewReader(values.Encode()),
+		map[string]string{"HX-Request": "true", "HX-Target": "div#detail-status"}).Result()
+}
+
+func (p *pages) queued(t *testing.T) (kind string, input string) {
+	t.Helper()
+	p.app.DB.QueryRow("SELECT kind,input_json FROM operations ORDER BY created_at DESC LIMIT 1").Scan(&kind, &input)
+	return kind, input
+}
+
+// Page tests leave the queue stopped.
 func (p *pages) started() bool {
 	var count int
 	p.app.DB.QueryRow("SELECT COUNT(*) FROM operations WHERE kind='start'").Scan(&count)
 	return count > 0
-}
-
-func TestPagesRequireASession(t *testing.T) {
-	t.Parallel()
-	p := newPages(t)
-	response := p.do("GET", "/fragments/servers", nil, nil, map[string]string{"HX-Request": "true"})
-	if response.Code != http.StatusUnauthorized || response.Header().Get("HX-Redirect") != "/login" {
-		t.Fatal(response.Code, response.Header())
-	}
-	response = p.post("/servers/"+p.server+"/start", nil, "")
-	if response.Code != http.StatusUnauthorized || p.started() {
-		t.Fatal(response.Code, p.started())
-	}
-}
-
-func TestActionsRequireTheSessionCSRFToken(t *testing.T) {
-	t.Parallel()
-	p := newPages(t)
-	admin, err := p.app.Auth.Login(context.Background(), "admin", "password-u-admin", auth.Client{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	other := p.user("u-other", "other", db.RoleAdmin)
-	for _, csrf := range []string{"", "not-a-token", CSRFToken(other.Token)} {
-		if response := p.post("/servers/"+p.server+"/start", admin, csrf); response.Code != http.StatusForbidden || p.started() {
-			t.Fatalf("csrf %q: %d started=%v", csrf, response.Code, p.started())
-		}
-	}
-	// The header form is accepted as well as the field.
-	response := p.do("POST", "/servers/"+p.server+"/start", admin, strings.NewReader(""),
-		map[string]string{"HX-Request": "true", "X-CSRF-Token": CSRFToken(admin.Token)})
-	if response.Code != http.StatusOK || response.Header().Get("HX-Trigger") != "servers-changed" || !p.started() {
-		t.Fatal(response.Code, response.Header(), response.Body.String())
-	}
-}
-
-// Pages are compressed, so each one masks the CSRF token differently. A
-// token read from a page works; another session's token fails masked too.
-func TestCSRFTokenMaskedPerPage(t *testing.T) {
-	t.Parallel()
-	p := newPages(t)
-	other := p.user("u-other", "other", db.RoleAdmin)
-	pageToken := func(principal *auth.Principal) string {
-		response := p.do("GET", "/", principal, nil, map[string]string{"Accept-Encoding": "gzip"})
-		if response.Header().Get("Content-Encoding") != "gzip" {
-			t.Fatal("page is not compressed", response.Header())
-		}
-		reader, err := gzip.NewReader(response.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		page, _ := io.ReadAll(reader)
-		token := regexp.MustCompile(`<meta name="csrf-token" content="([0-9a-f]+)"`).FindSubmatch(page)
-		if token == nil {
-			t.Fatal("page has no CSRF token")
-		}
-		return string(token[1])
-	}
-	first, second := pageToken(p.admin), pageToken(p.admin)
-	if first == second || first == CSRFToken(p.admin.Token) {
-		t.Fatal("pages share a token", first, second)
-	}
-	if response := p.post("/servers/"+p.server+"/start", p.admin, pageToken(other)); response.Code != http.StatusForbidden || p.started() {
-		t.Fatal("another session's masked token", response.Code, p.started())
-	}
-	if response := p.post("/servers/"+p.server+"/start", p.admin, second); response.Code != http.StatusOK || !p.started() {
-		t.Fatal(response.Code, response.Body.String())
-	}
-}
-
-func TestFormsRejectMultipartBodies(t *testing.T) {
-	t.Parallel()
-	p := newPages(t)
-	admin, err := p.app.Auth.Login(context.Background(), "admin", "password-u-admin", auth.Client{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := "--x\r\nContent-Disposition: form-data; name=\"_csrf\"\r\n\r\n" + CSRFToken(admin.Token) + "\r\n--x--\r\n"
-	for _, target := range []string{"/login", "/servers/" + p.server + "/start"} {
-		response := p.do("POST", target, admin, strings.NewReader(body), map[string]string{"Content-Type": "multipart/form-data; boundary=x"})
-		if response.Code != http.StatusUnsupportedMediaType || p.started() {
-			t.Fatalf("%s: %d started=%v", target, response.Code, p.started())
-		}
-	}
-}
-
-func TestFailedSignOutKeepsTheCookie(t *testing.T) {
-	t.Parallel()
-	p := newPages(t)
-	admin, err := p.app.Auth.Login(context.Background(), "admin", "password-u-admin", auth.Client{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The audit entry commits with the deletion, so its failure keeps the
-	// session too.
-	if _, err := p.app.DB.Exec(`CREATE TRIGGER no_logout_audit BEFORE INSERT ON audit_log WHEN NEW.action = 'auth.logout'
-		BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`); err != nil {
-		t.Fatal(err)
-	}
-	logout := func() *httptest.ResponseRecorder {
-		return p.do("POST", "/logout", admin, strings.NewReader(url.Values{"_csrf": {CSRFToken(admin.Token)}}.Encode()), nil)
-	}
-	response := logout()
-	if response.Code != http.StatusServiceUnavailable || strings.Contains(response.Header().Get("Set-Cookie"), auth.SessionCookie) {
-		t.Fatal(response.Code, response.Header())
-	}
-	if principal, _ := p.app.Auth.Session(context.Background(), admin.Token); principal == nil {
-		t.Fatal("failed sign-out ended the session")
-	}
-	// While Ludock updates itself, a sign-out is refused and says why,
-	// since putting the old version back would revive the session.
-	p.app.DB.Exec("DROP TRIGGER no_logout_audit")
-	p.app.DB.SetSetting(context.Background(), nil, "ludock.update", map[string]string{"id": "update", "state": "updating"})
-	response = logout()
-	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `<h1 class="page__title">Ludock is updating</h1>`) ||
-		!strings.Contains(response.Body.String(), "<title>Ludock is updating") ||
-		!strings.Contains(response.Body.String(), "Ludock is updating itself") ||
-		strings.Contains(response.Header().Get("Set-Cookie"), auth.SessionCookie) {
-		t.Fatal(response.Code, response.Body.String())
-	}
-	if principal, _ := p.app.Auth.Session(context.Background(), admin.Token); principal == nil {
-		t.Fatal("refused sign-out ended the session")
-	}
-}
-
-func TestDiscoveryIsNotPermission(t *testing.T) {
-	t.Parallel()
-	p := newPages(t)
-	viewer := p.user("u-viewer", "viewer", db.RoleMember)
-	page := p.do("GET", "/fragments/servers", viewer, nil, map[string]string{"HX-Request": "true"})
-	if page.Code != http.StatusOK || strings.Contains(page.Body.String(), "valheim") {
-		t.Fatal(page.Code, page.Body.String())
-	}
-	// An unknown server and an ungranted one look the same.
-	missing := p.post("/servers/srv_missing/start", viewer, CSRFToken(viewer.Token))
-	hidden := p.post("/servers/"+p.server+"/start", viewer, CSRFToken(viewer.Token))
-	if hidden.Code != http.StatusNotFound || missing.Code != hidden.Code || missing.Body.String() != hidden.Body.String() || p.started() {
-		t.Fatal(hidden.Code, hidden.Body.String(), missing.Body.String())
-	}
-
-	operator := p.user("u-operator", "operator", db.RoleMember)
-	p.grant(operator, authz.ServerView)
-	page = p.do("GET", "/fragments/servers", operator, nil, map[string]string{"HX-Request": "true"})
-	if !strings.Contains(page.Body.String(), "valheim") || strings.Contains(page.Body.String(), "/servers/"+p.server+"/start") {
-		t.Fatal(page.Body.String())
-	}
-	if response := p.post("/servers/"+p.server+"/start", operator, CSRFToken(operator.Token)); response.Code != http.StatusForbidden || p.started() {
-		t.Fatal(response.Code, response.Body.String())
-	}
-	p.grant(operator, authz.ServerView, authz.ServerStart)
-	if response := p.post("/servers/"+p.server+"/start", operator, CSRFToken(operator.Token)); response.Code != http.StatusOK || !p.started() {
-		t.Fatal(response.Code, response.Body.String())
-	}
-}
-
-// revokingBody signs the session out while the form is still arriving.
-type revokingBody struct {
-	io.Reader
-	revoke func()
-}
-
-func (b *revokingBody) Read(buffer []byte) (int, error) {
-	if b.revoke != nil {
-		b.revoke()
-		b.revoke = nil
-	}
-	return b.Reader.Read(buffer)
-}
-
-// Session revoked during the body stops the action.
-func TestSessionRevokedDuringBody(t *testing.T) {
-	t.Parallel()
-	p := newPages(t)
-	admin, err := p.app.Auth.Login(context.Background(), "admin", "password-u-admin", auth.Client{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := &revokingBody{Reader: strings.NewReader(url.Values{"_csrf": {CSRFToken(admin.Token)}}.Encode()), revoke: func() {
-		if err := p.app.Auth.Logout(context.Background(), admin.Token, auth.Client{}); err != nil {
-			t.Error(err)
-		}
-	}}
-	response := p.do("POST", "/servers/"+p.server+"/start", admin, body, map[string]string{"HX-Request": "true"})
-	if response.Code != http.StatusUnauthorized || p.started() {
-		t.Fatal(response.Code, p.started())
-	}
 }

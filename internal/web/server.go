@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/db"
+	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/logging"
 )
 
@@ -44,30 +44,6 @@ type Server struct {
 	streamsClosed chan struct{}
 	// openStreams counts event streams per user and per session.
 	openStreams streamCounts
-}
-
-func (s *Server) streamsDone() <-chan struct{} {
-	s.streamsMu.Lock()
-	defer s.streamsMu.Unlock()
-	if s.streamsClosed == nil {
-		s.streamsClosed = make(chan struct{})
-	}
-	return s.streamsClosed
-}
-
-// CloseStreams ends every event stream for shutdown. Streams otherwise stay
-// open until their session ends, and http.Server.Shutdown waits for them.
-func (s *Server) CloseStreams() {
-	s.streamsMu.Lock()
-	defer s.streamsMu.Unlock()
-	if s.streamsClosed == nil {
-		s.streamsClosed = make(chan struct{})
-	}
-	select {
-	case <-s.streamsClosed:
-	default:
-		close(s.streamsClosed)
-	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -140,6 +116,9 @@ func loggedPath(r *http.Request) string {
 	return r.URL.Path
 }
 
+// causeFields describe an unexpected error without its message.
+func causeFields(err error) []logging.Field { return logging.Cause(err, docker.StatusCode(err)) }
+
 // bodyDeadline bounds reading a request body unless its handler sets
 // another deadline; tests shorten it.
 var bodyDeadline = 60 * time.Second
@@ -200,12 +179,6 @@ func (s *Server) policy(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(recorder, r)
 	})
-}
-
-func writeJSON(w http.ResponseWriter, status int, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(value)
 }
 
 // health caches its probe for five seconds so monitoring cannot hammer

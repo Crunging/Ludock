@@ -10,25 +10,18 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
-
-	"github.com/a-h/templ"
 
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/db"
-	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/logging"
-	"github.com/Crunging/Ludock/internal/web/views"
 )
 
-// formLimit bounds form bodies; uploads stream separately.
 const formLimit = 64 * 1024
 
-// formDeadline bounds reading a form; tests shorten it.
-var formDeadline = 30 * time.Second
+var formDeadline = 30 * time.Second // Tests shorten this alongside bodyDeadline.
 
 type Request struct {
 	Principal *auth.Principal
@@ -65,7 +58,6 @@ func maskCSRF(token string) string {
 	return hex.EncodeToString(masked)
 }
 
-// csrfMatches accepts the session's token, masked or not.
 func csrfMatches(sent, token string) bool {
 	if masked, err := hex.DecodeString(sent); err == nil && len(masked) == len(token) {
 		half := len(masked) / 2
@@ -81,27 +73,12 @@ func (s *Server) client(r *http.Request) auth.Client {
 	return auth.Client{IP: s.ClientIP.Request(r), UserAgent: r.Header.Get("User-Agent")}
 }
 
-func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
-
-// htmxSource and htmxTarget are the ids of the element that sent an htmx
-// request and of the one its response goes into. htmx sends each as "tag#id".
-func htmxSource(r *http.Request) string { return elementID(r.Header.Get("HX-Source")) }
-
-func htmxTarget(r *http.Request) string { return elementID(r.Header.Get("HX-Target")) }
-
-func elementID(identifier string) string {
-	_, id, _ := strings.Cut(identifier, "#")
-	return id
-}
-
 func (s *Server) principal(r *http.Request) (*auth.Principal, error) {
 	return s.Auth.Session(r.Context(), auth.SessionToken(r))
 }
 
-// readForm parses a bounded urlencoded form within 30 s. Multipart bodies
-// are refused: parsing one would read past the limit into temporary files.
-// Raw uploads (application/octet-stream) are left for their handler, which
-// enforces the upload size.
+// Multipart parsing can spill to disk. Upload handlers stream raw bodies
+// with their own limits.
 func readForm(w http.ResponseWriter, r *http.Request) error {
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if strings.HasPrefix(kind, "multipart/") {
@@ -116,7 +93,7 @@ func readForm(w http.ResponseWriter, r *http.Request) error {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, formLimit)
 	if err := r.ParseForm(); err != nil {
-		// The deadline stays: Go reads the rest of the body before answering.
+		// Keep the deadline while Go drains the body before answering.
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			return apperr.New("BODY_TOO_LARGE", 413, "Request body exceeds 64 KiB")
@@ -152,10 +129,8 @@ func (s *Server) loginRedirect(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login?next="+url.QueryEscape(next), http.StatusSeeOther)
 }
 
-// authed requires a session. For unsafe methods it also checks the CSRF
-// token, reads the bounded form, and authenticates again: the body can
-// arrive slowly, and a revocation or role change meanwhile must take effect
-// before the handler acts.
+// Recheck the session after reading the body. The user may have
+// signed out or lost access while the form was arriving.
 func (s *Server) authed(handler func(http.ResponseWriter, *http.Request, *Request)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		principal, err := s.principal(r)
@@ -190,7 +165,6 @@ func (s *Server) authed(handler func(http.ResponseWriter, *http.Request, *Reques
 	}
 }
 
-// admin additionally requires an administrator session.
 func (s *Server) admin(handler func(http.ResponseWriter, *http.Request, *Request)) http.HandlerFunc {
 	return s.authed(func(w http.ResponseWriter, r *http.Request, request *Request) {
 		if err := auth.RequireAdmin(request.Principal); err != nil {
@@ -205,93 +179,24 @@ func (s *Server) admin(handler func(http.ResponseWriter, *http.Request, *Request
 	})
 }
 
-func (s *Server) page(r *http.Request, request *Request, title string) views.Page {
-	role := "Member"
-	if request.Principal.User.Role == db.RoleAdmin {
-		role = "Administrator"
+func (s *Server) recheckAdmin(ctx context.Context, request *Request) error {
+	current, err := s.App.Auth.Recheck(ctx, request.Principal)
+	if err != nil {
+		return err
 	}
-	return views.Page{Title: title, CSRF: maskCSRF(request.CSRF), Username: request.Principal.User.Username,
-		Admin: request.Principal.User.Role == db.RoleAdmin, RoleName: role, Path: r.URL.Path,
-		Told: strconv.FormatUint(request.Told, 10)}
+	return auth.RequireAdmin(current)
 }
 
-// fail renders a public error: a fragment for htmx, a page otherwise.
-// Internal errors never reach the browser.
-func (s *Server) fail(w http.ResponseWriter, r *http.Request, request *Request, err error) {
-	if _, ok := apperr.As(err); !ok && errors.Is(err, context.Canceled) {
-		return
+func (s *Server) audit(r *http.Request, request *Request, action, serverID string, details map[string]any) {
+	entry := db.AuditEntry{UserID: request.User().ID, Action: action, TargetType: "settings", Details: details, IPAddress: request.Client.IP}
+	if serverID != "" {
+		entry.TargetType, entry.TargetID = "server", serverID
 	}
-	public := publicError(err, logging.F("method", r.Method), logging.F("path", loggedPath(r)))
-	retryAfter(w, public)
-	if public.Status == http.StatusUnauthorized {
-		s.loginRedirect(w, r)
-		return
+	if details == nil {
+		entry.Details = nil
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if isHTMX(r) || request == nil {
-		w.WriteHeader(public.Status)
-		views.Alert("error", public.Message).Render(r.Context(), w)
-		return
-	}
-	// A refusal that says what is happening names the tab after it too.
-	title, tab := "Something went wrong", "Error"
-	switch public.Code {
-	case "ACCESS_ENDED":
-		title, tab = "Sharing ended", "Sharing ended"
-	case "SERVER_PAUSED":
-		title, tab = "Server paused", "Server paused"
-	case "LUDOCK_UPDATING":
-		title, tab = "Ludock is updating", "Ludock is updating"
-	}
-	w.WriteHeader(public.Status)
-	views.ErrorPage(s.page(r, request, tab), title, public.Message).Render(r.Context(), w)
-}
-
-func render(w http.ResponseWriter, r *http.Request, status int, components ...templ.Component) {
-	html(w)
-	w.WriteHeader(status)
-	for _, component := range components {
-		component.Render(r.Context(), w)
-	}
-}
-
-// publicError is err if it is public; other errors are logged, with fields,
-// and shown generically.
-func publicError(err error, fields ...logging.Field) *apperr.Error {
-	if public, ok := apperr.As(err); ok {
-		return public
-	}
-	if !errors.Is(err, context.Canceled) {
-		log.Error("Unhandled request error", append(fields, causeFields(err)...)...)
-	}
-	if docker.Unavailable(err) {
-		return dockerUnavailable
-	}
-	return errInternal
-}
-
-// dockerProblem is why Docker can't be used when the engine answers but shares
-// no API version with Ludock, or "" when it just can't be reached.
-func (s *Server) dockerProblem() string {
-	if err := s.App.Docker.Incompatible(); err != nil {
-		return err.Error()
-	}
-	return ""
-}
-
-func publicMessage(err error) string { return publicError(err).Message }
-
-var (
-	dockerUnavailable = apperr.New("DOCKER_UNAVAILABLE", http.StatusServiceUnavailable, "Ludock can’t reach Docker right now. Try again once it can.")
-	errInternal       = apperr.New("INTERNAL", 500, "Internal server error")
-)
-
-// causeFields describe an unexpected error without its message.
-func causeFields(err error) []logging.Field { return logging.Cause(err, docker.StatusCode(err)) }
-
-// retryAfter tells the browser when a refusal that names a wait ends.
-func retryAfter(w http.ResponseWriter, public *apperr.Error) {
-	if public.RetryAfterMs > 0 {
-		w.Header().Set("Retry-After", strconv.FormatInt(max(1, (public.RetryAfterMs+999)/1000), 10))
+	// The action already happened, even if the client disconnected.
+	if err := s.App.DB.WriteAudit(context.WithoutCancel(r.Context()), nil, entry); err != nil {
+		log.Error("Could not write an audit entry", logging.F("action", action))
 	}
 }
