@@ -124,6 +124,7 @@ func (f *fixture) replacement(t *testing.T, operation string, start bool) string
 // replacement had run, since it may have changed the world. Activity says
 // which.
 func TestUpdateRecoveryUndoesUncheckedReplacement(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		stage    string
 		guidance string
@@ -206,92 +207,95 @@ func TestUpdateRecoveryFinishesReplacement(t *testing.T) {
 		{name: "Docker stops answering", stopped: true, unreachable: true, guidance: finished +
 			" Ludock couldn’t reach Docker to check that its new container is running. Check the server."},
 	} {
-		f := setup(t)
-		f.wasStopped = c.wasStopped
-		f.jobs.Docker.OutageLimit = time.Second
-		var replacement string
-		starts := 0
-		started := f.engine.OnStart
-		f.engine.OnStart = func(container *fakedocker.Container) {
-			started(container)
-			if container.ID != replacement {
-				return
-			}
-			starts++
-			if c.exits {
-				f.engine.Update(container.ID, func(container *fakedocker.Container) {
-					container.State.Status, container.State.Running, container.State.ExitCode = "exited", false, 1
-				})
-			}
-			if c.restarts {
-				f.engine.Update(container.ID, func(container *fakedocker.Container) { container.State.Restarting = true })
-			}
-			if c.unreachable {
-				f.engine.AddFault("GET .*/containers/"+replacement+"/json", 500, false, 0)
-			}
-		}
-		job := f.interrupt(t, func(id string, swap *swapState, recovery *ops.Recovery) {
-			replacement = f.replacement(t, id, !c.stopped)
-			swap.Stage = swapReplacing
-			if c.left {
-				f.engine.Update(f.game, func(c *fakedocker.Container) { c.State.Status, c.State.Running = "dead", false })
-			} else {
-				f.engine.RemoveContainer(f.game)
-			}
-			if c.fails {
-				f.engine.AddFault("POST .*/containers/"+replacement+"/start", 500, false, 0)
-			}
-			if c.restored {
-				if err := f.jobs.Docker.Rename(ctx, replacement, "mc"); err != nil {
-					t.Fatal(err)
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := setup(t)
+			f.wasStopped = c.wasStopped
+			f.jobs.Docker.OutageLimit = time.Second
+			var replacement string
+			starts := 0
+			started := f.engine.OnStart
+			f.engine.OnStart = func(container *fakedocker.Container) {
+				started(container)
+				if container.ID != replacement {
+					return
 				}
-				if err := f.jobs.Docker.SetRestartPolicy(ctx, replacement, json.RawMessage(`{"Name":"unless-stopped"}`)); err != nil {
-					t.Fatal(err)
+				starts++
+				if c.exits {
+					f.engine.Update(container.ID, func(container *fakedocker.Container) {
+						container.State.Status, container.State.Running, container.State.ExitCode = "exited", false, 1
+					})
 				}
-				swap.Stage, swap.Replacement = swapReplaced, replacement
-				recovery.StartRequested, recovery.StateRestored = true, true
+				if c.restarts {
+					f.engine.Update(container.ID, func(container *fakedocker.Container) { container.State.Restarting = true })
+				}
+				if c.unreachable {
+					f.engine.AddFault("GET .*/containers/"+replacement+"/json", 500, false, 0)
+				}
 			}
-			if c.looping {
-				f.engine.Update(replacement, func(c *fakedocker.Container) { c.State.Status, c.State.Restarting = "restarting", true })
+			job := f.interrupt(t, func(id string, swap *swapState, recovery *ops.Recovery) {
+				replacement = f.replacement(t, id, !c.stopped)
+				swap.Stage = swapReplacing
+				if c.left {
+					f.engine.Update(f.game, func(c *fakedocker.Container) { c.State.Status, c.State.Running = "dead", false })
+				} else {
+					f.engine.RemoveContainer(f.game)
+				}
+				if c.fails {
+					f.engine.AddFault("POST .*/containers/"+replacement+"/start", 500, false, 0)
+				}
+				if c.restored {
+					if err := f.jobs.Docker.Rename(ctx, replacement, "mc"); err != nil {
+						t.Fatal(err)
+					}
+					if err := f.jobs.Docker.SetRestartPolicy(ctx, replacement, json.RawMessage(`{"Name":"unless-stopped"}`)); err != nil {
+						t.Fatal(err)
+					}
+					swap.Stage, swap.Replacement = swapReplaced, replacement
+					recovery.StartRequested, recovery.StateRestored = true, true
+				}
+				if c.looping {
+					f.engine.Update(replacement, func(c *fakedocker.Container) { c.State.Status, c.State.Restarting = "restarting", true })
+				}
+				if c.removed {
+					swap.Stage, swap.Replacement = swapReplaced, replacement
+					f.engine.RemoveContainer(replacement)
+				}
+			})
+			// Only an update that finished with its server as it should be ends
+			// as succeeded.
+			status := ops.Interrupted
+			if c.guidance == finished {
+				status = ops.Succeeded
 			}
+			if job.Status != status || job.Result.Guidance != c.guidance {
+				t.Fatalf("%+v", job)
+			}
+			down := c.fails || c.exits || (c.restored && c.stopped) || c.removed
+			if want := map[bool]int{true: 0, false: 1}[c.wasStopped || c.fails || c.restored || !c.stopped]; starts != want {
+				t.Fatalf("replacement started %d times", starts)
+			}
+			current, taken := f.containerNamed("mc"), &fakedocker.Container{}
+			f.engine.Update(replacement, func(c *fakedocker.Container) { *taken = *c })
 			if c.removed {
-				swap.Stage, swap.Replacement = swapReplaced, replacement
-				f.engine.RemoveContainer(replacement)
+				if current != nil {
+					t.Fatalf("%+v", current)
+				}
+			} else if current == nil || current.ID != replacement || current.State.Running != (!down && !c.wasStopped) || f.engine.Container(f.game) != nil ||
+				restartPolicy(taken) != "unless-stopped" {
+				t.Fatalf("replacement did not take over the server as it was: %+v", current)
+			}
+			// A server left stopped on purpose is no outage; one Docker didn't
+			// answer about is left to outage tracking.
+			var intentional bool
+			f.jobs.DB.QueryRow("SELECT intentionally_stopped FROM availability WHERE server_id=?", f.serverID).Scan(&intentional)
+			if intentional != (down || c.wasStopped) {
+				t.Fatalf("intentionally stopped %v", intentional)
+			}
+			if alerted := len(f.alerts) > 0; alerted != (down || c.restarts || c.looping || c.unreachable) {
+				t.Fatalf("alerts %q", f.alerts)
 			}
 		})
-		// Only an update that finished with its server as it should be ends
-		// as succeeded.
-		status := ops.Interrupted
-		if c.guidance == finished {
-			status = ops.Succeeded
-		}
-		if job.Status != status || job.Result.Guidance != c.guidance {
-			t.Fatalf("%s: %+v", c.name, job)
-		}
-		down := c.fails || c.exits || (c.restored && c.stopped) || c.removed
-		if want := map[bool]int{true: 0, false: 1}[c.wasStopped || c.fails || c.restored || !c.stopped]; starts != want {
-			t.Fatalf("%s: replacement started %d times", c.name, starts)
-		}
-		current, taken := f.containerNamed("mc"), &fakedocker.Container{}
-		f.engine.Update(replacement, func(c *fakedocker.Container) { *taken = *c })
-		if c.removed {
-			if current != nil {
-				t.Fatalf("%s: %+v", c.name, current)
-			}
-		} else if current == nil || current.ID != replacement || current.State.Running != (!down && !c.wasStopped) || f.engine.Container(f.game) != nil ||
-			restartPolicy(taken) != "unless-stopped" {
-			t.Fatalf("%s: replacement did not take over the server as it was: %+v", c.name, current)
-		}
-		// A server left stopped on purpose is no outage; one Docker didn't
-		// answer about is left to outage tracking.
-		var intentional bool
-		f.jobs.DB.QueryRow("SELECT intentionally_stopped FROM availability WHERE server_id=?", f.serverID).Scan(&intentional)
-		if intentional != (down || c.wasStopped) {
-			t.Fatalf("%s: intentionally stopped %v", c.name, intentional)
-		}
-		if alerted := len(f.alerts) > 0; alerted != (down || c.restarts || c.looping || c.unreachable) {
-			t.Fatalf("%s: alerts %q", c.name, f.alerts)
-		}
 	}
 }
 
@@ -307,6 +311,7 @@ func restartPolicy(info *fakedocker.Container) any {
 // platform the original ran, which may not be the daemon's own, with that
 // platform's defaults left to the new image.
 func TestUpdateSwapKeepsPolicyMACAndPlatform(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.engine.Update(f.game, func(c *fakedocker.Container) {
 		c.HostConfig = map[string]any{"NetworkMode": "games", "Binds": []string{f.data + ":" + f.data},
@@ -356,6 +361,7 @@ func TestUpdateSwapKeepsPolicyMACAndPlatform(t *testing.T) {
 // A replacement that may be writing is removed before the update releases
 // the server, even if Docker fails to remove it at first.
 func TestUpdateRetriesRemovingFailedReplacement(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	started := f.engine.OnStart
 	f.engine.OnStart = func(c *fakedocker.Container) {
@@ -467,6 +473,7 @@ func TestUpdateRecoveryEndsWhenPolicyCannotBeRestored(t *testing.T) {
 // data folder, so access shared with others pauses until an administrator
 // confirms the change.
 func TestUpdateNewImageVolumePausesSharing(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	if _, err := f.jobs.DB.Exec(`INSERT INTO users(id, username, role, password_hash, created_at, updated_at) VALUES ('friend', 'friend', 'member', 'x', 1, 1);
     INSERT INTO server_grants(user_id, server_id, capabilities_json, updated_at) VALUES ('friend', ?, '["server.view"]', 1)`, f.serverID); err != nil {
@@ -506,6 +513,7 @@ func TestUpdateRecoveryNeverPromotesUncheckedReplacement(t *testing.T) {
 // is mounted and has the replacement's bind name it, so the data carries
 // over.
 func TestUpdateKeepsVolumeOfDestinationOnlyBind(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.engine.AddImage("itzg/minecraft-server")
 	original, err := f.jobs.Docker.Create(ctx, "state", "", map[string]any{"Image": "itzg/minecraft-server",
@@ -540,6 +548,7 @@ func TestUpdateKeepsVolumeOfDestinationOnlyBind(t *testing.T) {
 // naming it, which Docker's rm -v then leaves alone, so the update says so;
 // a later update, which finds it named, says nothing.
 func TestUpdateNotesItNamedAnUnnamedVolume(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.engine.AddImage("itzg/minecraft-server")
 	f.engine.SetImageConfig("sha256:"+strings.Repeat("2", 64), map[string]any{"Volumes": map[string]any{"/data": map[string]any{}}})
@@ -618,6 +627,7 @@ func TestUpdateCheckSkipsConsoleHelpers(t *testing.T) {
 // running on the new container, and one stopped meanwhile stays stopped, as
 // its owner left it.
 func TestUpdateKeepsStateChangedDuringPull(t *testing.T) {
+	t.Parallel()
 	for _, startedElsewhere := range []bool{true, false} {
 		f := setup(t)
 		if startedElsewhere {

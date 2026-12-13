@@ -17,10 +17,10 @@ import (
 	"github.com/Crunging/Ludock/internal/ops"
 )
 
-// Docker restarts for a few seconds just as the server stops, which cuts the
-// stop's answer, during a stop, a restart (with and without a backup), a
-// backup, and an update. Each waits for Docker, finds out from Docker what
-// happened, finishes, and says in its result that it waited.
+// Allow for journal writes before the next request, but recover before Ludock's one-second retry.
+const shortOutage = 800 * time.Millisecond
+
+// Docker restarts after it stops the game but before it answers the request.
 func TestWorkRidesOutDockerRestart(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -40,7 +40,7 @@ func TestWorkRidesOutDockerRestart(t *testing.T) {
 			var once sync.Once
 			f.engine.OnStop = func(c *fakedocker.Container) {
 				if c.ID == f.game {
-					once.Do(func() { go f.engine.Outage(2 * time.Second) })
+					once.Do(func() { go f.engine.Outage(shortOutage) })
 				}
 			}
 			job := f.run(t, c.kind, c.input)
@@ -89,7 +89,7 @@ func (f *fixture) refuseAfter(duration time.Duration, suffix, phases, like strin
 func TestUpdateStopWaitsForDocker(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
-	f.refuseBeforeStop(2 * time.Second)
+	f.refuseBeforeStop(shortOutage)
 	job := f.run(t, "update", skipBackup)
 	if job.Status != ops.Succeeded || !job.Result.WaitedForDocker {
 		t.Fatalf("%+v", job)
@@ -119,7 +119,7 @@ func TestStopThatNeverArrived(t *testing.T) {
 		t.Run(fmt.Sprint(c.kind, " written ", c.written), func(t *testing.T) {
 			t.Parallel()
 			f := setup(t)
-			f.jobs.Docker.OutageLimit = 500 * time.Millisecond
+			f.jobs.Docker.OutageLimit = 250 * time.Millisecond
 			if c.written {
 				var once sync.Once
 				f.engine.Hang = func(request string) bool {
@@ -129,12 +129,12 @@ func TestStopThatNeverArrived(t *testing.T) {
 					hang := false
 					once.Do(func() {
 						hang = true
-						go f.engine.Disconnect(2 * time.Second)
+						go f.engine.Disconnect(shortOutage)
 					})
 					return hang
 				}
 			} else {
-				f.refuseAfter(2*time.Second, "/containers/"+f.game+"/json", c.phases, "%")
+				f.refuseAfter(shortOutage, "/containers/"+f.game+"/json", c.phases, "%")
 			}
 			started := time.Now()
 			job := f.run(t, c.kind, c.input)
@@ -142,7 +142,7 @@ func TestStopThatNeverArrived(t *testing.T) {
 				job.Recovery.StopStarted != c.written {
 				t.Fatalf("after %v: %+v", time.Since(started), job)
 			}
-			time.Sleep(2 * time.Second)
+			time.Sleep(shortOutage)
 			if !f.running() {
 				t.Fatal("server stopped")
 			}
@@ -163,7 +163,7 @@ func TestBackupCopyRidesOutDockerRestart(t *testing.T) {
 			cut := false
 			once.Do(func() { cut = true })
 			if cut {
-				go f.engine.Outage(2 * time.Second)
+				go f.engine.Outage(shortOutage)
 				time.Sleep(200 * time.Millisecond)
 				return 1
 			}
@@ -193,7 +193,7 @@ func TestBackupCopyRidesOutDroppedConnection(t *testing.T) {
 			cut := false
 			once.Do(func() { cut = true })
 			if cut {
-				go f.engine.Disconnect(2 * time.Second)
+				go f.engine.Disconnect(shortOutage)
 				time.Sleep(200 * time.Millisecond)
 				return 1
 			}
@@ -241,7 +241,8 @@ func TestRestoreUnpackCutByDroppedConnection(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			f := setup(t)
-			if err := os.WriteFile(filepath.Join(f.data, "large.dat"), make([]byte, 16<<20), 0o644); err != nil {
+			const size = 2 << 20
+			if err := os.WriteFile(filepath.Join(f.data, "large.dat"), make([]byte, size), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			backup := f.run(t, "backup", nil)
@@ -266,7 +267,7 @@ func TestRestoreUnpackCutByDroppedConnection(t *testing.T) {
 					}
 					if cut {
 						if c.disconnect {
-							go f.engine.Disconnect(2 * time.Second)
+							go f.engine.Disconnect(shortOutage)
 						}
 						time.Sleep(200 * time.Millisecond)
 						return c.status
@@ -277,7 +278,7 @@ func TestRestoreUnpackCutByDroppedConnection(t *testing.T) {
 			job := f.run(t, "restore", input)
 			restored := false
 			if info, err := os.Stat(filepath.Join(f.data, "large.dat")); err == nil {
-				restored = info.Size() == 16<<20
+				restored = info.Size() == size
 			}
 			if c.want == "" {
 				if job.Status != ops.Succeeded || !restored || !f.running() || f.staged() || extracts != 2 || job.Result.WaitedForDocker != c.disconnect {
@@ -306,7 +307,7 @@ func TestUpdateReplacementStartWaitsForDocker(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	// The last read before the start looks for other writers.
-	f.refuseAfter(2*time.Second, "/containers/json", "'creating'", `%"replacement":%`)
+	f.refuseAfter(shortOutage, "/containers/json", "'creating'", `%"replacement":%`)
 	job := f.run(t, "update", skipBackup)
 	if job.Status != ops.Succeeded || !job.Result.WaitedForDocker {
 		t.Fatalf("%+v", job)

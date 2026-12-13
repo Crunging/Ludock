@@ -97,7 +97,8 @@ type process struct {
 	up atomic.Bool
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T, healthWait time.Duration) *rig {
+	t.Helper()
 	engine, err := fakedocker.Start(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -116,10 +117,7 @@ func newRig(t *testing.T) *rig {
 		g.mu.Unlock()
 		g.boots.Wait()
 	})
-	d, err := db.Open(filepath.Join(g.dataDir, "ludock.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.OpenIn(t, g.dataDir)
 	if err := d.CreateUser(context.Background(), db.UserRecord{User: db.User{ID: "admin", Username: "admin", Role: db.RoleAdmin, CreatedAt: 1}, PasswordHash: "x"}); err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +179,7 @@ func newRig(t *testing.T) *rig {
 			running.cancel()
 		}
 	}
-	fake.Run(engine, fake.Options{Poll: 5 * time.Millisecond, HealthWait: 5 * time.Second,
+	fake.Run(engine, fake.Options{Poll: 5 * time.Millisecond, HealthWait: cmp.Or(healthWait, 5*time.Second),
 		Started: func(cancel context.CancelFunc) {
 			g.mu.Lock()
 			g.kill = cancel
@@ -434,6 +432,7 @@ var (
 func join(parts ...[]string) []string { return slices.Concat(parts...) }
 
 func TestSelfUpdateOrder(suite *testing.T) {
+	suite.Parallel()
 	ctx := context.Background()
 	cases := []struct {
 		name    string
@@ -464,7 +463,8 @@ func TestSelfUpdateOrder(suite *testing.T) {
 		restarts int
 		// reboot: the case reboots, whose Docker calls depend on timing, so
 		// its trace isn't compared.
-		reboot bool
+		reboot     bool
+		healthWait time.Duration
 		// then runs once it is recorded, as the owner looks at Settings or
 		// finishes it.
 		then func(t *testing.T, g *rig, p *process, running *docker.ContainerInspect)
@@ -510,7 +510,7 @@ func TestSelfUpdateOrder(suite *testing.T) {
 		{name: "the new container fails to start", arrange: func(g *rig) { g.fail["start new"] = 500 },
 			trace: join(swap, putBack), image: oldImage, state: selfupdate.StatePutBack, data: selfupdate.DataRestored,
 			reason: "Docker couldn’t start the new container, for example because its port was still in use", probe: "before"},
-		{name: "the new version never reports healthy", arrange: func(g *rig) {
+		{name: "the new version never reports healthy", healthWait: 500 * time.Millisecond, arrange: func(g *rig) {
 			g.onNewStart = func(c *fakedocker.Container) {
 				health(g, c, "starting")
 			}
@@ -1153,7 +1153,7 @@ func TestSelfUpdateOrder(suite *testing.T) {
 	for _, c := range cases {
 		suite.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			g := newRig(t)
+			g := newRig(t, c.healthWait)
 			if c.arrange != nil {
 				c.arrange(g)
 			}
@@ -1374,8 +1374,9 @@ func (g *rig) killHelper() {
 // ended, is given up on: work is let go and Settings says the update didn't
 // finish, with the commands.
 func TestSelfUpdateGivesUpOnAnUnreadableHelper(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	g := newRig(t)
+	g := newRig(t, 0)
 	p := g.boot(g.old, oldImage)
 	record := selfupdate.Record{ID: identity.NewUUID(), State: selfupdate.StateUpdating, Container: g.old, Name: "ludock",
 		StartedAt: time.Now().Add(-time.Hour).UnixMilli()}
@@ -1407,7 +1408,7 @@ func TestSelfUpdateGivesUpOnAnUnreadableHelper(t *testing.T) {
 	// Nor when the owner recreated Ludock with Compose long after an update
 	// cut off before its copy, and only the helper can't be read: the copy
 	// there may be an earlier update's.
-	g = newRig(t)
+	g = newRig(t, 0)
 	p = g.boot(g.old, oldImage)
 	record = selfupdate.Record{ID: identity.NewUUID(), State: selfupdate.StateUpdating, Container: g.old, Name: "ludock",
 		StartedAt: time.Now().Add(-time.Hour).UnixMilli()}
@@ -1439,6 +1440,7 @@ func TestSelfUpdateGivesUpOnAnUnreadableHelper(t *testing.T) {
 // starts after one was cut off, which puts its own data back as if the
 // containers were gone. A name is not an identity.
 func TestSelfUpdateLeavesOthersUnderItsNamesAlone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	policy := json.RawMessage(`{"Name":"unless-stopped","MaximumRetryCount":0}`)
 	// An unrelated container, exited with code 0 (the helper's "updated")
@@ -1463,7 +1465,7 @@ func TestSelfUpdateLeavesOthersUnderItsNamesAlone(t *testing.T) {
 		return looks
 	}
 
-	g := newRig(t)
+	g := newRig(t, 0)
 	p := g.boot(g.old, oldImage)
 	record := selfupdate.Record{ID: identity.NewUUID(), State: selfupdate.StateInterrupted, Container: g.old, Name: "ludock", Policy: policy,
 		NoPolicy: true, Leftover: "renamed-ludock", StartedAt: time.Now().Add(-time.Hour).UnixMilli(), FinishedAt: time.Now().UnixMilli()}
@@ -1488,7 +1490,7 @@ func TestSelfUpdateLeavesOthersUnderItsNamesAlone(t *testing.T) {
 		t.Errorf("after the take-over\n got %q\nwant %q", now, was)
 	}
 
-	g = newRig(t)
+	g = newRig(t, 0)
 	p = g.boot(g.old, oldImage)
 	// Recorded, then copied, then recorded as copied, as an update does.
 	record = selfupdate.Record{ID: identity.NewUUID(), State: selfupdate.StateUpdating, Container: g.old, Name: "ludock", Policy: policy,
@@ -1526,6 +1528,7 @@ func TestSelfUpdateLeavesOthersUnderItsNamesAlone(t *testing.T) {
 // before it: an empty file holds no update, and one db.Open refuses gets
 // db.Open's own message, not a failure to look for an update.
 func TestBeforeOpenLeavesNewAndRefusedDataToOpen(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, content := range map[string][]byte{"empty": nil, "refused": []byte(strings.Repeat("not a database ", 20))} {
 		dataDir := t.TempDir()

@@ -27,6 +27,7 @@ import (
 // does, in the Ludock container that runs, and records how the update ended
 // on the data it should have.
 func TestReadsSelfUpdatesRecordedBy10(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, c := range []struct {
 		name, state, data string

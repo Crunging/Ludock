@@ -56,6 +56,7 @@ func (f *fixture) interruptedWarningOf(t *testing.T, kind, phase string, recover
 // its wait at the next start and restarts once at the time players were
 // given, without warning them again.
 func TestWarnedRestartResumesAfterLudockRestarts(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	before := f.startedAt()
 	until := time.Now().Add(300 * time.Millisecond).UnixMilli()
@@ -151,6 +152,7 @@ func TestCalledOffKeepsRunnerErrors(t *testing.T) {
 // so an interruption is recovered, which removes them, instead of resumed,
 // which wouldn't.
 func TestWarnedRestoreIsRecoveredOncePastItsWait(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.jobs.WarningLead = 50 * time.Millisecond
 	backup := f.run(t, "backup", nil)
@@ -183,6 +185,7 @@ func TestWarnedRestoreIsRecoveredOncePastItsWait(t *testing.T) {
 // archive, which can take minutes, so a player who joins meanwhile is warned.
 // It reads under the locks it holds, once.
 func TestWarnedRestoreWarnsAfterValidating(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.jobs.WarningLead = 100 * time.Millisecond
 	backup := f.run(t, "backup", nil)

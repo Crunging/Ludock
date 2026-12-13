@@ -178,6 +178,7 @@ func TestStdinConsole(t *testing.T) {
 // follows it, never an older reply already in the log; a game that never
 // replies gives no reading.
 func TestStdinListReadsTheReplyFromTheLog(t *testing.T) {
+	t.Parallel()
 	engine, runtime, id := setup(t)
 	runtime.replyLimit = 300 * time.Millisecond
 	engine.Update(id, func(c *fakedocker.Container) {
@@ -249,6 +250,7 @@ func TestNetworkTargetResolution(t *testing.T) {
 // Only a small regular file is read, and the password never shows in
 // command output.
 func TestMinecraftConsolePassword(t *testing.T) {
+	t.Parallel()
 	engine, runtime, id := setup(t)
 	adapter := games.ResolveAdapter("minecraft", nil)
 	target := Target{ContainerID: id, Labels: map[string]string{}}
@@ -304,6 +306,7 @@ func TestMinecraftConsolePassword(t *testing.T) {
 // sdtdserver.xml, empty by default, which means no password; a value set
 // there is the password, and a variable a label names still wins.
 func TestSevenDaysConsolePassword(t *testing.T) {
+	t.Parallel()
 	engine, runtime, id := setup(t)
 	adapter := games.ResolveAdapter("7-days-to-die", nil)
 	target := Target{ContainerID: id, Labels: map[string]string{}}
@@ -388,6 +391,7 @@ func TestNetworkConsoleHelperProtocol(t *testing.T) {
 
 // A stalled command start ends and is reconciled.
 func TestStalledCommandStart(t *testing.T) {
+	t.Parallel()
 	engine, runtime, id := setup(t)
 	runtime.startLimit = 200 * time.Millisecond
 	// Docker accepts the start and never answers it.
@@ -408,6 +412,7 @@ func TestStalledCommandStart(t *testing.T) {
 
 // A stalled helper create ends and removes the helper.
 func TestStalledHelperCreate(t *testing.T) {
+	t.Parallel()
 	engine, runtime, id := setup(t)
 	image := "ghcr.io/crunging/ludock@sha256:abababababababababababababababababababababababababababababababab"
 	engine.AddImage(image)
@@ -446,6 +451,7 @@ func resolveTarget(t *testing.T, runtime *Runtime, target Target, adapter *games
 // A reading asks the console and the game's status query in one helper,
 // and a console that isn't set up still lets the query run alone.
 func TestProbeUsesOneHelper(t *testing.T) {
+	t.Parallel()
 	engine, runtime, id := setup(t)
 	image := "ghcr.io/crunging/ludock@sha256:abababababababababababababababababababababababababababababababab"
 	engine.AddImage(image)
@@ -513,6 +519,7 @@ func TestProbeUsesOneHelper(t *testing.T) {
 // set to connect directly; a different sample still sends the command, as
 // does a query too slow to answer within its head start.
 func TestProbeSkipsTheListTheQueryVouchesFor(t *testing.T) {
+	t.Parallel()
 	engine, runtime, id := setup(t)
 	image := "ghcr.io/crunging/ludock@sha256:abababababababababababababababababababababababababababababababab"
 	engine.AddImage(image)

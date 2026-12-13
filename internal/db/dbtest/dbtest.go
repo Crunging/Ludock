@@ -13,8 +13,7 @@ import (
 	"github.com/Crunging/Ludock/internal/db"
 )
 
-// Migrating a new database takes about 150ms under the race detector, so
-// each test writes out a copy of one migrated once per test binary.
+// Migrate once per test binary. Each copy gets its own SQLite pool and WAL.
 var template = sync.OnceValues(func() ([]file, error) {
 	dir, err := os.MkdirTemp("", "ludock-dbtest-")
 	if err != nil {
@@ -57,14 +56,20 @@ type file struct {
 	data []byte
 }
 
-// Open opens a fresh database in a temporary directory.
 func Open(t testing.TB) *db.DB {
+	t.Helper()
+	d := OpenIn(t, t.TempDir())
+	t.Cleanup(func() { d.Close() })
+	return d
+}
+
+// OpenIn installs a fresh database in an empty directory. The caller closes it.
+func OpenIn(t testing.TB, dir string) *db.DB {
 	t.Helper()
 	files, err := template()
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
 	// Parents come before their files, and the identity key needs its modes.
 	for _, f := range files {
 		path := filepath.Join(dir, f.path)
@@ -84,7 +89,6 @@ func Open(t testing.TB) *db.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { d.Close() })
 	return d
 }
 

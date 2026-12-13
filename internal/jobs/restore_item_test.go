@@ -51,6 +51,7 @@ func (f *fixture) staged() bool {
 // backup unless asked, and returns the server to running; a failed swap
 // puts the current copy back.
 func TestRestoreItem(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	link := filepath.Join(f.data, "world", "alias")
 	if err := os.Symlink("../missing", link); err != nil {
@@ -105,6 +106,7 @@ func TestRestoreItem(t *testing.T) {
 // copy is intact, a check can verify it without stopping the game and a
 // restore can use it while the new copy is still pending.
 func TestRestoreItemFromPreviousCopy(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	id, root := f.itemBackup(t)
 	name := id + ".tar"
@@ -152,6 +154,7 @@ func TestRestoreItemFromPreviousCopy(t *testing.T) {
 // Forged paths, a path through a symbolic link, and a missing folder are
 // refused before the server stops.
 func TestRestoreItemRefusesUnsafePaths(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	backupID, rootID := f.itemBackup(t)
 	outside := t.TempDir()
@@ -189,8 +192,10 @@ func TestRestoreItemRefusesUnsafePaths(t *testing.T) {
 // the current copy returns, the stage is removed, the server starts again,
 // and Activity says it was undone and where the backup's copy went.
 func TestRestoreItemInterrupted(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"replaced"} {
 		t.Run(phase, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			backupID, rootID := f.itemBackup(t)
 			logical, _ := f.jobs.Identity.Get(ctx, f.serverID)
@@ -241,6 +246,7 @@ func TestRestoreItemInterrupted(t *testing.T) {
 
 // A restore interrupted after its cleanup finished says it had finished.
 func TestRestoreInterruptedAfterCleanup(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	backupID, rootID := f.itemBackup(t)
 	logical, _ := f.jobs.Identity.Get(ctx, f.serverID)

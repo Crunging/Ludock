@@ -104,6 +104,7 @@ func TestExecCases(t *testing.T) {
 		}
 	})
 	t.Run("time limit passes while running leaves it running", func(t *testing.T) {
+		t.Parallel()
 		engine, client, id := setup(t)
 		s := scripted(t, engine)
 		if _, err := Exec(ctx, client, id, ExecOptions{Cmd: []string{"block"}, Limit: 300 * time.Millisecond}); err != ErrTimeout || !s.Unfinished() {
@@ -138,6 +139,7 @@ func TestExecCases(t *testing.T) {
 		}
 	})
 	t.Run("start sent and never answered", func(t *testing.T) {
+		t.Parallel()
 		engine, client, id := setup(t)
 		engine.HangExecStarts = 1
 		if _, err := Exec(ctx, client, id, ExecOptions{Cmd: []string{"ok"}, Limit: 300 * time.Millisecond}); err != ErrTimeout {
@@ -152,6 +154,7 @@ func TestExecCases(t *testing.T) {
 		}
 	})
 	t.Run("start answer lost returns at once", func(t *testing.T) {
+		t.Parallel()
 		engine, client, id := setup(t)
 		arrived := engine.HangRequests(fakedocker.ExecStart)
 		outage := make(chan struct{})
@@ -169,6 +172,7 @@ func TestExecCases(t *testing.T) {
 		<-outage
 	})
 	t.Run("stream cut by Docker restarting", func(t *testing.T) {
+		t.Parallel()
 		for _, rideOut := range []bool{false, true} {
 			engine, client, id := setup(t)
 			s := scripted(t, engine)
@@ -196,6 +200,7 @@ func TestExecCases(t *testing.T) {
 		}
 	})
 	t.Run("inspection fails on Docker's side", func(t *testing.T) {
+		t.Parallel()
 		engine, client, id := setup(t)
 		scripted(t, engine)
 		engine.AddFault(fakedocker.ExecInspect, 500, false, 1)
