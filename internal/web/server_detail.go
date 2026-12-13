@@ -251,7 +251,7 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 		s.fail(w, r, request, err)
 		return
 	}
-	if d.Operation == "" {
+	if d.Operation == "" && d.Backups.Browse == nil {
 		d.Operation = r.URL.Query().Get("operation")
 	}
 	if d.Admin && d.Row.Server.BindingStatus == identity.StatusMissing && !d.Removed {

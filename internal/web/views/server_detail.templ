@@ -232,7 +232,15 @@ func tabLabel(d ServerDetail) string {
 // DetailLive is the header and server-wide notices; it reloads itself.
 templ DetailLive(d ServerDetail) {
 	{{ server := d.Row.Server }}
-	<div id="detail-live" hx-get={ "/fragments/servers/" + server.ID + "/live?" + url.Values{"tab": {d.Tab}, "operation": {d.Operation}, "active": {activeID(server)}, "blocked": {boolText(d.UndoBlocked)}}.Encode() } hx-trigger={ liveTrigger(server.ID, server.ActiveOperation != nil) } hx-swap="outerMorph">
+	<div
+		id="detail-live"
+		if d.Tab == "backups" && d.Admin && server.ActiveOperation == nil {
+			data-restore-paused={ boolText(d.UndoBlocked) }
+		}
+		hx-get={ "/fragments/servers/" + server.ID + "/live?" + url.Values{"tab": {d.Tab}, "operation": {d.Operation}, "active": {activeID(server)}, "blocked": {boolText(d.UndoBlocked)}}.Encode() }
+		hx-trigger={ liveTrigger(server.ID, server.ActiveOperation != nil) }
+		hx-swap="outerMorph"
+	>
 		<header class={ headerClass(d) }>
 			@StateMark(d.Row.Status().Tone)
 			<div class="detail-header__title">
