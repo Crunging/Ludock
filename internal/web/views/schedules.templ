@@ -659,8 +659,10 @@ templ ScheduleEditor(f ScheduleForm) {
 		if slices.Contains(f.Actions, "command") || input.Action == "command" {
 			<label data-shown-when="action=command" hidden?={ input.Action != "command" }>
 				Console command
-				<input name="command" value={ input.Command } maxlength={ strconv.Itoa(schedules.MaxCommandLength) } autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="schedule-command-help"/>
-				<small id="schedule-command-help">One line, sent exactly as typed in the console. Anyone who can see this schedule can read it, so leave passwords out.</small>
+				{{ limit := strconv.Itoa(schedules.MaxCommandLength) }}
+				<input name="command" value={ input.Command } data-command-limit={ limit } autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="schedule-command-help" aria-errormessage="schedule-command-error"/>
+				<small id="schedule-command-error" class="field-error" role="alert" hidden>Shorten the command to { limit } characters or fewer.</small>
+				<small id="schedule-command-help">One line, sent as typed in the console. Anyone who can see this schedule and send console commands can read it, so leave passwords out.</small>
 			</label>
 		}
 		if f.BackupBlocked {

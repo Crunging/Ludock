@@ -181,8 +181,15 @@ test("a new schedule starts on an action its owner can use", async ({ page, sess
 
   await shareServer(page, ownServer.name, scheduler, ["Restart", "Set up their own schedules", "Send console commands"]);
   await operator.reload();
-  await operator.locator("#schedule-form").getByLabel("Action").selectOption("command");
-  await expect(operator.locator("#schedule-form").getByLabel("Console command")).toBeVisible();
+  await form.getByLabel("Action").selectOption("command");
+  const command = form.getByLabel("Console command");
+  const draft = "say " + "a".repeat(497);
+  await command.focus();
+  await operator.keyboard.insertText(draft);
+  await form.getByRole("button", { name: "Add schedule" }).click();
+  await expect(form.getByRole("alert")).toContainText("500 characters");
+  await expect(command).toBeFocused();
+  await expect(command).toHaveValue(draft);
 });
 
 // A member who manages schedules sees the administrator's schedule, and who
