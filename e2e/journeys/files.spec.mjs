@@ -304,6 +304,11 @@ test("browsing a large folder a page at a time", async ({ page, ownServer }) => 
   await expect(bar.getByRole("button", { name: "Download" })).toBeEnabled();
   await filter.clear();
   await expect(names).toHaveCount(521);
+
+  await page.getByRole("navigation", { name: "Current folder" }).getByRole("link").first().click();
+  await page.getByRole("link", { name: "crowded" }).click();
+  await page.getByRole("button", { name: "Show 21 more" }).press("Enter");
+  await expect(page.getByRole("button", { name: "chunk-500.dat", exact: true })).toBeFocused();
 });
 
 test("the last sort chosen while a filter is loading applies", async ({ page }) => {
