@@ -83,6 +83,7 @@
   var page = document.querySelector("[data-files]");
   var zone = document.querySelector("[data-dropzone]");
   if (!page || !zone) return;
+  var newFolder = document.querySelector("[data-new-folder]");
   var input = document.querySelector("[data-upload-input]");
   var choose = document.querySelector("[data-choose-files]");
   var folderInput = document.querySelector("[data-upload-folder-input]");
@@ -101,10 +102,17 @@
   var busy = false, controller = null;
   if (chooseFolder && folderInput && "webkitdirectory" in folderInput) chooseFolder.hidden = false;
 
-  function disabled() { return zone.getAttribute("aria-disabled") === "true" || busy; }
-  function buttons(off) {
-    [choose, chooseFolder].forEach(function (button) { if (button) button.disabled = off; });
+  function disabled() { return zone.getAttribute("aria-disabled") === "true"; }
+  // The folder can disappear and return while an upload is in progress.
+  function updateControls() {
+    var writable = page.querySelector("#file-list[data-writable]");
+    var off = busy || !writable;
+    if (newFolder) newFolder.disabled = !writable;
+    zone.setAttribute("aria-disabled", String(off));
+    [choose, chooseFolder, input, folderInput].forEach(function (control) { if (control) control.disabled = off; });
   }
+  document.addEventListener("htmx:after:swap", updateControls);
+
   // A notice is a sentence and, for files that didn't upload, one line each.
   function showNotice(kind, message, lines) {
     if (!feedback) return;
@@ -320,7 +328,7 @@
   async function upload(read) {
     if (disabled()) return;
     busy = true;
-    buttons(true);
+    updateControls();
     // Every batch and replacement prompt belongs to the folder the user chose.
     var revision = document.getElementById("file-list-revision").value;
     var chosen = [], message = "", replace = false;
@@ -341,7 +349,7 @@
       if (input) input.value = "";
       if (folderInput) folderInput.value = "";
       busy = false;
-      buttons(false);
+      updateControls();
       return;
     }
     // Only what the question named may be replaced; the server reports any
@@ -354,8 +362,6 @@
     // last pass's files after its first left untried weren't tried, and left
     // counts those. existing are files the server didn't replace unasked.
     var lines = [], stop = "", left = 0, existing = [], halted = false;
-    zone.setAttribute("aria-disabled", "true");
-    buttons(true);
     progress.hidden = false;
     cancel.disabled = false;
     if (feedback) feedback.replaceChildren();
@@ -485,8 +491,7 @@
       controller = null;
       busy = false;
       progress.hidden = true;
-      zone.setAttribute("aria-disabled", "false");
-      buttons(false);
+      updateControls();
       if (input) input.value = "";
       if (folderInput) folderInput.value = "";
     }
@@ -545,14 +550,17 @@
   var manager = document.querySelector(".file-manager");
   var bar = document.querySelector("[data-selection-bar]");
   if (!manager || !bar) return;
+  var select = manager.querySelector(".file-toolbar [data-file-select-mode]");
   var count = bar.querySelector("[data-selection-count]");
   function rows() { return Array.from(manager.querySelectorAll("[data-file-select]")); }
   function update() {
     var all = rows();
+    var writable = manager.querySelector("#file-list[data-writable]");
+    select.disabled = all.length === 0;
     var checked = all.filter(function (box) { return box.checked; }).length;
     count.textContent = checked + " selected";
     bar.querySelectorAll("[data-selection-action]").forEach(function (button) {
-      button.disabled = checked === 0 || button.hasAttribute("data-selection-blocked");
+      button.disabled = checked === 0 || (!writable && button.hasAttribute("data-selection-write"));
     });
     var every = manager.querySelector("[data-file-select-all]");
     if (every) {
@@ -574,7 +582,7 @@
     });
     if (!on) rows().forEach(function (box) { box.checked = false; });
     update();
-    var focus = on ? manager.querySelector("[data-file-select]") : manager.querySelector(".file-toolbar [data-file-select-mode]");
+    var focus = on ? manager.querySelector("[data-file-select]") : select;
     if (focus) focus.focus();
   }
   manager.addEventListener("click", function (event) {

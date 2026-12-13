@@ -115,9 +115,18 @@ test("browsing, previewing, uploading, and changing server files", async ({ page
   await dialog.getByRole("button", { name: "Create folder" }).click();
   await expect(page.locator("#file-feedback")).toHaveText("Created “mods”.");
 
-  // A folder of mods goes up in one go; a file the server refuses fails alone.
+  // The game removes the open folder, then puts it back.
   await page.getByRole("link", { name: "mods" }).click();
   await expect(page.locator(".file-list")).toContainText("This folder is empty");
+  rmSync(join(ownServer.data, "mods"), { recursive: true });
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByRole("button", { name: "New folder" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Choose files" })).toBeDisabled();
+  mkdirSync(join(ownServer.data, "mods"));
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("button", { name: "Choose files" })).toBeEnabled();
+
+  // A folder of mods goes up in one go; a file the server refuses fails alone.
   const mods = Array.from({ length: 40 }, (_, index) => ({ name: `mod-${index + 1}.jar`, mimeType: "application/java-archive",
     buffer: Buffer.from(`mod ${index + 1}\n`.repeat(index + 1)) }));
   await page.locator("[data-upload-input]").setInputFiles([...mods.slice(0, 20), { name: ".ludock-mod.jar", mimeType: "application/java-archive",
