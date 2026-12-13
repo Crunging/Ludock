@@ -1,20 +1,15 @@
-// Builds Ludock and the fake Docker daemon, then starts one of each on fresh
-// data for every worker, completes first-administrator setup, and saves the
-// administrator's signed-in state.
 import { spawn, execFileSync } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, statfsSync, writeFileSync, rmSync } from "node:fs";
+import { createWriteStream, mkdirSync, mkdtempSync, statfsSync, writeFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { port } from "./playwright.config.mjs";
 
+const port = Number(process.env.LUDOCK_E2E_PORT || 0);
 const root = resolve(import.meta.dirname, "..");
 export const admin = { username: "admin", password: "correct horse battery staple" };
 const setupCode = "e2e-setup-code-0123456789abcdef-0123";
 
 const exited = (child) => child.exitCode !== null || child.signalCode !== null || child.failed;
 
-// waitFor waits for check to pass, failing at once with child's output if
-// child exits first.
 async function waitFor(check, what, child, timeout = 30_000) {
   const deadline = Date.now() + timeout;
   for (;;) {
@@ -27,7 +22,7 @@ async function waitFor(check, what, child, timeout = 30_000) {
       // Not ready yet.
     }
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}:\n${child.lines.join("")}`);
-    await new Promise((done) => setTimeout(done, 100));
+    await new Promise((done) => setTimeout(done, 20));
   }
 }
 
@@ -50,8 +45,6 @@ function scratch() {
   return free(cache) > free(tmpdir()) ? cache : tmpdir();
 }
 
-// start runs a child process; file, if given, keeps its output for journeys
-// that read Ludock's log.
 function start(command, args, env, log, file) {
   const child = spawn(command, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
   const lines = [];
@@ -62,6 +55,7 @@ function start(command, args, env, log, file) {
     child.failed = true;
   });
   const saved = file && createWriteStream(file);
+  if (saved) child.once("close", () => saved.end());
   for (const stream of [child.stdout, child.stderr]) {
     stream.on("data", (chunk) => {
       lines.push(chunk.toString());
@@ -75,15 +69,9 @@ function start(command, args, env, log, file) {
   return child;
 }
 
-// startStack starts one Ludock and fake daemon on fresh data under dir and
-// signs in the setup administrator, adding each process to children as it
-// starts. Each worker gets its own stack; a journey that needs a fresh
-// install starts another with freshStack. port 0 has the system choose one.
-// With found, the folder dir/found stands in for one mounted at
-// /backups-copy. With open, Ludock has no setup code of its own and no
-// administrator yet: the journey creates it on the setup page and saves its
-// session where env.LUDOCK_E2E_ADMIN_STATE says.
-async function startStack(bin, dir, port, { found = false, open = false, game, children = [] } = {}) {
+// "open" leaves setup to the browser. "found" simulates a mount at /backups-copy.
+async function startStack(dir, initialPort, children, { found, open, game }) {
+  const bin = process.env.LUDOCK_E2E_BIN;
   const dockerDir = join(dir, "docker");
   // Backups go to the first root; the backups journey chooses the second
   // for second copies.
@@ -98,7 +86,8 @@ async function startStack(bin, dir, port, { found = false, open = false, game, c
   const fake = start(join(bin, "fakedocker"), [...fixture, "-dir", dockerDir, "-backups", mounted, "-data", join(dir, "data")], {}, "fakedocker");
   children.push(fake);
   const socket = join(dockerDir, "docker.sock");
-  await waitFor(() => existsSync(socket), "the fake Docker socket", fake);
+  // The socket exists before the games are seeded. The daemon prints its path afterwards.
+  await waitFor(() => fake.lines.join("").includes(socket + "\n"), "fake Docker to finish seeding", fake);
 
   const launch = async (listen) => {
     const ludock = start(join(bin, "ludock"), ["serve"], {
@@ -124,19 +113,17 @@ async function startStack(bin, dir, port, { found = false, open = false, game, c
     await waitFor(async () => (await fetch(`${url}/api/v1/health`)).ok, "Ludock's health check", ludock);
     return { ludock, url, port: listening[1] };
   };
-  let running = await launch(port);
+  let running = await launch(initialPort);
   const baseURL = running.url;
-  // restart stops Ludock and starts it again on the same data and port, as
-  // an update of Ludock would, leaving the fake daemon and its games as
-  // they are.
   const restart = async () => {
-    await stopStack({ children: [running.ludock] });
+    await stopStack([running.ludock]);
     children.splice(children.indexOf(running.ludock), 1);
     running = await launch(running.port);
   };
 
   const state = join(dir, "admin.json");
-  if (open) return { children, restart, env: { LUDOCK_E2E_URL: baseURL, LUDOCK_E2E_ADMIN_STATE: state, LUDOCK_E2E_DIR: dir } };
+  const env = { LUDOCK_E2E_URL: baseURL, LUDOCK_E2E_ADMIN_STATE: state, LUDOCK_E2E_DIR: dir };
+  if (open) return { env, restart };
   const form = (values) => ({ method: "POST", redirect: "manual", body: new URLSearchParams(values),
     headers: { "Content-Type": "application/x-www-form-urlencoded" } });
   const setupResponse = await fetch(`${baseURL}/setup`, form({ bootstrapCode: setupCode, username: admin.username,
@@ -147,67 +134,49 @@ async function startStack(bin, dir, port, { found = false, open = false, game, c
   const token = cookie.split(";")[0].split("=")[1];
   writeFileSync(state, JSON.stringify({ cookies: [{ name: "ludock_session", value: token, domain: "127.0.0.1", path: "/",
     expires: -1, httpOnly: true, secure: false, sameSite: "Strict" }], origins: [] }));
-  return { children, restart, env: { LUDOCK_E2E_URL: baseURL, LUDOCK_E2E_ADMIN_STATE: state, LUDOCK_E2E_DIR: dir } };
+  return { env, restart };
 }
 
 // stopStack stops Ludock before the fake daemon, which it may still need
 // to finish its work.
-async function stopStack(stack) {
-  for (const child of stack.children.toReversed()) {
+async function stopStack(children) {
+  for (const child of children.toReversed()) {
     child.stopping = true;
     child.kill("SIGTERM");
     await new Promise((done) => (exited(child) ? done() : child.once("exit", done)));
   }
 }
 
-/**
- * Starts a stack that no other journey has used, on a port of its own, and
- * returns its env, restart(), which restarts its Ludock alone, and a
- * function that stops it and removes its data.
- */
-export async function freshStack(index, options) {
-  const dir = mkdtempSync(join(scratch(), "ludock-e2e-fresh-"));
+export async function freshStack(index, { worker = false, ...options } = {}) {
+  const dir = mkdtempSync(join(scratch(), "ludock-e2e-"));
   const children = [];
+  // A timed-out hook can abandon setup before it gets a teardown function.
+  const kill = () => children.forEach((child) => child.kill("SIGTERM"));
+  process.once("exit", kill);
   const stop = async () => {
-    await stopStack({ children });
+    await stopStack(children);
+    process.off("exit", kill);
     if (!process.env.LUDOCK_E2E_KEEP) rmSync(dir, { recursive: true, force: true });
   };
-  // A hook that times out abandons this call, so the worker's exit stops
-  // whatever it started.
-  process.once("exit", () => children.forEach((child) => child.kill("SIGTERM")));
   try {
-    const { env, restart } = await startStack(process.env.LUDOCK_E2E_BIN, dir, port && port + 50 + index, { ...options, children });
-    return { env, restart, stop };
+    // Worker and journey stacks can coexist when the caller sets a base port.
+    const listen = port && port + index + (worker ? 0 : 50);
+    return { ...await startStack(dir, listen, children, options), stop };
   } catch (error) {
     await stop();
     throw error;
   }
 }
 
-export default async function setup(config) {
+export default function setup() {
   const dir = mkdtempSync(join(scratch(), "ludock-e2e-"));
   const bin = join(dir, "bin");
   const env = { ...process.env, CGO_ENABLED: "0" };
-  execFileSync("go", ["build", "-o", bin + "/", "./cmd/ludock", "./cmd/fakedocker", "./e2e/parity/commands"], { cwd: root, env, stdio: "inherit" });
+  const args = ["build", "-ldflags=-s -w", "-o", bin + "/", "./cmd/ludock", "./cmd/fakedocker", "./e2e/parity/commands"];
+  execFileSync("go", args, { cwd: root, env, stdio: "inherit" });
 
-  const started = Array.from({ length: config.workers }, () => ({ children: [] }));
-  const teardown = async () => {
-    await Promise.all(started.map(stopStack));
+  process.env.LUDOCK_E2E_BIN = bin;
+  return () => {
     if (!process.env.LUDOCK_E2E_KEEP) rmSync(dir, { recursive: true, force: true });
   };
-  const results = await Promise.allSettled(started.map((stack, index) => {
-    const stackDir = join(dir, String(index));
-    mkdirSync(stackDir);
-    return startStack(bin, stackDir, port && port + index, { children: stack.children });
-  }));
-  // A stack that couldn't start would leave the others running.
-  const failed = results.find((result) => result.status === "rejected");
-  if (failed) {
-    await teardown();
-    throw failed.reason;
-  }
-  // fixtures.mjs picks the stack for its worker's parallel index.
-  process.env.LUDOCK_E2E_STACKS = JSON.stringify(results.map((result) => result.value.env));
-  process.env.LUDOCK_E2E_BIN = bin;
-  return teardown;
 }

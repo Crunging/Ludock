@@ -18,12 +18,11 @@ In `e2e/` run `npm ci` and `npx playwright install chromium` once.
 To use an installed browser set `LUDOCK_E2E_CHROMIUM=/path/to/chrome`.
 The phone test needs full Chromium.
 
-From the repository root, narrow a run by test name. For a single journey,
-one worker avoids starting extra stacks.
+From the repository root, narrow a run by test name.
 
 ```sh
 go test ./internal/jobs -run TestRestore
-(cd e2e && npx playwright test journeys/files.spec.mjs -g 'large folder' --workers=1)
+(cd e2e && npx playwright test journeys/files.spec.mjs -g 'large folder')
 ```
 
 Run `(cd e2e && npx playwright test)` for all fake journeys and game comparisons.
@@ -33,9 +32,10 @@ Run `(cd e2e && npx playwright test)` for all fake journeys and game comparisons
 ### Journey isolation
 
 [Playwright](../e2e/playwright.config.mjs) runs the real binary against
-`cmd/fakedocker`. Each worker reuses a stack across files and retries.
-Each file must pass on a fresh stack and leave shared servers ready for the
-next file. Use [fixtures](../e2e/journeys/fixtures.mjs) to isolate changes.
+`cmd/fakedocker`. Each journey worker starts one stack and reuses it across
+files. Retries start a fresh worker and stack. Use
+[fixtures](../e2e/journeys/fixtures.mjs) to leave shared servers ready for
+the next file.
 
 - Prefer `ownServer` for mutations. Derive new account names from its
   container. Use `restoreServer` when changing a shared server. First-run

@@ -2,9 +2,6 @@
 import { freemem } from "node:os";
 import { defineConfig } from "@playwright/test";
 
-// Stacks listen on ports the system hands out, or from LUDOCK_E2E_PORT up.
-export const port = Number(process.env.LUDOCK_E2E_PORT || 0);
-
 // A worker takes about 600 MB with its browser and servers, and a machine
 // that runs out of memory stalls every journey at once, so a run takes
 // workers for at most half the memory free when it starts, from two to nine,
