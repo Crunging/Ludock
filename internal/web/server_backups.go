@@ -302,23 +302,33 @@ func showInPage(w http.ResponseWriter, path string) {
 	w.Header().Set("HX-Location", strings.TrimSpace(location.String()))
 }
 
-// A confirmation shown while the game was stopped didn't mention disconnecting players.
-func (s *Server) confirmDisconnect(w http.ResponseWriter, r *http.Request, request *Request, capability authz.Capability) (*servers.Context, *db.SessionUser) {
+func (s *Server) confirmedServer(w http.ResponseWriter, r *http.Request, request *Request, capability authz.Capability) (*servers.Context, *db.SessionUser) {
 	id := r.PathValue("id")
 	resolved, user, err := s.resolveFresh(r, request, id, capability)
-	if err == nil && r.PostFormValue("expectedStopped") == "true" && s.playerWarning(r.Context(), id, resolved.Container).Running {
-		w.Header().Set("HX-Trigger", "servers-changed")
-		err = apperr.New("SERVER_STARTED", http.StatusConflict, "The server is running now. Confirm again if you’re ready to disconnect anyone playing.")
-	}
 	if err != nil {
 		s.fail(w, r, request, err)
+		return nil, nil
+	}
+	// If the replacement is running, confirming the old form again can't help.
+	updating := capability == authz.ServerUpdate || capability == authz.ServerRecreate
+	if updating && r.PostFormValue("bindingRevision") != strconv.FormatInt(resolved.Logical.BindingRevision, 10) {
+		// A newer panel may already be open when this response arrives.
+		w.Header().Set("HX-Retarget", "closest #update-panel")
+		w.Header().Set("HX-Reswap", "innerHTML")
+		render(w, r, http.StatusConflict, views.UpdateChanged(id))
+		return nil, nil
+	}
+	// A confirmation shown while the game was stopped didn't mention disconnecting players.
+	if r.PostFormValue("expectedStopped") == "true" && s.playerWarning(r.Context(), id, resolved.Container).Running {
+		w.Header().Set("HX-Trigger", "servers-changed")
+		s.fail(w, r, request, apperr.New("SERVER_STARTED", http.StatusConflict, "The server is running now. Confirm again if you’re ready to disconnect anyone playing."))
 		return nil, nil
 	}
 	return resolved, user
 }
 
 func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *Request) {
-	resolved, user := s.confirmDisconnect(w, r, request, authz.BackupsCreate)
+	resolved, user := s.confirmedServer(w, r, request, authz.BackupsCreate)
 	if resolved == nil {
 		return
 	}
@@ -336,7 +346,7 @@ func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *R
 
 func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *Request) {
 	id := r.PathValue("id")
-	resolved, user := s.confirmDisconnect(w, r, request, authz.BackupsRestore)
+	resolved, user := s.confirmedServer(w, r, request, authz.BackupsRestore)
 	if resolved == nil {
 		return
 	}
@@ -537,9 +547,12 @@ func (s *Server) backupFilename(ctx context.Context, serverID, backupID string) 
 func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Request) {
 	id := r.PathValue("id")
 	capability := authz.ServerUpdate
-	d, err := s.detail(r, request, id, "update", servers.SnapshotOptions{})
-	if err != nil {
-		s.fail(w, r, request, err)
+	// Refresh first so the name and backup choices come from the same
+	// container as the image on the form.
+	resolved, _, err := s.resolveFresh(r, request, id, capability)
+	d, detailErr := s.detail(r, request, id, "update", servers.SnapshotOptions{})
+	if detailErr != nil {
+		s.fail(w, r, request, detailErr)
 		return
 	}
 	view := &d.Row.Server
@@ -548,8 +561,7 @@ func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Re
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable || d.UndoBlocked, Gone: view.BindingStatus == identity.StatusMissing && !d.DiscoveryUnavailable,
 		Active: view.ActiveOperation != nil, Recreate: r.URL.Query().Get("recreate") == "1",
 		DeletedOnStop: view.Refuses(ops.KindUpdate), Removed: d.Removed, UnrecognizedImage: view.UnrecognizedImage}
-	resolved, _, err := s.resolveFresh(r, request, id, capability)
-	if err == nil {
+	if err == nil && view.BindingRevision == resolved.Logical.BindingRevision {
 		result := s.App.Updates.Capability(r.Context(), resolved, func() bool {
 			if s.App.Locks.ServerBusy(id) {
 				return true
@@ -560,6 +572,7 @@ func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Re
 		result.UpdatesOnStart = result.UpdatesOnStart && !resolved.Container.Refuses(ops.KindRestart)
 		if _, err = s.recheckAdminCapability(r, request, id, capability); err == nil {
 			u.Capability = &result
+			u.BindingRevision = resolved.Logical.BindingRevision
 			u.PlayerWarning = s.playerWarning(r.Context(), id, resolved.Container)
 			u.ChecksOff = !s.App.Checks.Enabled(r.Context())
 			u.Check = s.App.Checks.Status(r.Context(), id, resolved.Container.ID)
@@ -639,7 +652,7 @@ func (s *Server) queueUpdate(w http.ResponseWriter, r *http.Request, request *Re
 	if forceRecreate {
 		capability = authz.ServerRecreate
 	}
-	resolved, _ := s.confirmDisconnect(w, r, request, capability)
+	resolved, _ := s.confirmedServer(w, r, request, capability)
 	if resolved == nil {
 		return
 	}

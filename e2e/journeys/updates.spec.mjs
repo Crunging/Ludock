@@ -107,6 +107,21 @@ test("updating a server's image, then finding it current", async ({ page, ownSer
   await expect(page.locator("#selected-operation")).toContainText("Already up to date", { timeout: 45_000 });
   await page.getByRole("link", { name: "Update anyway" }).click();
   await expect(form.getByLabel("Update even if the image is already up to date")).toBeChecked();
+
+  // Compose replaces the stopped container and starts a different tag
+  // while the owner is confirming the reinstall.
+  await dockerAction(ownServer.container, "stop");
+  await expect(page.locator("#detail-live .server-state")).toContainText("Stopped");
+  await submit.click();
+  await expect(confirm).toBeVisible();
+  await expect(confirm).not.toContainText("Connected players will be disconnected.");
+  const replacement = ownServer.image + "-next";
+  await fake("/fake/recreate", { container: ownServer.container, image: replacement });
+  await dockerAction(ownServer.container, "start");
+  await confirm.getByRole("button", { name: "Update server" }).click();
+  await expect(page.locator("#update-panel")).toContainText("changed in Docker");
+  await page.getByRole("button", { name: "Review update" }).click();
+  await expect(form.locator(".metadata-list")).toContainText(replacement);
 });
 
 // A webhook records the alerts Ludock sends.
