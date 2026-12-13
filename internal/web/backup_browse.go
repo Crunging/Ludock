@@ -68,6 +68,22 @@ func (s *Server) backupBrowser(r *http.Request, serverID, backupID string, check
 	return browser
 }
 
+func (s *Server) fitBrowser(ctx context.Context, view *servers.View, browser *views.BackupBrowser) {
+	if !browser.CanRestore || browser.Backup.ID == "" {
+		return
+	}
+	browser.Fit = s.backupFits(ctx, view, []backups.Backup{browser.Backup})[browser.Backup.ID]
+	browser.BindingRevision = view.BindingRevision
+	if browser.Fit.Refusal == "" && backupBlocked(view) {
+		if view.BackupProblem == view.FolderProblem {
+			browser.WithoutBackup = true
+		} else {
+			browser.Fit = backups.Fit{Refusal: view.BackupProblem.Message}
+		}
+	}
+	browser.CanRestore = browser.Fit.Refusal == ""
+}
+
 // backupFolder updates the rows and the restore guidance from the same scan.
 func (s *Server) backupFolder(w http.ResponseWriter, r *http.Request, request *Request) {
 	id := r.PathValue("id")

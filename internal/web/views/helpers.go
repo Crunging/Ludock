@@ -14,3 +14,10 @@ func urlQuery(value string) string { return url.QueryEscape(value) }
 func intText(value int) string { return strconv.Itoa(value) }
 
 func int64Text(value int64) string { return strconv.FormatInt(value, 10) }
+
+func ItemCount(count int) string {
+	if count == 1 {
+		return "1 item"
+	}
+	return intText(count) + " items"
+}
