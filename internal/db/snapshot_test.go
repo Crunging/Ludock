@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Crunging/Ludock/internal/apperr"
 )
@@ -290,35 +291,45 @@ func writeArchive(t *testing.T, path string, files map[string][]byte) {
 	writer.Close()
 }
 
-// The copy beside the database holds alert credentials, so under the usual
-// umask no one else can read it at any point, even while SQLite writes it.
+// The copy holds alert credentials and must stay private while SQLite writes it.
 func TestCopyBesideOwnerOnly(t *testing.T) {
 	d, path := openTemp(t)
-	if _, err := d.Exec("CREATE TABLE filler (b BLOB); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 4000) INSERT INTO filler SELECT randomblob(8192) FROM n"); err != nil {
+	defer syscall.Umask(syscall.Umask(0o022))
+
+	// Hold the only connection so VACUUM waits with the partial file in place.
+	d.SetMaxOpenConns(1)
+	conn, err := d.Conn(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer syscall.Umask(syscall.Umask(0o022))
-	partial := filepath.Join(filepath.Dir(path), "copy.partial")
-	var stop atomic.Bool
-	var open atomic.Int32
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for !stop.Load() {
-			if info, err := os.Lstat(partial); err == nil {
-				open.Add(1)
-				if info.Mode().Perm()&0o077 != 0 {
-					t.Errorf("the partial copy is %v", info.Mode().Perm())
-					return
-				}
+	synctest.Test(t, func(t *testing.T) {
+		check := func(name string) {
+			t.Helper()
+			info, err := os.Lstat(filepath.Join(filepath.Dir(path), name))
+			if err != nil {
+				t.Error(err)
+			} else if mode := info.Mode().Perm(); mode != 0o600 {
+				t.Errorf("%s mode %o", name, mode)
 			}
 		}
-	}()
-	err := d.CopyBeside(context.Background(), "copy")
-	stop.Store(true)
-	<-done
-	info, statErr := os.Lstat(filepath.Join(filepath.Dir(path), "copy"))
-	if err != nil || statErr != nil || info.Mode().Perm() != 0o600 || open.Load() == 0 {
-		t.Fatal(err, statErr, open.Load())
-	}
+		done := make(chan error, 1)
+		go func() { done <- d.CopyBeside(t.Context(), "copy") }()
+		synctest.Wait()
+		check("copy.partial")
+		conn.Close()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		check("copy")
+
+		// CopyBeside's final chmod would mask a mode change by SQLite.
+		plain := filepath.Join(filepath.Dir(path), "plain")
+		if err := os.WriteFile(plain, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Exec("VACUUM INTO ?", plain); err != nil {
+			t.Fatal(err)
+		}
+		check("plain")
+	})
 }

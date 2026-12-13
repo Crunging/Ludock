@@ -81,6 +81,7 @@ func (f *fixture) checkUndone(t *testing.T, failed *ops.Job, later *ops.Job) {
 // finished, stops the server, finishes undoing the restore before its own copy, keeping what the game
 // wrote meanwhile, backs up, and returns the server to running.
 func TestNextBackupFinishesStoppedRestore(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	restore, trace := f.stoppedRestore(t)
 	before := len(trace.lines())
@@ -103,6 +104,7 @@ func TestNextBackupFinishesStoppedRestore(t *testing.T) {
 // A nightly restart that backs up first, after a restore stopped partway,
 // finishes the undo, backs up, and leaves the server running.
 func TestRestartWithBackupFinishesStoppedRestore(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	restore, _ := f.stoppedRestore(t)
 	restart := f.run(t, "restart", map[string]any{"createBackup": true})
@@ -115,6 +117,7 @@ func TestRestartWithBackupFinishesStoppedRestore(t *testing.T) {
 // Ludock restarts while the server is stopped after a restore stopped
 // partway: startup finishes the undo and leaves the server stopped.
 func TestStartupFinishesStoppedRestoreOnStoppedServer(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	restore, _ := f.stoppedRestore(t)
 	f.runner.Stop()
@@ -138,6 +141,7 @@ func TestStartupFinishesStoppedRestoreOnStoppedServer(t *testing.T) {
 // renamed one. The restore's undo is finished there: by startup while the
 // new server is stopped, or by its next backup while it runs.
 func TestTakeOverFinishesStoppedRestore(t *testing.T) {
+	t.Parallel()
 	for _, stopped := range []bool{true, false} {
 		t.Run(map[bool]string{true: "startup", false: "backup"}[stopped], func(t *testing.T) {
 			f := setup(t)
@@ -186,6 +190,7 @@ func TestTakeOverFinishesStoppedRestore(t *testing.T) {
 // it is refused before the server stops, as in refusedBeforeStop, with the
 // plain message about that restore, and retention removes no backup for it.
 func TestUnfinishableRestoreRefusesBeforeStop(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	for range 2 {
 		f.jobs.DB.Exec("UPDATE backups SET reason='restore' WHERE id=?", f.run(t, "backup", nil).Result.BackupID)
@@ -206,6 +211,7 @@ func TestUnfinishableRestoreRefusesBeforeStop(t *testing.T) {
 // without a backup too, is refused before the server stops, as in
 // refusedBeforeStop.
 func TestOlderHelperRefusesBeforeStop(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	restore, _ := f.stoppedRestore(t)
 	older := "ghcr.io/crunging/ludock@sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
@@ -221,6 +227,7 @@ func TestOlderHelperRefusesBeforeStop(t *testing.T) {
 // the journal says an earlier attempt put one folder back, it says that one
 // is back and only the other had nothing to put back.
 func TestNextBackupAfterStaleRestoreJournal(t *testing.T) {
+	t.Parallel()
 	for _, earlier := range []bool{false, true} {
 		t.Run(map[bool]string{false: "none returned", true: "one returned"}[earlier], func(t *testing.T) {
 			f := setup(t)
@@ -337,6 +344,7 @@ func TestFailedUndoReturnsServerToRunning(t *testing.T) {
 // saved mark, whatever its note says; a record saved before the mark
 // existed counts its note.
 func TestUndoRecoveryEndsAsWhatItDid(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, undone, status, guidance string
 		pending, finished              bool
