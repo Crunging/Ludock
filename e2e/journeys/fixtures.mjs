@@ -54,7 +54,7 @@ export const test = base.extend({
     } finally {
       await stack.stop();
     }
-  }, { scope: "worker", auto: true }],
+  }, { scope: "worker", auto: true, timeout: 60_000 }],
   baseURL: async ({ baseURL }, use) => use(process.env.LUDOCK_E2E_URL || baseURL),
   page: async ({ page }, use) => {
     const problems = [];

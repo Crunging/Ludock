@@ -1,7 +1,7 @@
 import { spawn, execFileSync } from "node:child_process";
 import { createWriteStream, mkdirSync, mkdtempSync, statfsSync, writeFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const port = Number(process.env.LUDOCK_E2E_PORT || 0);
 const root = resolve(import.meta.dirname, "..");
@@ -148,7 +148,8 @@ async function stopStack(children) {
 }
 
 export async function freshStack(index, { worker = false, ...options } = {}) {
-  const dir = mkdtempSync(join(scratch(), "ludock-e2e-"));
+  // Global teardown also clears the data of a worker that crashed.
+  const dir = mkdtempSync(join(dirname(process.env.LUDOCK_E2E_BIN), "s"));
   const children = [];
   // A timed-out hook can abandon setup before it gets a teardown function.
   const kill = () => children.forEach((child) => child.kill("SIGTERM"));
