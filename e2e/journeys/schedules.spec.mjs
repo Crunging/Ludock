@@ -192,9 +192,7 @@ test("a new schedule starts on an action its owner can use", async ({ page, sess
   await expect(command).toHaveValue(draft);
 });
 
-// A member who manages schedules sees the administrator's schedule, and who
-// set it up, but can only read it.
-test("a member sees the owner's schedules read-only", async ({ page, session, ownServer }) => {
+test("an administrator can resume an update schedule that a member can only read", async ({ page, session, ownServer }) => {
   const planner = "planner-" + ownServer.container;
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
@@ -205,7 +203,12 @@ test("a member sees the owner's schedules read-only", async ({ page, session, ow
   await form.getByLabel("Time", { exact: true }).fill("03:10");
   await form.getByRole("button", { name: "Add schedule" }).click();
   await expect(page).toHaveURL(/saved=created/);
+  const update = page.locator("#schedule-list tbody tr", { hasText: "03:10, every day" });
   try {
+    await update.getByRole("button", { name: "Pause" }).click();
+    await update.getByRole("button", { name: "Resume" }).click({ timeout: 10_000 });
+    await expect(page.locator("#detail-status")).toHaveText("Schedule resumed.");
+
     await createUser(page, planner, "planner password one");
     await shareServer(page, ownServer.name, planner, ["Restart", "Set up their own schedules"]);
     const member = await session({ storageState: { cookies: [], origins: [] } });
@@ -224,12 +227,10 @@ test("a member sees the owner's schedules read-only", async ({ page, session, ow
     await expect(row.getByRole("button")).toHaveCount(0);
     await expect(row.getByRole("link", { name: "Edit" })).toHaveCount(0);
   } finally {
-    await page.goto("/servers");
     await openServer(page, ownServer.name);
     await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
-    const row = page.locator("#schedule-list tbody tr", { hasText: "03:10, every day" });
-    await row.getByRole("button", { name: "Delete" }).click();
+    await update.getByRole("button", { name: "Delete" }).click();
     await page.getByRole("dialog", { name: "Delete this schedule?" }).getByRole("button", { name: "Delete schedule" }).click();
-    await expect(row).toHaveCount(0);
+    await expect(update).toHaveCount(0);
   }
 });

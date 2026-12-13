@@ -440,7 +440,6 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 	if failure != nil {
 		v.Error = "Some backups couldn’t be scheduled: " + publicMessage(failure)
 	}
-	w.Header().Set("HX-Trigger", "schedules-changed")
 	s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
 }
 

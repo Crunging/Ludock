@@ -1084,7 +1084,7 @@ func ScheduleList(v SchedulesView) templ.Component {
 	})
 }
 
-// ScheduleOutcome is a change's notice, sent with the refreshed list.
+// Replacing the list detaches the target of any poll still carrying the old rows.
 func ScheduleOutcome(kind, message string, v SchedulesView) templ.Component {
 	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
 		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context

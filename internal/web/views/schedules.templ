@@ -508,7 +508,7 @@ templ ScheduleList(v SchedulesView) {
 	</div>
 }
 
-// ScheduleOutcome is a change's notice, sent with the refreshed list.
+// Replacing the list detaches the target of any poll still carrying the old rows.
 templ ScheduleOutcome(kind, message string, v SchedulesView) {
 	@Alert(kind, message)
 	@Partial("#schedule-list", "outerHTML") {
