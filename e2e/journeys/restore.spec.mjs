@@ -12,24 +12,20 @@ async function backUp(page, server) {
   await openServer(page, server.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   await createBackup(page, server.name);
-  await page.getByRole("link", { name: "Dismiss" }).click();
-}
-
-// A reload can reuse discovery from before Docker replaced the game.
-async function expectNewestBackup(page, text) {
-  const row = page.locator("#backup-list tbody tr").first();
-  await expect(async () => {
-    await page.reload();
-    await expect(row).toContainText(text, { timeout: 1_000 });
-  }).toPass({ timeout: 15_000 });
-  return row;
+  const dismiss = page.getByRole("link", { name: "Dismiss" });
+  await dismiss.click();
+  await expect(dismiss).toHaveCount(0);
+  return page.locator("#backup-list tbody tr").first();
 }
 
 test("restoring a backup taken before the server's data moved to another folder", async ({ page, stoppedServer: server }) => {
   const data = server.data;
   const moved = data + "-moved";
   writeFileSync(marker(data), "from the backup");
-  await backUp(page, server);
+  const backup = await backUp(page, server);
+  await backup.getByRole("button", { name: /^More actions for the backup/ }).click();
+  await backup.getByRole("link", { name: "Browse files" }).click();
+  await expect(page.locator("#backup-folder")).toBeVisible();
   try {
     // The data moves to another host folder behind the same path in the server.
     cpSync(data, moved, { recursive: true });
@@ -37,16 +33,11 @@ test("restoring a backup taken before the server's data moved to another folder"
     writeFileSync(marker(data), "left behind");
     await fake("/fake/recreate", { container: server.container, mount: `${data}=${moved}` });
 
-    const row = await expectNewestBackup(page, "Taken when the server’s data lived somewhere else");
-
-    // Browsing it says so before restoring one file.
-    await row.getByRole("button", { name: /^More actions for the backup/ }).click();
-    await row.getByRole("link", { name: "Browse files" }).click();
     await expect(page.locator(".backup-browser .alert--info")).toHaveText(
-      "This backup was taken when the server’s data lived somewhere else. Restoring from it puts files where the server keeps its data now.");
+      "This backup was taken when the server’s data lived somewhere else. Restoring from it puts files where the server keeps its data now.", { timeout: 15_000 });
     await page.getByRole("link", { name: "All backups" }).click();
-
-    await row.getByRole("link", { name: "Restore…" }).click();
+    await expect(backup).toContainText("Taken when the server’s data lived somewhere else");
+    await backup.getByRole("link", { name: "Restore…" }).click();
     const restore = page.locator("form.danger-panel");
     await expect(restore.locator(".restore-moved")).toHaveText(
       `This backup was taken when the server’s data lived somewhere else. Restoring it replaces the game data in ${data} where the server keeps it now.`);
@@ -72,15 +63,16 @@ test("restoring a backup taken before the server's data moved to another folder"
 
 test("a backup of other folders inside the server says why it can't be restored", async ({ page, stoppedServer: server }) => {
   const data = server.data;
-  await backUp(page, server);
+  const backup = await backUp(page, server);
+  await expect(backup.getByRole("link", { name: "Restore…" })).toBeVisible();
   // The server now keeps its data one folder down.
   cpSync(join(data, "world"), join(data, "kept"), { recursive: true });
   await fake("/fake/recreate", { container: server.container, label: `ludock.files=${join(data, "kept")}` });
 
-  const row = await expectNewestBackup(page, `Can’t be restored here. This backup has the folder ${data}, which the server no longer has. ` +
-    `The server now has the folder ${join(data, "kept")}, which this backup doesn’t.`);
-  await expect(row.getByRole("link", { name: "Restore…" })).toHaveCount(0);
-  await expect(row.getByRole("button", { name: "Restore…" })).toHaveCount(0);
+  await expect(backup).toContainText(`Can’t be restored here. This backup has the folder ${data}, which the server no longer has. ` +
+    `The server now has the folder ${join(data, "kept")}, which this backup doesn’t.`, { timeout: 15_000 });
+  await expect(backup.getByRole("link", { name: "Restore…" })).toHaveCount(0);
+  await expect(backup.getByRole("button", { name: "Restore…" })).toHaveCount(0);
 });
 
 test("undoing a restore that was stopped partway", async ({ page, session, stoppedServer: server }) => {
@@ -88,13 +80,13 @@ test("undoing a restore that was stopped partway", async ({ page, session, stopp
   const actions = page.locator(".detail-actions");
   const tabs = page.locator(".section-tabs");
   writeFileSync(marker(server.data), "from the backup");
-  await backUp(page, server);
+  const backup = await backUp(page, server);
   writeFileSync(marker(server.data), "current");
 
   // Another manager starts the game after its files move out, before the backup moves in.
   await expect(state).toHaveText("Stopped");
   await fake("/fake/start-after", { container: server.container, step: "moveOld" });
-  await page.locator("#backup-list tbody tr").first().getByRole("link", { name: "Restore…" }).click();
+  await backup.getByRole("link", { name: "Restore…" }).click();
   const form = page.locator("form.danger-panel");
   await form.getByLabel(`Type ${server.name} to confirm`).fill(server.name);
   await form.getByRole("button", { name: "Restore game data" }).click();

@@ -77,8 +77,6 @@ type DataActions struct {
 
 func (a DataActions) Ready() bool { return !a.Busy && !a.Blocked }
 
-// Only changes that affect the controls should replace a form. A new
-// revision alone must leave the owner's confirmation tied to the old one.
 func (a DataActions) state() string {
 	switch {
 	case a.Busy:
@@ -272,6 +270,9 @@ templ DetailLive(d ServerDetail) {
 			}
 			if !d.DataActions.Busy {
 				data-server-actions={ d.DataActions.state() }
+				if d.Tab == "backups" {
+					data-backup-revision={ int64Text(server.BindingRevision) }
+				}
 			}
 		}
 		hx-get={ "/fragments/servers/" + server.ID + "/live?" + url.Values{"tab": {d.Tab}, "operation": {d.Operation}, "active": {activeID(server)}}.Encode() }

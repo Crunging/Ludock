@@ -537,28 +537,35 @@
     }
   });
 
-  // A live refresh never replaces an open dialog, or the element whose
-  // confirmation is open (such as a stop in the server list); it refreshes
-  // once the dialog closes. A response's other partials leave them alone.
+  // A live refresh must keep both the dialog and the control that opened it.
+  function blockingDialog(target) {
+    var open = target.querySelector("dialog[open]");
+    if (!open && confirming && target.contains(confirming)) return document.getElementById("confirm-dialog");
+    return open;
+  }
+
+  function refreshOnClose(dialog) {
+    if (dialog.hasAttribute("data-refresh-pending")) return;
+    dialog.setAttribute("data-refresh-pending", "");
+    dialog.addEventListener("close", function () {
+      dialog.removeAttribute("data-refresh-pending");
+      if (window.htmx) htmx.trigger(document.body, "servers-changed");
+    }, { once: true });
+  }
+
   document.addEventListener("htmx:before:swap", function (event) {
     var detail = event.detail, source = detail.ctx.sourceElement;
     for (var index = detail.tasks.length - 1; index >= 0; index--) {
       var task = detail.tasks[index], target = task.target;
       if (!target || target.nodeType !== 1 || task.swapSpec.style === "none") continue;
-      var open = target.querySelector("dialog[open]");
-      if (!open && confirming && target.contains(confirming)) open = document.getElementById("confirm-dialog");
+      var open = blockingDialog(target);
       if (!open || (source.closest && source.closest("dialog") === open)) continue;
       if (task.type !== "main") {
         detail.tasks.splice(index, 1);
         continue;
       }
       event.preventDefault();
-      if (open.hasAttribute("data-refresh-pending")) return;
-      open.setAttribute("data-refresh-pending", "");
-      open.addEventListener("close", function () {
-        open.removeAttribute("data-refresh-pending");
-        if (window.htmx) window.htmx.trigger(document.body, "servers-changed");
-      }, { once: true });
+      refreshOnClose(open);
       return;
     }
   });
@@ -812,18 +819,31 @@
     });
   });
 
+  function refreshDataActions(panel, requested) {
+    if (!panel.isConnected) return;
+    var live = document.getElementById("detail-live")?.dataset;
+    if (!live?.serverActions) return;
+    // The backup list and folder follow replacements. Keep and Restore
+    // forms omit the revision here so an edit stays on the original form.
+    var revision = panel.dataset.backupRevision;
+    if (live.serverActions === panel.dataset.serverActions && (!revision || revision === live.backupRevision)) return;
+    // Don't chase a stale header if the panel already refreshed for it.
+    var actions = live.serverActions + "/" + (live.backupRevision || "");
+    if (requested === actions) return;
+    // Reading a folder scans the archive. Wait until the result can be shown.
+    var dialog = blockingDialog(panel);
+    if (dialog) refreshOnClose(dialog);
+    else htmx.trigger(panel, "actions-changed", { actions: actions });
+  }
+
   // A panel can finish loading after the header changed. Compare what's
   // on screen even after a 304, since a dialog can defer the panel swap.
   document.addEventListener("htmx:finally:request", function (event) {
     var ctx = event.detail.ctx, id = ctx.target?.id;
     if (id !== "detail-live" && id !== "backups-tab" && id !== "update-panel" && id !== "backup-browser") return;
-    var state = document.getElementById("detail-live")?.dataset.serverActions;
-    // Don't chase a stale header if the panel already refreshed for it.
-    if (!state || ctx.sourceEvent?.detail?.actions === state) return;
     var panel = document.querySelector(".section-tab-panel [data-server-actions]");
-    if (!panel || state === panel.dataset.serverActions) return;
     // Show more still holds the folder until htmx releases its request.
-    setTimeout(function () { if (panel.isConnected) htmx.trigger(panel, "actions-changed", { actions: state }); });
+    if (panel) setTimeout(refreshDataActions, 0, panel, ctx.sourceEvent?.detail?.actions);
   });
 
   // Disabling Show more while it loads sends keyboard focus back to the page.

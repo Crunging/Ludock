@@ -69,11 +69,11 @@ func (s *Server) backupBrowser(r *http.Request, serverID, backupID string, check
 }
 
 func (s *Server) fitBrowser(ctx context.Context, view *servers.View, browser *views.BackupBrowser) {
+	browser.BindingRevision = view.BindingRevision
 	if browser.Backup.ID == "" || !browser.Ready() || !can(view, authz.BackupsRestore) || view.Refuses(ops.KindRestore) {
 		return
 	}
 	browser.Fit = s.backupFits(ctx, view, []backups.Backup{browser.Backup})[browser.Backup.ID]
-	browser.BindingRevision = view.BindingRevision
 	if browser.Fit.Refusal == "" && backupBlocked(view) {
 		if view.BackupProblem == view.FolderProblem {
 			browser.WithoutBackup = true
