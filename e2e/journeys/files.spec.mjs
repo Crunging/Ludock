@@ -256,16 +256,17 @@ test("browsing, previewing, uploading, and changing server files", async ({ page
 test("browsing a large folder a page at a time", async ({ page, ownServer }) => {
   const folder = join(ownServer.data, "crowded");
   mkdirSync(folder);
-  for (let index = 1; index <= 520; index++) writeFileSync(join(folder, `chunk-${index}.dat`), "");
+  for (let index = 0; index < 520; index++) writeFileSync(join(folder, `chunk-${index}.dat`), "");
   await openFiles(page, ownServer.name);
   await page.getByRole("link", { name: "crowded" }).click();
   const names = page.locator(".file-row__name");
   await expect(page.getByRole("status").filter({ hasText: "entries" })).toHaveText("Showing 500 of 520 entries");
   await expect(names).toHaveCount(500);
-  await expect(names.last()).toHaveText("chunk-500.dat");
+  await expect(names.first()).toHaveText("chunk-0.dat");
+  await expect(names.last()).toHaveText("chunk-499.dat");
   await page.getByRole("button", { name: "Show 20 more" }).click();
   await expect(names).toHaveCount(520);
-  await expect(names.last()).toHaveText("chunk-520.dat");
+  await expect(names.last()).toHaveText("chunk-519.dat");
   await expect(page.getByRole("button", { name: /Show \d+ more/ })).toHaveCount(0);
   // A filter applies to the whole folder, not just the page shown.
   await page.getByLabel("Filter filenames").fill("chunk-51");
