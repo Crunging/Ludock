@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'push' && 1 || 0 }}
           persist-credentials: false
       - id: select
         env:
@@ -53,7 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # These need no Go, so they run alongside the rest.
@@ -63,12 +64,12 @@ jobs:
           scripts/background.sh start vendor scripts/check-vendor.sh
       - name: Check action and image pins
         run: scripts/check-pins.sh
-      - id: go
+      - &go-version
+        id: go
         run: echo "version=$(sed -n 's/^go //p' go.mod)" >> "$GITHUB_OUTPUT"
-      # Runs start from the build cache of main's latest run, so only changed
-      # packages compile; main saves a new one after each merge. It holds the
-      # Go toolchain too, so setup-go finds it instead of downloading it.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Both runners reuse main's toolchain and builds. Only this one saves them.
+      - &go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
@@ -77,7 +78,8 @@ jobs:
             /opt/hostedtoolcache/go/${{ steps.go.outputs.version }}
           key: go-test-${{ github.sha }}
           restore-keys: go-test-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - &setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -87,19 +89,27 @@ jobs:
         run: |
           go tool templ generate -path internal/web/views
           git diff --exit-code -- internal/web/views
-      - run: go vet ./...
-      - run: go tool staticcheck ./...
-      # Start the longest suites first. Go deduplicates packages.
-      # -count=1 ignores cached test results from main.
-      - id: go-tests
-        run: go test -race -count=1 ./internal/jobs ./internal/web ./internal/selfupdate ./...
-      - name: Compare the disposable Docker engine with the recorded trace
-        id: parity
-        if: ${{ !cancelled() && steps.go-tests.outcome != 'skipped' }}
+      - name: Start comparing Docker with the recorded trace
+        id: start-parity
         env:
           LUDOCK_DOCKER_E2E: disposable-daemon
           LUDOCK_DOCKER_TRACE: ${{ runner.temp }}/docker.trace
-        run: go test -count=1 -timeout=3m -run '^TestMatchesRealDocker$/^real$' ./internal/docker/fakedocker
+        run: scripts/background.sh start parity go test -count=1 -timeout=3m -run '^TestMatchesRealDocker$/^real$' ./internal/docker/fakedocker
+      - run: go vet ./...
+      - run: go tool staticcheck ./...
+      # Start the longest packages first. Go deduplicates the list.
+      # -count=1 ignores cached test results from main.
+      - name: Run the remaining packages with race detection
+        shell: bash
+        run: |
+          jobs=$(go list -race ./internal/jobs)
+          packages=$(go list -race ./internal/web ./internal/selfupdate ./internal/backups ./... | grep -Fxv "$jobs")
+          mapfile -t targets <<< "$packages"
+          go test -race -count=1 -p=6 "${targets[@]}"
+      - name: Check the Docker trace
+        id: parity
+        if: ${{ !cancelled() && steps.start-parity.outcome == 'success' }}
+        run: scripts/background.sh wait parity
       - name: Upload the observed Docker trace
         if: failure() && steps.parity.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -112,10 +122,12 @@ jobs:
         run: scripts/background.sh wait actionlint
       - name: Check vendored browser libraries
         run: scripts/background.sh wait vendor
-      # Go marks the build results it uses, so dropping the rest keeps the
-      # cache the size of one build instead of growing with every save.
       - if: github.event_name == 'push'
-        run: find ~/.cache/go-build ~/.cache/staticcheck -type f -mmin +90 -delete
+        run: |
+          # Keep the other runner's test package warm without linking a binary.
+          go list -race -test -export ./internal/jobs
+          # Go marks the cache files it uses. Drop older builds before saving.
+          find ~/.cache/go-build ~/.cache/staticcheck -type f -mmin +90 -delete
       - if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -125,6 +137,18 @@ jobs:
             ~/go/pkg/mod
             /opt/hostedtoolcache/go/${{ steps.go.outputs.version }}
           key: go-test-${{ github.sha }}
+
+  # This package takes about as long as all the others together.
+  go-jobs:
+    name: Go tests for internal/jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *go-version
+      - *go-cache
+      - *setup-go
+      - run: go test -race -count=1 -parallel=6 ./internal/jobs
 
   journeys:
     name: Journeys (${{ matrix.part }})
@@ -147,9 +171,7 @@ jobs:
       run:
         working-directory: e2e
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       # The runner image already has Chromium's libraries. Installing them
       # with --with-deps adds an apt download that can stall for many minutes.
       - name: Start installing journey dependencies
@@ -166,10 +188,7 @@ jobs:
             /opt/hostedtoolcache/go/${{ steps.go.outputs.version }}
           key: go-journeys-${{ github.sha }}
           restore-keys: go-journeys-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
+      - *setup-go
       - run: ../scripts/background.sh wait install
       - run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }} --workers=${{ matrix.workers }}
       # Go marks the build results it uses, so dropping the rest keeps the
@@ -210,15 +229,17 @@ jobs:
       LUDOCK_TEST_UNHEALTHY_IMAGE: ludock:ci-unhealthy
       LUDOCK_DOCKER_E2E: disposable-daemon
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - name: Start installing journey dependencies
         if: matrix.part != 'scan'
         working-directory: e2e
         run: ../scripts/background.sh start install sh -c "npm ci --no-audit --no-fund && npx playwright install --only-shell chromium"
+      - name: Start setting up rootless Docker and the documented HTTPS proxy
+        if: startsWith(matrix.part, 'rootless-')
+        run: scripts/background.sh start rootless e2e/docker-rootless.sh --prepare
       # The default docker driver can't use the Actions cache.
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - id: buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           driver-opts: image=moby/buildkit:buildx-stable-1@sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe
           cleanup: false
@@ -240,33 +261,33 @@ jobs:
           # Layers from main's latest run, such as the compiled dependencies.
           cache-from: type=gha,scope=container-${{ matrix.platform }}
           cache-to: ${{ github.event_name == 'push' && matrix.part == 'container' && format('type=gha,mode=max,scope=container-{0}', matrix.platform) || '' }}
-      # Ludock updating itself needs a build that reports another version.
-      # Only its last layers differ, so it reuses the build above.
+      # Reuse the warm builder for the version Ludock updates itself to.
       - name: Build a second image
-        if: matrix.part == 'lifecycle' || matrix.part == 'rootless'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: endsWith(matrix.part, 'lifecycle')
         env:
-          DOCKER_BUILD_SUMMARY: false
-          DOCKER_BUILD_RECORD_UPLOAD: false
-        with:
-          context: .
-          load: true
-          build-args: VERSION=e2e-next
-          tags: ${{ env.LUDOCK_TEST_NEXT_IMAGE }}
-          cache-from: type=gha,scope=container-${{ matrix.platform }}
+          BUILDER: ${{ steps.buildx.outputs.name }}
+        run: docker buildx build --builder "$BUILDER" --load --build-arg VERSION=e2e-next --tag "$LUDOCK_TEST_NEXT_IMAGE" .
       # And one whose health check never passes. The default builder sees
       # the image just loaded into Docker.
-      - name: Build a second image that never reports healthy
-        if: matrix.part == 'lifecycle' || matrix.part == 'rootless'
+      - name: Build an image that never reports healthy
+        if: endsWith(matrix.part, 'lifecycle')
         run: |
           docker buildx build --builder default --load --build-arg BASE="$LUDOCK_TEST_NEXT_IMAGE" --tag "$LUDOCK_TEST_UNHEALTHY_IMAGE" - <<'EOF'
           ARG BASE
           FROM ${BASE}
           HEALTHCHECK --interval=1s --timeout=2s --retries=1 CMD ["/bin/false"]
           EOF
-      - name: Set up rootless Docker and the documented HTTPS proxy
-        if: matrix.part == 'rootless'
-        run: e2e/docker-rootless.sh
+      - name: Finish setting up rootless Docker and load images
+        if: startsWith(matrix.part, 'rootless-')
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          scripts/background.sh wait rootless
+          if [[ "$PART" == rootless-lifecycle ]]; then
+            e2e/docker-rootless.sh --load "$LUDOCK_TEST_IMAGE" "$LUDOCK_TEST_NEXT_IMAGE" "$LUDOCK_TEST_UNHEALTHY_IMAGE"
+          else
+            e2e/docker-rootless.sh --load "$LUDOCK_TEST_IMAGE"
+          fi
       - name: Run container journeys
         if: matrix.part != 'scan'
         working-directory: e2e
@@ -277,17 +298,12 @@ jobs:
           files=(docker/*.spec.mjs)
           [[ "${files[*]}" == "docker/container.spec.mjs docker/lifecycle.spec.mjs" ]]
           ../scripts/background.sh wait install
-          if [[ "$JOURNEYS" != rootless ]]; then files=("docker/$JOURNEYS.spec.mjs"); fi
-          # Recovery changes the admin password. Give each file a fresh install.
-          status=0
-          for file in "${files[@]}"; do
-            npx playwright test -c docker.config.mjs --output="test-results/${file%.spec.mjs}" "$file" || {
-              status=1
-              # Setup can fail before a journey gets to print Ludock's logs.
-              docker ps -aq --filter label=com.docker.compose.service=ludock | xargs -r -n1 docker logs || true
-            }
-          done
-          exit "$status"
+          file="docker/${JOURNEYS#rootless-}.spec.mjs"
+          npx playwright test -c docker.config.mjs --output="test-results/${file%.spec.mjs}" "$file" || {
+            # Setup can fail before a journey gets to print Ludock's logs.
+            docker ps -aq --filter label=com.docker.compose.service=ludock | xargs -r -n1 docker logs || true
+            exit 1
+          }
       - name: Scan image for vulnerabilities
         if: matrix.part == 'scan'
         run: |
@@ -299,7 +315,7 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           sudo journalctl -b -u docker.service --no-pager -n 300
-          if [[ "$PART" == rootless ]]; then
+          if [[ "$PART" == rootless-* ]]; then
             sudo journalctl -b _SYSTEMD_USER_UNIT=docker.service --no-pager
             sudo journalctl -b -u nginx.service --no-pager -n 50
             sudo cat /var/log/nginx/{error,access}.log || true

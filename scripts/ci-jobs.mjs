@@ -27,12 +27,13 @@ const files = base ? execFileSync("git", ["diff", "--name-only", "--no-renames",
   { encoding: "utf8" }).split("\0").filter(Boolean) : [];
 const run = new Set(base ? files.flatMap(file => rules.find(([pattern]) => pattern.test(file))[1]) : everything);
 
-// Each container journey file runs in its own job on each architecture, and
-// both run on rootless AMD64. The scan's downloads would slow the rest.
+// Each container journey file runs in its own job on each architecture and on
+// rootless AMD64. The scan's downloads would slow the rest.
 const container = [
   ["amd64", "linux/amd64", "ubuntu-latest", "container"],
   ["amd64", "linux/amd64", "ubuntu-latest", "lifecycle"],
-  ["amd64", "linux/amd64", "ubuntu-24.04", "rootless"],
+  ["amd64", "linux/amd64", "ubuntu-24.04", "rootless-container"],
+  ["amd64", "linux/amd64", "ubuntu-24.04", "rootless-lifecycle"],
   ["arm64", "linux/arm64", "ubuntu-24.04-arm", "container"],
   ["arm64", "linux/arm64", "ubuntu-24.04-arm", "lifecycle"],
   ["scan", "linux/amd64", "ubuntu-latest", "scan"],

@@ -25,6 +25,8 @@ COPY --from=imports /imports /imports
 RUN --mount=type=cache,target=/go/pkg/mod go build $(cat /imports)
 COPY cmd/ cmd/
 COPY internal/ internal/
+# Compile once so different VERSION builds only relink the binary.
+RUN --mount=type=cache,target=/go/pkg/mod go list -export ./cmd/ludock
 ARG VERSION=dev
 RUN --mount=type=cache,target=/go/pkg/mod \
   go build -ldflags "-s -w -X main.version=${VERSION}" -o /out/ludock ./cmd/ludock
