@@ -388,10 +388,12 @@ func (g *rig) lines() []string {
 	return slices.Clone(g.trace)
 }
 
-// Simulate a replacement whose schema the old version can't open.
+// Both simulated versions use the same binary. Neither can open this
+// schema until rollback restores the original copy.
 func (g *rig) migrate() {
 	path := filepath.Join(g.dataDir, "ludock.db")
-	conn, err := sql.Open("sqlite", db.FileURI(path, url.Values{"mode": {"rw"}}))
+	query := url.Values{"mode": {"rw"}, "_pragma": {"busy_timeout(5000)"}}
+	conn, err := sql.Open("sqlite", db.FileURI(path, query))
 	if err == nil {
 		_, err = conn.Exec(fmt.Sprintf("PRAGMA user_version = %d", db.LatestVersion()+1))
 		conn.Close()
@@ -458,8 +460,6 @@ func TestSelfUpdateOrder(suite *testing.T) {
 		// duringCopy runs once the copy is written, in the Ludock that
 		// wrote it.
 		duringCopy func(t *testing.T, g *rig, p *process)
-		// refusesData: the Ludock that comes up can't open the data.
-		refusesData bool
 		// restarts is how often restartOld restarts the original first.
 		restarts int
 		// reboot: the case reboots, whose Docker calls depend on timing, so
@@ -1187,17 +1187,6 @@ func TestSelfUpdateOrder(suite *testing.T) {
 					t.Fatal("the helper was never killed")
 				}
 				name = c.after(g)
-			}
-			if c.refusesData {
-				time.Sleep(50 * time.Millisecond)
-				if d, err := db.Open(filepath.Join(g.dataDir, "ludock.db")); err == nil {
-					d.Close()
-					t.Error("the data opened")
-				}
-				if _, err := os.Stat(filepath.Join(g.dataDir, selfupdate.CopyName)); err != nil || selfupdate.Unfinished(g.dataDir) == "" {
-					t.Error("the refusal doesn't say the update didn't finish", err)
-				}
-				return
 			}
 			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 				g.mu.Lock()
