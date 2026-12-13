@@ -254,21 +254,23 @@ test("a filter answering after another tab opened leaves that tab alone", async 
   await expect(page.locator("#detail-body")).not.toHaveClass(/htmx-added/);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
-  await page.route(/\/fragments\/servers\/[^/]+\/activity\?/, async (route) => {
+  // Holding an earlier live refresh would block the filter in the same queue.
+  const failedResults = /\/fragments\/servers\/[^/]+\/activity\?.*status=failed/;
+  await page.route(failedResults, async (route) => {
     await held;
     await route.continue();
   });
-  const filtered = page.waitForRequest(/\/activity\?.*status=failed/);
+  const filtered = page.waitForRequest(failedResults);
   await page.getByLabel("Result").selectOption("failed");
   await filtered;
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   await expect(page.locator("#backups-tab")).toBeVisible();
-  const answered = page.waitForResponse(/\/activity\?.*status=failed/);
+  const answered = page.waitForResponse(failedResults);
   release();
   await answered;
   await page.waitForTimeout(300);
   await expect(page).toHaveURL(/\?tab=backups$/);
-  await page.unroute(/\/fragments\/servers\/[^/]+\/activity\?/);
+  await page.unroute(failedResults);
 });
 
 test("quick repeated clicks end on the last tab clicked", async ({ page }) => {
