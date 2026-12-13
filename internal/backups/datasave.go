@@ -152,7 +152,11 @@ func (s *Service) dataDue(ctx context.Context, track dataTrack, folder string, n
 	switch since := now.Sub(time.UnixMilli(track.At)); {
 	case now.UnixMilli() < track.NextAt:
 		return false, nil
-	case track.At == 0 || track.Folder != folder || track.Failures > 0 || since >= dataEvery:
+	case track.At == 0:
+		// Saving an empty install would leave the first administrator out for ten minutes.
+		users, err := s.DB.CountUsers(ctx)
+		return users > 0, err
+	case track.Folder != folder || track.Failures > 0 || since >= dataEvery:
 		return true, nil
 	case since < dataSoonest:
 		return false, nil
@@ -201,7 +205,8 @@ func (s *Service) SaveData(ctx context.Context) error {
 	if err := s.finishData(ctx, dataSaveKey, track, done, problem); err != nil {
 		return err
 	}
-	if problem == "" && settings.CopyTo != "" {
+	// A second folder can become available while the archive is being written.
+	if problem == "" {
 		s.WakeCopies()
 	}
 	return nil
