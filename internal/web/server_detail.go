@@ -294,6 +294,7 @@ func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Req
 	server := &d.Row.Server
 	was := query.Get("active")
 	ended := was != "" && (server.ActiveOperation == nil || server.ActiveOperation.ID != was)
+	// A blocked undo also pauses actions on Backups and Update.
 	if ended || (query.Has("blocked") && query.Get("blocked") != strconv.FormatBool(d.UndoBlocked)) {
 		w.Header().Set("HX-Trigger", "operation-finished")
 	}
