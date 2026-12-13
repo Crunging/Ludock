@@ -150,6 +150,7 @@ func (s *Server) filesView(r *http.Request, request *Request, options servers.Sn
 		f.ListError = publicMessage(err)
 		return f
 	}
+	f.BindingRevision = action.Logical.BindingRevision
 	f.Path = listing.Path
 	f.Total = len(listing.Entries)
 	if f.CanManage {

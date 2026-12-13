@@ -543,6 +543,7 @@ such as Valheim's `/opt/valheim`. It shows container paths, never host paths.
 - **Unpack** extracts a zip, tar, or tar.gz (including `.mcworld`, `.mcpack`,
   and `.mrpack`) into a new folder beside it. It never replaces anything.
 - **Select** picks several entries to download as one tar, move, or delete.
+  When you sort or filter the list, only the entries still shown stay selected.
 - New files and folders, uploaded or unpacked, belong to the folder's owner
   and get the permissions a new file there would get, including what the
   folder's default ACL gives. In a folder its group can write to, the group
