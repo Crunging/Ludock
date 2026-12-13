@@ -319,7 +319,13 @@ test("the last sort chosen while a filter is loading applies", async ({ page }) 
     }
     await route.continue();
   });
+  // Type while the folder is visible but htmx is still loading.
+  let script;
+  await page.route("**/vendor/htmx.min.js*", (route) => { script = route; }, { times: 1 });
+  await page.reload({ waitUntil: "commit" });
+  await expect.poll(() => Boolean(script)).toBe(true);
   await page.getByLabel("Filter filenames").fill("o");
+  await script.continue();
   await expect.poll(() => waiting).toBe(true);
   await page.getByLabel("Sort by").selectOption("name-desc");
   await page.getByLabel("Sort by").selectOption("size-desc");
