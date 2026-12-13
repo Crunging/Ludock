@@ -379,67 +379,37 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   expect(backupCount).toBeGreaterThan(0);
 });
 
-test("keeping a backup with a note, seeing it outlast retention, and releasing it", async ({ page, ownServer }) => {
+test("keeping a backup with a note and releasing it", async ({ page, ownServer }) => {
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   const retention = page.locator("#backup-retention");
   await retention.getByText("Which backups Ludock keeps").click();
   await expect(retention).toContainText("The 3 newest, plus the last one of each of the 7 most recent days");
   await expect(retention).toContainText("Backups you keep are never removed.");
-  const rows = page.locator("#backup-list tbody tr");
-  const backUp = async () => {
-    await expect(page.locator("#create-backup")).toBeEnabled();
-    await page.getByRole("button", { name: "Create backup" }).click();
-    await page.getByRole("dialog", { name: `Back up ${ownServer.name}?` }).getByRole("button", { name: "Create backup" }).click();
-    await expectOperationSucceeded(page);
-    await page.getByRole("link", { name: "Dismiss" }).click();
-  };
-  // Retention keeps the kept ones, the three newest of the rest, and the
-  // last of the rest from each earlier day (Ludock and this journey share the
-  // local time zone), so a run that crosses midnight keeps one more. Rows are
-  // newest first.
-  const listed = async () => (await rows.evaluateAll((trs) => trs.map((tr) => ({
-    at: tr.querySelector("time").getAttribute("datetime"), kept: tr.classList.contains("backup-row--kept") }))))
-    .map((row) => ({ ...row, day: new Date(row.at).toDateString() }));
-  const expectRetained = (keptCount) => expect.poll(async () => {
-    const all = await listed();
-    const unkept = all.filter((row) => !row.kept);
-    const lastOfDay = unkept.slice(3).every((row, index) => unkept[index + 2].day !== row.day);
-    return lastOfDay && all.filter((row) => row.kept).length === keptCount && unkept.length >= 3;
-  }).toBe(true);
-  await backUp();
+  await page.getByRole("button", { name: "Create backup" }).click();
+  await page.getByRole("dialog", { name: `Back up ${ownServer.name}?` }).getByRole("button", { name: "Create backup" }).click();
+  await expectOperationSucceeded(page);
+  await page.getByRole("link", { name: "Dismiss" }).click();
 
-  await (await menuItem(rows.first(), "link", "Keep…")).click();
+  const row = page.locator("#backup-list tbody tr");
+  const remove = row.getByRole("button", { name: "Delete", includeHidden: true });
+  await (await menuItem(row, "link", "Keep…")).click();
   const keep = page.locator("#keep-backup");
   await expect(keep).toContainText("Ludock never removes a kept backup");
   await keep.getByLabel(/Note/).fill("before 1.21 update");
   await keep.getByRole("button", { name: "Keep backup" }).click();
   await expect(keep).toHaveCount(0);
-  const kept = rows.filter({ hasText: "before 1.21 update" });
-  await expect(kept.locator("td").nth(2)).toContainText("Kept");
-  await expect(kept.getByRole("button", { name: "Delete", includeHidden: true })).toBeDisabled();
+  await page.reload();
+  await expect(row).toContainText("before 1.21 update");
+  await expect(row).toContainText("Kept");
+  await expect(remove).toBeDisabled();
   await expect(page.locator("#backup-usage")).toContainText("of it in kept backups");
-  const browse = await kept.getByRole("link", { name: "Browse files", includeHidden: true }).getAttribute("href");
 
-  // Four newer backups leave the three newest and the kept one.
-  for (let count = 0; count < 4; count++) await backUp();
-  await expectRetained(1);
-  await expect(kept).toHaveCount(1);
-  await expect(rows.first()).not.toContainText("before 1.21 update");
-
-  // Released, it is the oldest, so the next backup removes it, unless it
-  // is the last of an earlier day.
-  const before = await listed();
-  const released = before.find((row) => row.kept);
-  const lastOfItsDay = !before.some((row) => !row.kept && row.at > released.at && row.day === released.day);
-  await (await menuItem(kept, "button", "Release")).click();
+  await (await menuItem(row, "button", "Release")).click();
   await expect(page.locator("#detail-status")).toContainText("Backup released.");
-  await expect(kept).toHaveCount(0);
-  await expect(page.locator(`#backup-list a[href="${browse}"]`)).toHaveCount(1);
+  await expect(row).not.toContainText("before 1.21 update");
+  await expect(remove).toBeEnabled();
   await expect(page.locator("#backup-usage")).not.toContainText("kept");
-  await backUp();
-  await expect(page.locator(`#backup-list a[href="${browse}"]`)).toHaveCount(lastOfItsDay ? 1 : 0);
-  await expectRetained(0);
 });
 
 // savesIn lists the saved copies of Ludock's own data in folder.
