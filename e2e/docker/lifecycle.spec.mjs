@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, admin, openServer, serverRow, expectOperationSucceeded, expectOffline } from "../journeys/fixtures.mjs";
+import { test, expect, admin, openServer, serverRow, expectOperationSucceeded, expectOffline, confirmLudockUpdate } from "../journeys/fixtures.mjs";
 import { asContainerAdmin, docker, gameImage, ludock, game, stack, gameContainer, healthy, ludockImage, nextImage, unhealthyImage } from "../docker-setup.mjs";
 
 asContainerAdmin();
@@ -108,8 +108,7 @@ async function updateLudock(page) {
   }).toPass({ timeout: 60_000, intervals: [1_000, 3_000] });
   expectOffline(page);
   await notice.getByRole("button", { name: "Update Ludock" }).click();
-  await page.getByRole("dialog", { name: "Update Ludock?" }).getByRole("button", { name: "Update Ludock" }).click();
-  await expect(notice).toContainText("Ludock is updating.");
+  await confirmLudockUpdate(page, 180_000);
   return notice;
 }
 
@@ -148,8 +147,7 @@ test("Ludock updates itself, and puts itself back when the new version fails", a
 
     await publish("next");
     const notice = await updateLudock(page);
-    // The page reloads once the new version answers.
-    await expect(notice).toContainText("Ludock was updated to version e2e-next.", { timeout: 180_000 });
+    await expect(notice).toContainText("Ludock was updated to version e2e-next.");
     await page.goto("/settings/system");
     await expect(page.locator("dd", { hasText: "e2e-next" })).toBeVisible();
     const [replaced, ...others] = ludockContainers();
@@ -179,8 +177,7 @@ test("Ludock updates itself, and puts itself back when the new version fails", a
     docker("push", `${registry}:unhealthy`);
     await publish("unhealthy");
     const failing = await updateLudock(page);
-    await expect(failing).toContainText("Ludock’s update didn’t finish: the new version reported itself unhealthy. Ludock put version e2e-next back, with its data as it was.",
-      { timeout: 180_000 });
+    await expect(failing).toContainText("Ludock’s update didn’t finish: the new version reported itself unhealthy. Ludock put version e2e-next back, with its data as it was.");
     const [kept, ...extra] = ludockContainers();
     expect(extra).toEqual([]);
     expect(kept).toBe(replaced);

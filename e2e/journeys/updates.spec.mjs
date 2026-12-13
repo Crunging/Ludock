@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { request } from "node:http";
 import { join } from "node:path";
-import { test, expect, asAdmin, admin, openServer, serverRow, expectOperationSucceeded, fake } from "./fixtures.mjs";
+import { test, expect, asAdmin, admin, openServer, serverRow, expectOperationSucceeded, confirmLudockUpdate, fake } from "./fixtures.mjs";
 
 asAdmin();
 
@@ -315,10 +315,8 @@ test("finding a newer Ludock and updating it", async ({ page }) => {
     await notice.getByRole("button", { name: "Update Ludock" }).click();
     const confirm = page.getByRole("dialog", { name: "Update Ludock?" });
     await expect(confirm).toContainText("Your game servers keep running, and this page comes back by itself once it has, usually within a few minutes.");
-    await confirm.getByRole("button", { name: "Update Ludock" }).click();
-    await expect(notice).toContainText("Ludock is updating.");
-    await expect(notice.locator("[data-await-restart]")).toBeAttached();
-    await expect(notice).toContainText("Ludock was updated to version dev.", { timeout: 30_000 });
+    await confirmLudockUpdate(page, 30_000);
+    await expect(notice).toContainText("Ludock was updated to version dev.");
     await expect(notice.getByRole("button", { name: "Update Ludock" })).toHaveCount(0);
     await page.goto("/activity?show=everything&action=Updated Ludock");
     const entry = page.locator(".audit-entry").first();
@@ -337,9 +335,9 @@ test("finding a newer Ludock and updating it", async ({ page }) => {
     await fake("/fake/registry", { image: tagged, id: "sha256:" + "b".repeat(64) });
     await checkLudock("A newer Ludock is available.");
     await notice.getByRole("button", { name: "Update Ludock" }).click();
-    await page.getByRole("dialog", { name: "Update Ludock?" }).getByRole("button", { name: "Update Ludock" }).click();
+    await confirmLudockUpdate(page, 30_000);
     const failure = "Ludock’s update didn’t finish: the new version reported itself unhealthy. Ludock put version dev back, with its data as it was.";
-    await expect(notice.locator(".alert--error")).toContainText(failure, { timeout: 30_000 });
+    await expect(notice.locator(".alert--error")).toContainText(failure);
     // Updating from a terminal would skip the put-back, so it isn't advised.
     await expect(notice.locator("pre")).toHaveCount(0);
     await expect(notice.getByRole("link", { name: "report it" })).toHaveAttribute("href", "https://github.com/Crunging/Ludock/issues");
