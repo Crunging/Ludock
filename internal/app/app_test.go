@@ -14,6 +14,7 @@ import (
 	"github.com/Crunging/Ludock/internal/config"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/db/dbtest"
+	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 	"github.com/Crunging/Ludock/internal/events"
 	"github.com/Crunging/Ludock/internal/logging"
@@ -115,7 +116,7 @@ func TestFirstViewerReadsPlayers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server", Running: true,
+	id := engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server", Running: true,
 		// Without a status query, monitoring reads nothing unwatched.
 		Labels: map[string]string{"ludock.console.host": "127.0.0.1", "ludock.query": "disabled"},
 		Env:    []string{"RCON_PORT=" + strconv.Itoa(port), "RCON_PASSWORD=secret"}})
@@ -134,6 +135,12 @@ func TestFirstViewerReadsPlayers(t *testing.T) {
 		t.Fatal("read players before anyone watched")
 	default:
 	}
+	// Docker can report readiness between rendering the page and opening its event stream.
+	engine.Update(id, func(c *fakedocker.Container) { c.State.Health = &docker.HealthState{Status: "starting"} })
+	if _, err := a.Servers.RefreshNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	engine.Update(id, func(c *fakedocker.Container) { c.State.Health.Status = "healthy" })
 	unsubscribe := a.Events.Subscribe(&events.Subscriber{Validate: func(context.Context) *db.SessionUser { return nil },
 		Send: func(events.Event) {}, Close: func(string) {}})
 	defer unsubscribe()

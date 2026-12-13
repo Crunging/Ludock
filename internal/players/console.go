@@ -56,6 +56,9 @@ func (c *GameSource) Read(ctx context.Context, server identity.Server, ask Ask) 
 		return nil, err
 	}
 	container := observed.Container
+	if !ask.Fresh && container.Health == "starting" {
+		return nil, nil
+	}
 	adapter := games.ResolveAdapter(container.GameType, container.Labels)
 	probe := console.Probe{Query: container.Query}
 	lists := container.Console != nil && adapter != nil && adapter.Players != nil

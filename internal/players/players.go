@@ -224,9 +224,9 @@ func (s *Service) health(serverID string, container servers.Container) (Game, in
 type Source interface {
 	// Lists reports whether the source can read the container's players.
 	Lists(container servers.Container) bool
-	// Read returns a reading of the server's current container run, nil when
-	// it no longer lists players, or an error when it took no reading: a
-	// *Busy one when other work held the server.
+	// Read returns (nil, nil) if the game no longer lists players. Unless
+	// ask.Fresh is set, it also skips games whose health check is starting.
+	// A *Busy error means other work held the server.
 	Read(ctx context.Context, server identity.Server, ask Ask) (*Reading, error)
 }
 
@@ -427,8 +427,9 @@ func (s *Service) Poll(ctx context.Context, watched func(serverID string) bool) 
 		}
 		listed[server.ID] = true
 		watched := watched != nil && watched(server.ID)
-		// A game whose health check is still starting isn't taking players.
-		if container.Health == "starting" || !(watched || (monitored[server.ID] && container.Query != nil)) {
+		// A watched game may have finished starting since the page's discovery.
+		// GameSource.Read checks its health again during inspection.
+		if !watched && (!monitored[server.ID] || container.Query == nil || container.Health == "starting") {
 			continue
 		}
 		// A query-only reading doesn't stand in for the list a page shows.
