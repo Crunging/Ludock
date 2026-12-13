@@ -561,15 +561,19 @@ document.addEventListener("click", function (event) {
   if (!manager || !bar) return;
   var select = manager.querySelector(".file-toolbar [data-file-select-mode]");
   var count = bar.querySelector("[data-selection-count]");
+  var maxEntries = Number(bar.dataset.maxEntries), maxNameBytes = Number(bar.dataset.maxNameBytes);
   function rows() { return Array.from(manager.querySelectorAll("[data-file-select]")); }
   function update() {
     var all = rows();
     var writable = manager.querySelector("#file-list[data-writable]");
     select.disabled = all.length === 0;
-    var checked = all.filter(function (box) { return box.checked; }).length;
-    count.textContent = checked + " selected";
+    var names = all.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+    var checked = names.length, problem = "";
+    if (checked > maxEntries) problem = "Choose up to " + maxEntries + " at a time.";
+    else if (checked && new TextEncoder().encode(names.join("")).length > maxNameBytes) problem = "Choose fewer entries. These names are too long to send together.";
+    count.textContent = checked + " selected" + (problem ? ". " + problem : "");
     bar.querySelectorAll("[data-selection-action]").forEach(function (button) {
-      button.disabled = checked === 0 || (!writable && button.hasAttribute("data-file-write"));
+      button.disabled = checked === 0 || problem !== "" || (!writable && button.hasAttribute("data-file-write"));
     });
     var every = manager.querySelector("[data-file-select-all]");
     if (every) {

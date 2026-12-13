@@ -293,9 +293,15 @@ test("browsing a large folder a page at a time", async ({ page, ownServer }) => 
   await expect(last).toBeChecked();
   await page.reload();
   await expect(names).toHaveCount(521);
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Select all shown" }).check();
+  const bar = page.locator("[data-selection-bar]");
+  await expect(bar).toContainText("Choose up to 500 at a time");
+  await expect(bar.getByRole("button", { name: "Download" })).toBeDisabled();
   const filter = page.getByLabel("Filter filenames");
   await filter.fill("chunk-51");
   await expect(names).toHaveText([...Array.from({ length: 10 }, (_, index) => `chunk-${519 - index}.dat`), "chunk-51.dat"]);
+  await expect(bar.getByRole("button", { name: "Download" })).toBeEnabled();
   await filter.clear();
   await expect(names).toHaveCount(521);
 });

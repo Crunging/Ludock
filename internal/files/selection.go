@@ -21,10 +21,10 @@ var errUnconfirmed = apperr.New("FILE_UNCONFIRMED", 500, "The unpack was interru
 // MaxSelection is how many entries one selection can act on.
 const MaxSelection = 500
 
-// selectionBytes bounds a selection's names, which reach the helper as one
+// MaxSelectionBytes bounds a selection's names, which reach the helper as one
 // command argument.
 // JSON may encode a byte as six; a form, as three.
-const selectionBytes = 16 << 10
+const MaxSelectionBytes = 16 << 10
 
 // selection checks the names of entries in one folder of a root and returns
 // their paths.
@@ -60,7 +60,7 @@ func selectionPaths(normalized string, names []string) ([]string, error) {
 		if err := ValidateName(name); err != nil {
 			return nil, err
 		}
-		if size += len(name); size > selectionBytes || slices.Contains(names[:index], name) {
+		if size += len(name); size > MaxSelectionBytes || slices.Contains(names[:index], name) {
 			return nil, Error("INVALID_SELECTION", 400)
 		}
 		joined, err := joinChecked(normalized, name)
