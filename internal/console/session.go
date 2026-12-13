@@ -285,6 +285,13 @@ const (
 	ShellMode Mode = "shell"
 )
 
+func (m Mode) MaxCommandLength() int {
+	if m == ShellMode {
+		return 4096
+	}
+	return 1024
+}
+
 const maxPending = 10
 
 // commandLimit bounds one command, including a shell command's 60 seconds
@@ -416,10 +423,7 @@ func (s *Sessions) execute(ctx context.Context, access *Access, mode Mode, raw s
 	if command == "" {
 		return false
 	}
-	limit := 1024
-	if mode == ShellMode {
-		limit = 4096
-	}
+	limit := mode.MaxCommandLength()
 	if utf8.RuneCountInString(command) > limit {
 		send("error", "Command exceeds the "+strconv.Itoa(limit)+" character limit")
 		return false

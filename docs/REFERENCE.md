@@ -268,7 +268,8 @@ use. Ludock ignores invalid addresses. Choose **Check saved address** or
 | Upload or download | 30 minutes, or 30 seconds without data for an upload |
 | Other file actions | 55 seconds |
 | Backup archive | 100,000 entries and 64 folder levels; use `ludock.files` for smaller folders |
-| Shell command | 60 seconds |
+| Game console command | 1,024 characters |
+| Shell command | 4,096 characters, 60 seconds |
 | Schedules | 100 per server and 1,000 in total, including paused ones |
 | Activity | The newest 100,000 entries; finished work older than 90 days leaves once its entries do, keeping each server's newest 100 |
 | Scheduled command | One line, 500 characters |
