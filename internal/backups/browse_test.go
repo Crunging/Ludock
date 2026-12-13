@@ -62,6 +62,10 @@ func TestListFolderAndReadFile(t *testing.T) {
 		top[1].Name != "server.properties" || top[1].Size != 7 || top[1].ModifiedAt != 1700000000 {
 		t.Fatalf("%+v", top)
 	}
+	matches, err := storage.ListFolder(directory, id, roots, "root-0", "", "WOR")
+	if err != nil || len(matches) != 1 || matches[0] != top[0] {
+		t.Fatalf("matching folder lost its totals: %+v %v", matches, err)
+	}
 	world, err := storage.ListFolder(directory, id, roots, "root-0", "world", "")
 	if err != nil || len(world) != 2 || world[0].Name != "region" || world[1].Name != "level.dat" {
 		t.Fatalf("%+v %v", world, err)

@@ -1,7 +1,9 @@
 package views
 
 import (
+	"maps"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -794,16 +796,17 @@ templ BackupBrowserView(b BackupBrowser) {
 				<form class="inline-actions" method="get" action={ detailURL(b.ServerID, "") } data-lock-while-saving { inPage()... }>
 					<input type="hidden" name="tab" value="backups"/>
 					<input type="hidden" name="browse" value={ b.Backup.ID }/>
-					for key, values := range b.values(b.Path) {
-						<input type="hidden" name={ key } value={ values[0] }/>
+					{{ values := b.values(b.Path) }}
+					for _, key := range slices.Sorted(maps.Keys(values)) {
+						<input type="hidden" name={ key } value={ values.Get(key) }/>
 					}
 					<label class="search-field">
-						<span class="sr-only">Filter filenames</span>
+						<span class="sr-only">Search this folder</span>
 						<input type="search" id="backup-search" name="q" value={ b.Filter } placeholder="Search this folder" autocomplete="off"/>
 					</label>
 					<button type="submit" class="secondary-btn" data-busy-label="Searching…" data-focus-after="backup-search">Search</button>
 					if b.Filter != "" {
-						<a class="text-link" data-focus-after="backup-search" href={ b.folderURL(b.Path) } { inPage()... }>Clear filter</a>
+						<a class="text-link" data-focus-after="backup-search" href={ b.folderURL(b.Path) } { inPage()... }>Clear search</a>
 					}
 				</form>
 			}
@@ -819,7 +822,11 @@ templ BackupFolder(b BackupBrowser) {
 			@backupBrowseError(b)
 		} else {
 			<div class="file-filter-summary">
-				<p>This folder only, folders first</p>
+				if b.Filter != "" {
+					<p>Matches in this folder</p>
+				} else {
+					<p>Folders first</p>
+				}
 				<p role="status">Showing { intText(len(b.Entries)) } of { ItemCount(b.Total) }</p>
 			</div>
 			<div class="file-list">
@@ -830,7 +837,7 @@ templ BackupFolder(b BackupBrowser) {
 					<span>Actions</span>
 				</div>
 				if b.Total == 0 && b.Filter != "" {
-					<p class="file-list__empty">No filenames match in this folder.</p>
+					<p class="file-list__empty">Nothing in this folder matches.</p>
 				} else if b.Total == 0 {
 					<p class="file-list__empty">This folder is empty.</p>
 				}
