@@ -54,8 +54,8 @@ async function update(page, server) {
 // setup: Ludock recreates the container through Docker alone.
 test("updating a server's image, then finding it current", async ({ page, ownServer }) => {
   await registry(ownServer.image, { id: "sha256:" + "1".repeat(64) });
-  // A brief run between crashes has nobody to warn. The game recovers
-  // while the owner is reading the update form.
+  // A brief run between crashes has nobody to warn. Someone restarts the
+  // game outside Ludock while the owner is reading the update form.
   await fake("/fake/crashloop", { container: ownServer.container });
   await openServer(page, ownServer.name);
   await expect(page.locator("#detail-live .server-state")).toContainText("Keeps restarting");
