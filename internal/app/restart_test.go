@@ -291,8 +291,17 @@ func TestAnswerSavedSparingly(t *testing.T) {
 	}
 	source.run.HealthyAt = base + 11*60_000
 	l.check(t, base, 11*60_000)
-	if saved() == first {
+	later := saved()
+	if later == first {
 		t.Fatal("never saved a later answer")
+	}
+
+	// A tick with the old discovery can finish after the new run answered.
+	l.monitor.SaveAnswer(t.Context(), l.server, base+12*60_000, base+12*60_000+1)
+	next := saved()
+	l.check(t, base, 13*60_000)
+	if next == later || saved() != next {
+		t.Fatal("lost the new run's first answer")
 	}
 }
 

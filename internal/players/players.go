@@ -100,9 +100,12 @@ func (r *Reading) Starting() bool {
 		r.StartedAt > 0 && r.CheckedAt >= r.StartedAt && r.CheckedAt-r.StartedAt < Interval.Milliseconds()
 }
 
+func (r *Reading) sameRun(other *Reading) bool {
+	return other != nil && r.ContainerID == other.ContainerID && r.StartedAt == other.StartedAt
+}
+
 func (r *Reading) same(other *Reading) bool {
-	return other != nil && r.ContainerID == other.ContainerID && r.StartedAt == other.StartedAt && r.Failed == other.Failed &&
-		r.Starting() == other.Starting() &&
+	return r.sameRun(other) && r.Failed == other.Failed && r.Starting() == other.Starting() &&
 		(r.QueryOnline == nil) == (other.QueryOnline == nil) && r.Online == other.Online && r.Max == other.Max && slices.Equal(r.Names, other.Names) && slices.Equal(r.IDs, other.IDs) &&
 		r.Via == other.Via && r.ConsoleProblem == other.ConsoleProblem &&
 		r.Answer == other.Answer && (r.AnsweredAt == 0) == (other.AnsweredAt == 0)
@@ -259,6 +262,8 @@ type Service struct {
 	// Monitored lists the servers whose availability is monitored, which
 	// are read even while nobody watches. It may be nil.
 	Monitored func(ctx context.Context) map[string]bool
+	// FirstAnswer runs before a page can see that this container run answered.
+	FirstAnswer func(ctx context.Context, server identity.Server, startedAt, answeredAt int64)
 	// Changed is told when a server's reading changes. It must not block.
 	Changed func(serverID string)
 	// PassWait is how long Poll waits for its readings, so a game that
@@ -521,12 +526,21 @@ func (s *Service) ReadStatusHeld(ctx context.Context, server identity.Server) *R
 	return s.readHeld(ctx, server, false)
 }
 
+func (s *Service) read(ctx context.Context, server identity.Server, ask Ask) (*Reading, error) {
+	reading, err := s.Source.Read(ctx, server, ask)
+	if err == nil && reading != nil && reading.AnsweredAt != 0 && s.FirstAnswer != nil &&
+		(!reading.sameRun(ask.Previous) || ask.Previous.AnsweredAt == 0) {
+		s.FirstAnswer(ctx, server, reading.StartedAt, reading.AnsweredAt)
+	}
+	return reading, err
+}
+
 func (s *Service) readHeld(ctx context.Context, server identity.Server, list bool) *Reading {
 	s.mu.Lock()
 	s.ready()
 	ask := Ask{Players: list, Previous: s.readings[server.ID], Fresh: true, Held: true}
 	s.mu.Unlock()
-	reading, err := s.Source.Read(ctx, server, ask)
+	reading, err := s.read(ctx, server, ask)
 	if err != nil || reading == nil {
 		s.ForgetEmpty(server.ID)
 		return nil
@@ -645,7 +659,7 @@ func (s *Service) start(ctx context.Context, server identity.Server, players, fr
 			}
 		})
 		begun := time.Now()
-		reading, err := s.Source.Read(ctx, server, ask)
+		reading, err := s.read(ctx, server, ask)
 		timer.Stop()
 		moving.Lock()
 		if held != nil {
@@ -746,7 +760,7 @@ func (s *Service) store(serverID string, reading *Reading) {
 		reading.emptySince = reading.CheckedAt
 	}
 	// A reading without a query outcome keeps the last one of the same run.
-	if previous != nil && previous.ContainerID == reading.ContainerID && previous.StartedAt == reading.StartedAt {
+	if reading.sameRun(previous) {
 		if reading.emptySince != 0 && previous.emptySince != 0 && reading.CheckedAt >= previous.CheckedAt &&
 			reading.CheckedAt-previous.CheckedAt <= answerFresh.Milliseconds() {
 			reading.emptySince = previous.emptySince
@@ -760,8 +774,7 @@ func (s *Service) store(serverID string, reading *Reading) {
 	if baseline != nil && baseline.Failed {
 		baseline = baseline.lastSuccess
 	}
-	if reading.Failed && !reading.ambiguousTime && baseline != nil && !baseline.ambiguousTime &&
-		baseline.ContainerID == reading.ContainerID && baseline.StartedAt == reading.StartedAt {
+	if reading.Failed && !reading.ambiguousTime && reading.sameRun(baseline) && !baseline.ambiguousTime {
 		reading.lastSuccess = baseline
 	}
 	s.readings[serverID] = reading

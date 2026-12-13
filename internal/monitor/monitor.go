@@ -146,11 +146,27 @@ type answer struct {
 	At        int64  `json:"at"`
 }
 
-// recallAnswer passes on when this container run's game last answered as
-// saved, so a game that answered before Ludock restarted isn't taken for
-// one still starting. It saves the first answer seen in a run, then one at
-// most every answerSaveInterval.
-func (s *Service) recallAnswer(ctx context.Context, serverID string, container servers.Container, r *row) {
+// A page can see the first answer before the next tick, even before
+// monitoring adopts the server. A late tick mustn't replace a newer run.
+func (s *Service) SaveAnswer(ctx context.Context, server identity.Server, startedAt, answeredAt int64) {
+	next := answer{Container: server.ContainerID, Run: startedAt, At: answeredAt}
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO availability(server_id,policy_json,updated_at,answered_json)
+      SELECT id,?,first_seen_at,? FROM logical_servers
+      WHERE id=? AND status='active' AND container_id=? AND binding_revision=?
+      ON CONFLICT(server_id) DO UPDATE SET answered_json=excluded.answered_json
+      WHERE CASE WHEN json_valid(answered_json) THEN
+        json_extract(answered_json,'$.container') IS NOT ?4 OR
+        (json_extract(answered_json,'$.run'),json_extract(answered_json,'$.at')) <= (?,?)
+      ELSE 1 END`, encode(DefaultPolicy()), encode(next), server.ID, server.ContainerID, server.BindingRevision,
+		startedAt, answeredAt-answerSaveInterval.Milliseconds())
+	if err != nil {
+		log.Warn("Could not save when a server's game last answered; it will be saved again")
+	}
+}
+
+// Recall the answer across restarts. The tick also covers Docker health
+// checks, retries failed saves and occasionally updates the time.
+func (s *Service) recallAnswer(ctx context.Context, server identity.Server, container servers.Container, r *row) {
 	if s.LastAnswer == nil {
 		return
 	}
@@ -160,18 +176,13 @@ func (s *Service) recallAnswer(ctx context.Context, serverID string, container s
 	}
 	same := saved.Container == container.ID && saved.Run == container.StateSince
 	if same && s.Recall != nil {
-		s.Recall(serverID, container, saved.At)
+		s.Recall(server.ID, container, saved.At)
 	}
-	last := s.LastAnswer(serverID, container)
+	last := s.LastAnswer(server.ID, container)
 	if last == 0 || (same && last-saved.At < answerSaveInterval.Milliseconds()) {
 		return
 	}
-	next := encode(answer{Container: container.ID, Run: container.StateSince, At: last})
-	if _, err := s.DB.ExecContext(ctx, "UPDATE availability SET answered_json=? WHERE server_id=?", next, serverID); err != nil {
-		log.Warn("Could not save when a server's game last answered; it will be saved again")
-		return
-	}
-	r.answered = next
+	s.SaveAnswer(ctx, server, container.StateSince, last)
 }
 
 type GameAnswer int8
@@ -754,7 +765,7 @@ func (s *Service) Check(ctx context.Context, current map[string]servers.Containe
 			s.Players.ForgetEmpty(server.ID)
 		}
 		if running {
-			s.recallAnswer(ctx, server.ID, container, r)
+			s.recallAnswer(ctx, server, container, r)
 		}
 		if s.suppressed(server.ID, policy, r.suppressed, now, active[server.ID]) {
 			// An alerted outage that ends, by the test below, in the pause
