@@ -32,15 +32,12 @@ import (
 
 func (s *Server) serverPageStatus(ctx context.Context, snapshot *servers.Snapshot) (status views.Status, problem string, reviewContainers bool) {
 	view := snapshot.Server
-	status = views.ServerStatus(view.State, view.Health, view.Exit)
-	if snapshot.DiscoveryUnavailable || view.BindingStatus == identity.StatusActive {
-		return status, "", false
-	}
 	if view.BindingStatus == identity.StatusMissing {
 		if removed, _ := s.App.Identity.Removed(ctx, view.ID); removed {
-			return views.RemovedStatus(), "This server was removed from Ludock.", true
+			return views.RemovedStatus(), "This server was removed from Ludock.", !snapshot.DiscoveryUnavailable
 		}
 	}
+	status = views.ServerStatus(view.State, view.Health, view.Exit)
 	return status, views.BindingNote(view.BindingStatus, view.UnrecognizedImage), view.UnrecognizedImage
 }
 
