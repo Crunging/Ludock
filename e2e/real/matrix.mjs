@@ -9,7 +9,7 @@ const git = args => execFileSync("git", args, { encoding: "utf8" });
 // Anything else that changes a trace has to change the stored one.
 const shared = file => /^internal\/(?:games|gamequery|netconsole|players|console|jobs)\//.test(file) ||
   file.startsWith("e2e/real/") || file.startsWith("e2e/parity/") ||
-  ["internal/helper/netconsole.go", ".github/workflows/game-parity.yaml", "Dockerfile"].includes(file);
+  ["internal/helper/netconsole.go", ".github/workflows/game-parity.yaml", "scripts/background.sh", "Dockerfile"].includes(file);
 const affected = new Set();
 if (base) {
   const files = git(["diff", "--name-only", "--no-renames", "-z", base + "...HEAD"]).split("\0").filter(Boolean);
@@ -33,4 +33,5 @@ if (base) {
     }
   }
 } else names.forEach(name => affected.add(name));
-console.log(JSON.stringify(names.filter(name => affected.has(name))));
+const selected = names.filter(name => affected.has(name));
+console.log(JSON.stringify(selected.map(game => ({ game, image: games[game].service.image }))));
