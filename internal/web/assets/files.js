@@ -564,7 +564,7 @@
     var ctx = event.detail.ctx;
     if (!ctx.sourceElement.hasAttribute("data-delete-selection")) return;
     var picked = rows().filter(function (box) { return box.checked; });
-    ctx.request.body.set("type", picked.map(function (box) { return box.dataset.fileSelect; }).join(","));
+    ctx.request.body.set("type", picked.map(function (box) { return box.dataset.fileSelect[0]; }).join(""));
   });
   function selecting(on) {
     manager.toggleAttribute("data-selecting", on);

@@ -485,7 +485,7 @@ templ FileActionDialog(d FileDialog) {
 			<input type="hidden" name="path" value={ d.Path }/>
 			<input type="hidden" name="type" value={ d.Type }/>
 			for _, name := range d.Names {
-				<input type="hidden" name="name" value={ name }/>
+				<input type="hidden" name="row" value={ name }/>
 			}
 			<h2 id="file-action-title">{ d.title() }</h2>
 			<div id="file-action-description" class="file-action-dialog__description">

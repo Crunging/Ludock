@@ -317,6 +317,20 @@ func (s *Server) startFileChange(w http.ResponseWriter, r *http.Request, request
 	return action
 }
 
+// Each type takes one byte, offset by posting each name as "row" instead of
+// "name". A large selection still fits the same form limit.
+func selectionTypes(codes string) []string {
+	if len(codes) > files.MaxSelection {
+		return nil
+	}
+	kind := map[byte]string{'d': "directory", 'f': "file", 's': "symlink"}
+	types := make([]string, len(codes))
+	for index := range types {
+		types[index] = kind[codes[index]]
+	}
+	return types
+}
+
 // fileChange runs a folder creation, rename, deletion, or unpack and reports
 // the result over the dialog: client errors keep it open with the draft.
 func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request, *Request) {
@@ -324,7 +338,7 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 		root, path, name := r.PostFormValue("root"), r.PostFormValue("path"), r.PostFormValue("name")
 		d := views.FileDialog{ServerID: r.PathValue("id"), Action: kind, Path: path, Type: r.PostFormValue("type"), Value: name}
 		if kind == "delete-selection" {
-			d.Names = r.PostForm["name"]
+			d.Names = r.PostForm["row"]
 		} else if kind != "create" {
 			d.Name = path[strings.LastIndex(path, "/")+1:]
 		}
@@ -353,7 +367,7 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 			err = s.App.Files.Delete(action.Ctx, target, root, path, d.Type, action.Assert)
 			message = "Deleted “" + d.Name + "”."
 		case "delete-selection":
-			err = s.App.Files.DeleteSelection(action.Ctx, target, root, path, d.Names, strings.Split(d.Type, ","), action.Assert)
+			err = s.App.Files.DeleteSelection(action.Ctx, target, root, path, d.Names, selectionTypes(d.Type), action.Assert)
 			message, details["names"] = "Deleted "+views.ItemCount(len(d.Names))+".", d.Names
 		case "unpack":
 			// The reserve is the backup setting restores keep on game disks; it
