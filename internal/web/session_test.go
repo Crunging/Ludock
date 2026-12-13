@@ -147,6 +147,7 @@ func TestWritesRecheckAccessInside(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		setup   func(t *testing.T, p *pages) (*auth.Principal, string)
+		form    url.Values
 		revoke  string // ?1 is the user ID, ?2 the session token hash.
 		status  int
 		written func(t *testing.T, p *pages) bool
@@ -156,6 +157,7 @@ func TestWritesRecheckAccessInside(t *testing.T) {
 				return member(p, authz.ServerView, authz.BackupsCreate), "/servers/" + p.server + "/backups"
 			}},
 		{name: "restart", revoke: "UPDATE users SET disabled=1 WHERE id=?1", status: http.StatusUnauthorized, written: queued,
+			form: url.Values{"bindingRevision": {"1"}},
 			setup: func(t *testing.T, p *pages) (*auth.Principal, string) {
 				if err := p.app.Docker.Start(ctx, p.docker); err != nil {
 					t.Fatal(err)
@@ -218,7 +220,7 @@ func TestWritesRecheckAccessInside(t *testing.T) {
 					t.Error(err)
 				}
 			}
-			response := p.action(target, who, nil)
+			response := p.action(target, who, test.form)
 			if response.StatusCode != test.status || test.written(t, p) {
 				t.Fatal(response.StatusCode, test.written(t, p), readBody(t, response))
 			}

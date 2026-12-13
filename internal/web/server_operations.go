@@ -26,6 +26,10 @@ func (s *Server) queueLifecycle(kind string) func(http.ResponseWriter, *http.Req
 		if err == nil {
 			err = resolved.Container.Refusal(kind)
 		}
+		if err == nil && servers.StopsServer(kind) && bindingChanged(r, resolved) {
+			w.Header().Set("HX-Trigger", "servers-changed")
+			err = apperr.New("SERVER_BINDING_CHANGED", http.StatusConflict, "The server changed in Docker or this page is out of date. Check the server and try again.")
+		}
 		if err == nil && createBackup {
 			if _, err = s.App.Authz.Assert(r.Context(), user, resolved.Logical.ID, authz.BackupsCreate); err == nil {
 				err = jobs.AssertRunningForBackupRestart(resolved.Container.State)
@@ -74,6 +78,11 @@ func (s *Server) resolveFresh(r *http.Request, request *Request, id string, capa
 	return resolved, &current.User, nil
 }
 
+// A missing revision from an older page counts as a change.
+func bindingChanged(r *http.Request, resolved *servers.Context) bool {
+	return r.PostFormValue("bindingRevision") != strconv.FormatInt(resolved.Logical.BindingRevision, 10)
+}
+
 func (s *Server) confirmedServer(w http.ResponseWriter, r *http.Request, request *Request, capability authz.Capability) (*servers.Context, *db.SessionUser) {
 	id := r.PathValue("id")
 	resolved, user, err := s.resolveFresh(r, request, id, capability)
@@ -83,7 +92,7 @@ func (s *Server) confirmedServer(w http.ResponseWriter, r *http.Request, request
 	}
 	// If the replacement is running, confirming the old form again can't help.
 	updating := capability == authz.ServerUpdate || capability == authz.ServerRecreate
-	if updating && r.PostFormValue("bindingRevision") != strconv.FormatInt(resolved.Logical.BindingRevision, 10) {
+	if updating && bindingChanged(r, resolved) {
 		// A newer panel may already be open when this response arrives.
 		w.Header().Set("HX-Retarget", "closest #update-panel")
 		w.Header().Set("HX-Reswap", "innerHTML")

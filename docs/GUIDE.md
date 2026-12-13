@@ -471,6 +471,8 @@ server is running and the game can message its players, all five offer
 while you have the restore or update form open, the option disappears.
 When the game starts again, your choice comes back.
 
+If Docker replaces the container while a Stop or Restart dialog is open,
+Ludock leaves the new container alone. Check the server and confirm again.
 If the server starts after you open a backup, restore or update confirmation
 that didn't mention disconnecting players, Ludock asks you to confirm again
 before it goes ahead.
