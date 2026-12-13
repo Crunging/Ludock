@@ -17,8 +17,8 @@ import (
 	"github.com/Crunging/Ludock/internal/ops"
 )
 
-// Keep transient outages shorter than Docker's usual one-second retry interval.
-const shortOutage = 500 * time.Millisecond
+// Allow for journal writes before the next request, but recover before Ludock's one-second retry.
+const shortOutage = 800 * time.Millisecond
 
 // Docker restarts after it stops the game but before it answers the request.
 func TestWorkRidesOutDockerRestart(t *testing.T) {
@@ -119,7 +119,7 @@ func TestStopThatNeverArrived(t *testing.T) {
 		t.Run(fmt.Sprint(c.kind, " written ", c.written), func(t *testing.T) {
 			t.Parallel()
 			f := setup(t)
-			f.jobs.Docker.OutageLimit = shortOutage / 2
+			f.jobs.Docker.OutageLimit = 250 * time.Millisecond
 			if c.written {
 				var once sync.Once
 				f.engine.Hang = func(request string) bool {
