@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name != 'pull_request' && 1 || 0 }}
           persist-credentials: false
       - id: select
         env:
@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        game: ${{ fromJSON(needs.affected.outputs.games) }}
+        include: ${{ fromJSON(needs.affected.outputs.games) }}
     env:
       GAME: ${{ matrix.game }}
       LUDOCK_TEST_IMAGE: ludock:game-parity
@@ -48,19 +48,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Start building Ludock, pulling the game and installing the recorder
+        env:
+          GAME_IMAGE: ${{ matrix.image }}
+        run: |
+          scripts/background.sh start build docker build -t "$LUDOCK_TEST_IMAGE" .
+          scripts/background.sh start game timeout 10m docker pull --quiet "$GAME_IMAGE"
+          cd e2e
+          ../scripts/background.sh start install sh -c "npm ci --no-audit --no-fund && npx playwright install --only-shell chromium"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
-      - name: Build Ludock and the command lookup
+      - name: Build the command lookup and finish setup
         run: |
           go build -o "$RUNNER_TEMP/game-commands" ./e2e/parity/commands
-          docker build -t "$LUDOCK_TEST_IMAGE" .
-      - name: Install recorder
-        working-directory: e2e
-        run: |
-          npm ci --no-audit --no-fund
-          npx playwright install --only-shell chromium
+          scripts/background.sh wait build
+          scripts/background.sh wait game
+          scripts/background.sh wait install
       - name: Record the real game
         id: record
         working-directory: e2e
