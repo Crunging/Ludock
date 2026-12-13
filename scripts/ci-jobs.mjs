@@ -12,7 +12,7 @@ const rules = [
   [/^docs\/REFERENCE\.md$/, ["amd64"]],
   // .dockerignore keeps these out of the image, and no journey reads them.
   [/_test\.go$|\/testdata\/|\.templ$|\.md$|^LICENSE$|^docs\/|^third_party\/|^internal\/db\/dbtest\//, []],
-  [/^\.github\/|^e2e\/notify\/|^e2e\/screenshots\.mjs$|^scripts\/check-/, []],
+  [/^\.github\/|^e2e\/notify\/|^e2e\/screenshots\.mjs$|^scripts\/(?:check-|test-go\.mjs$)/, []],
   // The image's base and its dependencies are what the scan reads.
   [/^Dockerfile$|^\.dockerignore$|^scripts\/scan-image\.sh$/, ["amd64", "arm64", "scan"]],
   [/^go\.(?:mod|sum)$/, everything],

@@ -32,9 +32,11 @@ as plain tar without Ludock.
 - Iterate with one package or journey. See [Development](docs/DEVELOPMENT.md)
   for commands, isolation, profiling and trace updates.
 - For Go changes run `gofmt -l cmd internal`, `go vet ./...`,
-  `go tool staticcheck ./...` and `go test` on touched packages. Use `-race`
-  for concurrency. Run affected Playwright journeys for visible changes
-  and the full suite for shared UI changes.
+  `go tool staticcheck ./...` and `node scripts/test-go.mjs origin/main`
+  for affected packages and their callers under `-race`. If a test reads
+  files outside its package, include those inputs in the selector.
+- Run affected Playwright journeys for visible changes and the full suite
+  for shared UI changes.
 - Keep the smallest test that catches a real regression. Name tests after
   behavior, e.g. `TestRestoreSpacePerDisk`. Extend an existing journey or
   table first. Exercise visible behavior through the binary. Use Go for

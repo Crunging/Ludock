@@ -50,8 +50,8 @@ function changes(base) {
 }
 
 const selected = base ? affected(changes(base)) : packages;
-if (option === "--skip-jobs") selected.delete(module + "/internal/jobs");
-const targets = [...packages].filter(pkg => selected.has(pkg));
+const skip = option === "--skip-jobs" ? module + "/internal/jobs" : null;
+const targets = [...packages].filter(pkg => pkg !== skip && selected.has(pkg));
 if (targets.length) {
   // -count=1 ignores test results restored from main's build cache.
   const args = ["test", "-race", "-count=1", "-p=6", ...targets];

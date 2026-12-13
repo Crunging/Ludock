@@ -86,7 +86,9 @@ jobs:
       - name: Check generated templates
         run: |
           go tool templ generate -path internal/web/views
-          git diff --exit-code -- internal/web/views
+          # A new template can generate a file Git has never tracked.
+          changes=$(git status --porcelain -- internal/web/views)
+          test -z "$changes" || { echo "$changes"; exit 1; }
       - name: Start comparing Docker with the recorded trace
         id: start-parity
         env:
