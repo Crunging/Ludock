@@ -113,15 +113,26 @@
     var ctx = event.detail.ctx, elt = ctx.sourceElement;
     if (!dialog || !dialog.showModal) return;
     event.preventDefault();
-    var options = [];
+    var detail = elt.getAttribute("data-confirm-detail") || "", options = [];
     try {
-      options = JSON.parse(elt.getAttribute("data-confirm-options") || "[]");
+      options = JSON.parse(elt.getAttribute("data-confirm-options") || "[]") || [];
+      // Either response can arrive first. Zero means the time is unknown,
+      // as when Docker reports that the game is restarting.
+      var backup = elt.closest("[data-backup-disconnect]");
+      var live = backup && document.querySelector("#detail-live[data-disconnect]");
+      if (live && Number(live.dataset.stateSince) >= Number(backup.dataset.stateSince)) {
+        var note = backup.dataset.backupDisconnect;
+        if (note && detail.endsWith(note)) detail = detail.slice(0, -note.length).trimEnd();
+        if (live.dataset.disconnect) detail += " " + live.dataset.disconnect;
+        options = options.filter(function (option) { return option.name !== "warnPlayers"; });
+        if (live.dataset.warnPlayers) options = JSON.parse(live.dataset.warnPlayers).concat(options);
+      }
     } catch (error) {
       options = [];
     }
     var servers = elt.hasAttribute("data-confirm-servers");
     confirming = elt;
-    showConfirm(dialog, { title: ctx.confirm, servers: servers, detail: elt.getAttribute("data-confirm-detail") || "", options: options,
+    showConfirm(dialog, { title: ctx.confirm, servers: servers, detail: detail, options: options,
       action: elt.getAttribute("data-confirm-action"), danger: elt.hasAttribute("data-confirm-danger") }, function (confirmed, ticked) {
       confirming = null;
       // An action in a menu closed the menu; focus returns to its button.

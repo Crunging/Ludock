@@ -290,6 +290,9 @@ func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Req
 		return
 	}
 	d.Operation = r.URL.Query().Get("operation")
+	if d.Tab == "backups" {
+		d.Backups.BackupPlayers = backupPlayers(d.Row.Server.Container)
+	}
 	// The work this header last showed has ended: tabs paused by it, such
 	// as Backups, catch up.
 	// So do they when an earlier restore's undo became blocked or unblocked.

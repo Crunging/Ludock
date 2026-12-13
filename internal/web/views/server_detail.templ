@@ -234,6 +234,13 @@ templ DetailLive(d ServerDetail) {
 	{{ server := d.Row.Server }}
 	<div
 		id="detail-live"
+		if d.Tab == "backups" && !d.DiscoveryUnavailable && server.BindingStatus == identity.StatusActive {
+			data-disconnect={ DisconnectNote(d.Backups.Running) }
+			data-state-since={ strconv.FormatInt(d.Backups.StateSince, 10) }
+			if d.Backups.Warn {
+				data-warn-players={ confirmOptions([]ConfirmOption{WarnOption}) }
+			}
+		}
 		if d.Tab == "backups" && d.Admin && server.ActiveOperation == nil {
 			data-restore-paused={ boolText(d.UndoBlocked) }
 		}
