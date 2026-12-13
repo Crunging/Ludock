@@ -116,11 +116,10 @@
     var detail = elt.getAttribute("data-confirm-detail") || "", options = [];
     try {
       options = JSON.parse(elt.getAttribute("data-confirm-options") || "[]") || [];
-      // A game can start or stop while a folder stays open. Use the live
-      // header without reading the archive again or changing an open dialog.
+      // The live header and the backup controls can see a game start or
+      // stop in either order. Docker's timestamps tell us which is newer.
       var backup = elt.closest("[data-backup-disconnect]");
       var live = backup && document.querySelector("#detail-live[data-disconnect]");
-      // The readiness check can see a newer start or stop before the header catches up.
       var since = live && Number(live.dataset.stateSince);
       if (live && (!since || since >= Number(backup.dataset.stateSince))) {
         var note = backup.dataset.backupDisconnect;
