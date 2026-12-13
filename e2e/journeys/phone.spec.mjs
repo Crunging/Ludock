@@ -1,4 +1,4 @@
-import AxeBuilder from "@axe-core/playwright";
+import axe from "axe-core";
 import { test, expect, asAdmin, openServer } from "./fixtures.mjs";
 
 asAdmin();
@@ -45,6 +45,7 @@ test("Ludock is installable and its main pages fit a phone and pass an accessibi
   const id = page.url().match(/\/servers\/([^/?]+)/)[1];
   const pages = ["/", "/activity", "/users", "/settings", "/settings/system", "/account", `/files/${id}`, `/console/${id}`, "/no-such-page",
     ...["overview", "activity", "backups", "schedules", "sharing", "update"].map((tab) => `/servers/${id}?tab=${tab}`)];
+  await page.context().addInitScript({ content: axe.source });
   const tabs = await Promise.all([page, page.context().newPage(), page.context().newPage()]);
   await Promise.all(tabs.map(async (tab) => {
     while (pages.length) await checkPage(tab, pages.shift());
@@ -64,6 +65,13 @@ async function checkPage(page, path) {
 }
 
 async function checkAccessibility(page, label) {
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-  expect(violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target).join(", ")}`), label).toEqual([]);
+  // Running axe in place saves a tab per scan but can miss cross-origin frames.
+  expect(page.frames().length, label).toBe(1);
+  const failures = await page.evaluate(async () => {
+    const { violations } = await window.axe.run(document, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] },
+    });
+    return violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target).join(", ")}`);
+  });
+  expect(failures, label).toEqual([]);
 }
