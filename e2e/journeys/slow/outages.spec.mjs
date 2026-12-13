@@ -7,25 +7,16 @@ asAdmin();
 // Each journey waits for monitoring to notice, so they run beside each other.
 test.describe.configure({ mode: "parallel" });
 
-// While fake-hang is in the fake Valheim server's data folder, its status
-// query goes silent, as a game that hangs while its container keeps running,
-// until the container starts again, which a restart cures.
-const valheimFile = (name, dir = process.env.LUDOCK_E2E_DIR) => join(dir, "docker", "data", "valheim", name);
-
-/**
- * Turns Valheim's monitoring on with a short wait before alerting, then
- * starts it through Ludock. A stop through Ludock, as an earlier journey's
- * restoreServer, pauses monitoring for the wait it had then; the start
- * replaces that pause with this one.
- */
-async function startWatched(page, seconds) {
+// Starting through Ludock replaces the monitoring pause left by a previous stop.
+async function startWatched(page) {
+  const grace = "10";
   await openServer(page, "valheim");
   await monitoringSettings(page);
   await page.getByLabel("Monitor this server").check();
   const wait = page.getByLabel("Wait before alerting (seconds)");
-  if (await wait.inputValue() !== String(seconds)) {
+  if (await wait.inputValue() !== grace) {
     const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/availability"));
-    await wait.fill(String(seconds));
+    await wait.fill(grace);
     await wait.press("Tab");
     expect((await saved).ok()).toBe(true);
   }
@@ -49,18 +40,15 @@ test.describe("a game that hangs while Ludock restarts", () => {
   test("is still caught: it alerts, and automatic restart restarts it", async ({ session }) => {
     test.setTimeout(360_000);
     const page = await session({ baseURL: stack.env.LUDOCK_E2E_URL, storageState: stack.env.LUDOCK_E2E_ADMIN_STATE });
-    // The outage starts at the first monitor tick after a reading finds the
-    // game silent, and Ludock restarts within seconds of that reading, so a
-    // 20-second wait ends after the restart, which must judge it afresh.
-    await startWatched(page, 20);
+    await startWatched(page);
     const game = page.locator(".overview-game");
     await expect(game).toContainText("Answering", { timeout: 45_000 });
-    await writeFile(valheimFile("fake-hang", stack.env.LUDOCK_E2E_DIR), "");
+    // The fake game stays silent until its container starts again.
+    await writeFile(join(stack.env.LUDOCK_E2E_DIR, "docker", "data", "valheim", "fake-hang"), "");
     await expect(game).toContainText("Not answering", { timeout: 45_000 });
 
-    // The new Ludock has never heard the game answer, but knows it did in
-    // this run, so it doesn't take it for a game still starting.
-    // A page left open would see its live updates drop.
+    // The first silent reading needs another monitoring tick to alert.
+    // Restart Ludock in between so it must remember the game answered earlier.
     await page.goto("about:blank");
     await stack.restart();
     await openServer(page, "valheim");
@@ -101,7 +89,7 @@ test.describe("a game that hangs while Ludock restarts", () => {
 test("an outage reaches an open server list when its grace period ends, and clears", async ({ page }) => {
   test.setTimeout(150_000);
   try {
-    await startWatched(page, 10);
+    await startWatched(page);
     const detail = await page.context().newPage();
     await openServer(detail, "valheim");
 

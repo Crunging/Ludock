@@ -22,7 +22,8 @@ export default defineConfig({
     // scheduler, a warning's minute. They mostly wait, so more run at once,
     // and they are listed first so none starts last.
     { name: "slow", testMatch: "slow/*.spec.mjs", ...share(6) },
-    { name: "game-parity", testDir: "parity", fullyParallel: true, ...share(2) },
+    // Two games wait for a player warning. The third worker runs the shorter games.
+    { name: "game-parity", testDir: "parity", fullyParallel: true, ...share(3) },
     { name: "quick", testIgnore: "slow/**", ...share(3) },
   ],
   // A retry shows whether a failure is flaky, but a flaky journey still fails.
