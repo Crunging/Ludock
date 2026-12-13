@@ -205,7 +205,7 @@ templ FilesPage(page Page, f FilesView) {
 						</nav>
 						<div class="file-toolbar__actions">
 							<button id="files-refresh" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" data-busy-label="Refreshing…">Refresh</button>
-							<button class="secondary-btn" type="button" aria-pressed="false" data-file-select-mode disabled?={ len(f.Entries) == 0 }>Select</button>
+							<button class="secondary-btn" type="button" aria-pressed="false" data-file-select-mode disabled>Select</button>
 							<button class="secondary-btn" type="button" data-new-folder data-file-write hidden?={ !f.CanManage } disabled?={ !f.writable() } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=create&" + f.query(f.Path) } hx-target="#file-dialog">New folder</button>
 						</div>
 					</div>
@@ -314,11 +314,14 @@ templ FileList(f FilesView) {
 				<p class="file-list__empty">No filenames match “{ strings.TrimSpace(f.Filter) }”.</p>
 			}
 			for index, entry := range f.Entries {
+				{{ selectable := f.CanManage || entry.Type != "symlink" }}
 				<div class="file-row">
 					<div class="file-row__name">
-						// A morph can reuse a checked box for another row or a folder that replaced a file.
-						{{ pickID := "pick-" + int64Text(f.BindingRevision) + "-" + entry.Type + "-" + url.QueryEscape(entry.Name) }}
-						<input id={ pickID } class="file-row__select" type="checkbox" name="name" value={ entry.Name } aria-label={ "Select " + entry.Name } data-file-select={ entry.Type }/>
+						if selectable {
+							// A morph can reuse a checked box for another row or a folder that replaced a file.
+							{{ pickID := "pick-" + int64Text(f.BindingRevision) + "-" + entry.Type + "-" + url.QueryEscape(entry.Name) }}
+							<input id={ pickID } class="file-row__select" type="checkbox" name="name" value={ entry.Name } aria-label={ "Select " + entry.Name } data-file-select={ entry.Type }/>
+						}
 						@fileIcon(entry.Type)
 						switch entry.Type {
 							case "directory":
@@ -345,25 +348,27 @@ templ FileList(f FilesView) {
 						}
 					</span>
 					<div class="file-row__actions">
-						<div class="action-menu" data-action-menu>
-							<button type="button" class="secondary-btn action-menu__trigger action-menu__trigger--compact" aria-label={ "Actions for " + entry.Name } aria-expanded="false" aria-controls={ "file-actions-" + intText(index) }>
-								<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="3" cy="8" r="1.5"></circle><circle cx="8" cy="8" r="1.5"></circle><circle cx="13" cy="8" r="1.5"></circle></svg>
-							</button>
-							<div class="action-menu__content" id={ "file-actions-" + intText(index) } hidden>
-								if entry.Type != "symlink" {
-									<a class="action-menu__action" href={ templ.SafeURL("/files/" + f.ServerID + "/download?" + f.entryQuery(entry.Name)) } download>Download</a>
-								}
-								if f.CanManage && entry.Type == "file" && ArchiveName(entry.Name) {
-									<button type="button" class="action-menu__action" hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=unpack&type=file&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Unpack</button>
-								}
-								if f.CanManage && entry.Type != "symlink" {
-									<button type="button" class="action-menu__action" hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=rename&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Rename</button>
-								}
-								if f.CanManage {
-									<button type="button" class="action-menu__action action-menu__action--danger" hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=delete&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Delete</button>
-								}
+						if selectable {
+							<div class="action-menu" data-action-menu>
+								<button type="button" class="secondary-btn action-menu__trigger action-menu__trigger--compact" aria-label={ "Actions for " + entry.Name } aria-expanded="false" aria-controls={ "file-actions-" + intText(index) }>
+									<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="3" cy="8" r="1.5"></circle><circle cx="8" cy="8" r="1.5"></circle><circle cx="13" cy="8" r="1.5"></circle></svg>
+								</button>
+								<div class="action-menu__content" id={ "file-actions-" + intText(index) } hidden>
+									if entry.Type != "symlink" {
+										<a class="action-menu__action" href={ templ.SafeURL("/files/" + f.ServerID + "/download?" + f.entryQuery(entry.Name)) } download>Download</a>
+									}
+									if f.CanManage && entry.Type == "file" && ArchiveName(entry.Name) {
+										<button type="button" class="action-menu__action" hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=unpack&type=file&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Unpack</button>
+									}
+									if f.CanManage && entry.Type != "symlink" {
+										<button type="button" class="action-menu__action" hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=rename&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Rename</button>
+									}
+									if f.CanManage {
+										<button type="button" class="action-menu__action action-menu__action--danger" hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=delete&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Delete</button>
+									}
+								</div>
 							</div>
-						</div>
+						}
 					</div>
 				</div>
 			}
