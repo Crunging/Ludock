@@ -106,6 +106,8 @@
   // The folder can disappear and return while an upload is in progress.
   function updateControls() {
     var writable = page.querySelector("#file-list[data-writable]");
+    var manage = page.querySelector("#file-list[data-can-manage]");
+    page.querySelectorAll("[data-file-write]").forEach(function (control) { control.hidden = !manage; });
     var off = busy || !writable;
     if (newFolder) newFolder.disabled = !writable;
     zone.setAttribute("aria-disabled", String(off));
@@ -560,7 +562,7 @@
     var checked = all.filter(function (box) { return box.checked; }).length;
     count.textContent = checked + " selected";
     bar.querySelectorAll("[data-selection-action]").forEach(function (button) {
-      button.disabled = checked === 0 || (!writable && button.hasAttribute("data-selection-write"));
+      button.disabled = checked === 0 || (!writable && button.hasAttribute("data-file-write"));
     });
     var every = manager.querySelector("[data-file-select-all]");
     if (every) {
