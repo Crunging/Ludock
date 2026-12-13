@@ -94,7 +94,7 @@ func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool,
 	// on 127.0.0.1. A game with a stdin console reads its commands.
 	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
 		if c.CreateRequest.Labels[launch.InternalLabel] == launch.ConsoleHelper {
-			helper.RunNetworkConsole(stdin, writer(stdout))
+			fakedocker.AttachConsole(c, stdin, stdout, nil)
 		}
 		if game, ok := stdinGames.Load(c.ID); ok {
 			for {
@@ -175,13 +175,6 @@ func seed(engine *fakedocker.Engine, dir, self, backups, data string, demo bool,
 		}
 		return 0, false
 	})
-}
-
-type writer func([]byte)
-
-func (w writer) Write(data []byte) (int, error) {
-	w(data)
-	return len(data), nil
 }
 
 func devGame(dir, name, image string, ports ...string) fakedocker.GameOptions {

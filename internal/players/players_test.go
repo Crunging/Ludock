@@ -1,7 +1,6 @@
 package players
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"slices"
@@ -17,7 +16,6 @@ import (
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 	"github.com/Crunging/Ludock/internal/games"
-	"github.com/Crunging/Ludock/internal/helper"
 	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/launch"
 	"github.com/Crunging/Ludock/internal/locks"
@@ -474,9 +472,7 @@ func TestStatusQueryStandsInForTheList(t *testing.T) {
 	t.Cleanup(func() { engine.Close() })
 	image := "ghcr.io/crunging/ludock@sha256:" + strings.Repeat("ab", 32)
 	engine.AddImage(image)
-	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
-		helper.RunNetworkConsole(stdin, writerFunc(stdout))
-	}
+	engine.Attach = fakedocker.AttachConsole
 	var mu sync.Mutex
 	online, sampled, commands := []string{}, true, 0
 	rcon, _ := fakedocker.ServeRCON("secret", func(string) string {
@@ -546,13 +542,6 @@ func TestStatusQueryStandsInForTheList(t *testing.T) {
 	}
 	expect("unwatched, someone left", previous, 5, ViaQuery)
 	expect("watched after a count", read(Ask{Players: true}), 6, ViaConsole, "Mara")
-}
-
-type writerFunc func([]byte)
-
-func (w writerFunc) Write(data []byte) (int, error) {
-	w(data)
-	return len(data), nil
 }
 
 type blockingSource struct {

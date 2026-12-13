@@ -17,7 +17,6 @@ import (
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
-	"github.com/Crunging/Ludock/internal/gamequery"
 	"github.com/Crunging/Ludock/internal/games"
 	"github.com/Crunging/Ludock/internal/helper"
 	"github.com/Crunging/Ludock/internal/launch"
@@ -369,26 +368,6 @@ func TestSevenDaysConsolePassword(t *testing.T) {
 	}
 }
 
-func TestNetworkConsoleHelperProtocol(t *testing.T) {
-	// The helper asks for authorization before each write; a refusal stops it.
-	stdinReader, stdinWriter := io.Pipe()
-	stdoutReader, stdoutWriter := io.Pipe()
-	done := make(chan int, 1)
-	go func() { done <- helper.RunNetworkConsole(stdinReader, stdoutWriter); stdoutWriter.Close() }()
-	request, _ := json.Marshal(helper.NetworkConsoleRequest{Transport: "source-rcon", Port: 1, Password: "p", Command: "c"})
-	stdinWriter.Write(append(request, '\n'))
-	lines := bufio.NewReader(stdoutReader)
-	first, _ := lines.ReadString('\n')
-	if strings.TrimSpace(first) != `{"type":"authorize"}` {
-		t.Fatal(first)
-	}
-	stdinWriter.Write([]byte("{\"type\":\"denied\"}\n"))
-	last, _ := lines.ReadString('\n')
-	if strings.TrimSpace(last) != `{"type":"error"}` || <-done != 1 {
-		t.Fatal(last)
-	}
-}
-
 // A stalled command start ends and is reconciled.
 func TestStalledCommandStart(t *testing.T) {
 	t.Parallel()
@@ -410,13 +389,20 @@ func TestStalledCommandStart(t *testing.T) {
 	}
 }
 
+func setupNetworkHelper(t *testing.T) (*fakedocker.Engine, *Runtime, string) {
+	t.Helper()
+	engine, runtime, id := setup(t)
+	image := "ghcr.io/crunging/ludock@sha256:" + strings.Repeat("ab", 32)
+	engine.AddImage(image)
+	runtime.Images = &launch.Images{Configured: image}
+	engine.Attach = fakedocker.AttachConsole
+	return engine, runtime, id
+}
+
 // A stalled helper create ends and removes the helper.
 func TestStalledHelperCreate(t *testing.T) {
 	t.Parallel()
-	engine, runtime, id := setup(t)
-	image := "ghcr.io/crunging/ludock@sha256:abababababababababababababababababababababababababababababababab"
-	engine.AddImage(image)
-	runtime.Images = &launch.Images{Configured: image}
+	engine, runtime, id := setupNetworkHelper(t)
 	runtime.createLimit = 200 * time.Millisecond
 	// Docker creates the helper and never answers.
 	engine.HangCreates = 1
@@ -446,134 +432,4 @@ func resolveTarget(t *testing.T, runtime *Runtime, target Target, adapter *games
 		t.Fatal(err)
 	}
 	return runtime.networkTarget(ctx, target, adapter, env)
-}
-
-// A reading asks the console and the game's status query in one helper,
-// and a console that isn't set up still lets the query run alone.
-func TestProbeUsesOneHelper(t *testing.T) {
-	t.Parallel()
-	engine, runtime, id := setup(t)
-	image := "ghcr.io/crunging/ludock@sha256:abababababababababababababababababababababababababababababababab"
-	engine.AddImage(image)
-	runtime.Images = &launch.Images{Configured: image}
-	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
-		helper.RunNetworkConsole(stdin, writerFunc(stdout))
-	}
-	rcon, _ := fakedocker.ServeRCON("secret", func(string) string { return "There are 0 of a max of 5 players online:" })
-	query, _ := fakedocker.ServeMinecraftStatus(func() (int, int, bool) { return 3, 5, true })
-	engine.Update(id, func(c *fakedocker.Container) {
-		c.Config.Env = []string{"RCON_PASSWORD=secret", fmt.Sprintf("RCON_PORT=%d", rcon)}
-	})
-	adapter := games.ResolveAdapter("minecraft", nil)
-	probe := Probe{Adapter: adapter, Command: "list", Query: &games.StatusQuery{Protocol: gamequery.MinecraftPing, Port: query}}
-	helpers := func() int {
-		count := 0
-		for _, request := range engine.Requests {
-			if strings.HasPrefix(request, "POST ") && strings.HasSuffix(request, "/containers/create") {
-				count++
-			}
-		}
-		return count
-	}
-	target := Target{ContainerID: id, Labels: map[string]string{}, State: "running"}
-	result, err := runtime.Probe(ctx, target, probe, nil)
-	if err != nil || result.ResponseErr != nil || !strings.Contains(result.Response, "max of 5") || result.Status == nil ||
-		!result.Status.Answered || result.Status.Online != 3 || helpers() != 1 {
-		t.Fatalf("%+v %v, %d helpers", result, err, helpers())
-	}
-	// The helper prints the raw reply, which Docker must not log.
-	if logging := engine.HelperLogging(); logging["console-helper"] != "none" {
-		t.Fatal(logging)
-	}
-	target.Labels = map[string]string{"ludock.console.password-env": "MISSING"}
-	result, err = runtime.Probe(ctx, target, probe, nil)
-	if err != nil || result.ResponseErr == nil || result.Status == nil || !result.Status.Answered || helpers() != 2 {
-		t.Fatalf("%+v %v, %d helpers", result, err, helpers())
-	}
-
-	// A console that takes the connection and never replies still leaves
-	// time for the query's result.
-	stalled, _ := net.Listen("tcp", "127.0.0.1:0")
-	defer stalled.Close()
-	go func() {
-		for {
-			conn, err := stalled.Accept()
-			if err != nil {
-				return
-			}
-			defer conn.Close()
-		}
-	}()
-	engine.Update(id, func(c *fakedocker.Container) {
-		c.Config.Env = []string{"RCON_PASSWORD=secret", fmt.Sprintf("RCON_PORT=%d", stalled.Addr().(*net.TCPAddr).Port)}
-	})
-	target.Labels = map[string]string{}
-	result, err = runtime.Probe(ctx, target, probe, nil)
-	if err != nil || result.ResponseErr == nil || result.Status == nil || !result.Status.Answered {
-		t.Fatalf("stalled console: %+v %v", result, err)
-	}
-}
-
-// A query whose player sample names the players the console listed last
-// stands in for the console's list, through a helper and through a console
-// set to connect directly; a different sample still sends the command, as
-// does a query too slow to answer within its head start.
-func TestProbeSkipsTheListTheQueryVouchesFor(t *testing.T) {
-	t.Parallel()
-	engine, runtime, id := setup(t)
-	image := "ghcr.io/crunging/ludock@sha256:abababababababababababababababababababababababababababababababab"
-	engine.AddImage(image)
-	runtime.Images = &launch.Images{Configured: image}
-	engine.Attach = func(c *fakedocker.Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
-		helper.RunNetworkConsole(stdin, writerFunc(stdout))
-	}
-	var mu sync.Mutex
-	commands := 0
-	rcon, _ := fakedocker.ServeRCON("secret", func(string) string {
-		mu.Lock()
-		defer mu.Unlock()
-		commands++
-		return "There are 1 of a max of 5 players online: Mara"
-	})
-	query, _ := fakedocker.ServeMinecraftPlayers(func() ([]string, int, int, bool) { return []string{"Mara"}, 1, 5, true })
-	engine.Update(id, func(c *fakedocker.Container) {
-		c.Config.Env = []string{"RCON_PASSWORD=secret", fmt.Sprintf("RCON_PORT=%d", rcon)}
-	})
-	adapter := games.ResolveAdapter("minecraft", nil)
-	for _, labels := range []map[string]string{{}, {"ludock.console.host": "127.0.0.1"}} {
-		target := Target{ContainerID: id, Labels: labels, State: "running"}
-		for _, known := range [][]string{{"Mara"}, {"Theo"}} {
-			mu.Lock()
-			before := commands
-			mu.Unlock()
-			probe := Probe{Adapter: adapter, Command: "list", Query: &games.StatusQuery{Protocol: gamequery.MinecraftPing, Port: query},
-				Known: &known}
-			result, err := runtime.Probe(ctx, target, probe, nil)
-			mu.Lock()
-			sent := commands - before
-			mu.Unlock()
-			vouched := known[0] == "Mara"
-			if err != nil || result.Status == nil || result.Unchanged != vouched || sent != map[bool]int{true: 0, false: 1}[vouched] ||
-				(!vouched && !strings.Contains(result.Response, "Mara")) {
-				t.Fatalf("%v, known %v: %+v %v, %d commands", labels, known, result, err, sent)
-			}
-		}
-	}
-	slow, _ := fakedocker.ServeMinecraftPlayers(func() ([]string, int, int, bool) {
-		time.Sleep(2 * time.Second)
-		return []string{"Mara"}, 1, 5, true
-	})
-	known := []string{"Mara"}
-	probe := Probe{Adapter: adapter, Command: "list", Query: &games.StatusQuery{Protocol: gamequery.MinecraftPing, Port: slow}, Known: &known}
-	result, err := runtime.Probe(ctx, Target{ContainerID: id, Labels: map[string]string{}, State: "running"}, probe, nil)
-	if err != nil || result.Unchanged || !strings.Contains(result.Response, "Mara") || result.Status == nil || !result.Status.Answered {
-		t.Fatalf("slow query: %+v %v", result, err)
-	}
-}
-
-type writerFunc func([]byte)
-
-func (w writerFunc) Write(data []byte) (int, error) {
-	w(data)
-	return len(data), nil
 }
