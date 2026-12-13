@@ -948,7 +948,7 @@ func (b BackupBrowser) restoreItemOptions() []ConfirmOption {
 
 // Keep the checkbox across stops so a choice the owner made survives a restart.
 templ warnPlayers(w PlayerWarning) {
-	<fieldset class="stack-form" data-warn-choice data-state-since={ strconv.FormatInt(w.StateSince, 10) } hidden?={ !w.Warn } disabled?={ !w.Warn }>
+	<fieldset class="stack-form" data-warn-choice data-state-since={ strconv.FormatInt(w.StateSince, 10) } data-expect-stopped?={ !w.Running } hidden?={ !w.Warn } disabled?={ !w.Warn }>
 		<label class="check-label">
 			<input type="checkbox" name={ WarnOption.Name } value="true" checked?={ WarnOption.Checked }/>
 			{ WarnOption.Label }

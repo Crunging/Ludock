@@ -302,10 +302,24 @@ func showInPage(w http.ResponseWriter, path string) {
 	w.Header().Set("HX-Location", strings.TrimSpace(location.String()))
 }
 
-func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *Request) {
-	resolved, user, err := s.resolveFresh(r, request, r.PathValue("id"), authz.BackupsCreate)
+// A confirmation shown while the game was stopped didn't mention disconnecting players.
+func (s *Server) confirmDisconnect(w http.ResponseWriter, r *http.Request, request *Request, capability authz.Capability) (*servers.Context, *db.SessionUser) {
+	id := r.PathValue("id")
+	resolved, user, err := s.resolveFresh(r, request, id, capability)
+	if err == nil && r.PostFormValue("expectedStopped") == "true" && s.playerWarning(r.Context(), id, resolved.Container).Running {
+		w.Header().Set("HX-Trigger", "servers-changed")
+		err = apperr.New("SERVER_STARTED", http.StatusConflict, "The server is running now. Confirm again if you’re ready to disconnect anyone playing.")
+	}
 	if err != nil {
 		s.fail(w, r, request, err)
+		return nil, nil
+	}
+	return resolved, user
+}
+
+func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *Request) {
+	resolved, user := s.confirmDisconnect(w, r, request, authz.BackupsCreate)
+	if resolved == nil {
 		return
 	}
 	// The --rm refusal comes first: adding a data folder wouldn't lift it.
@@ -322,9 +336,8 @@ func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *R
 
 func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *Request) {
 	id := r.PathValue("id")
-	resolved, user, err := s.resolveFresh(r, request, id, authz.BackupsRestore)
-	if err != nil {
-		s.fail(w, r, request, err)
+	resolved, user := s.confirmDisconnect(w, r, request, authz.BackupsRestore)
+	if resolved == nil {
 		return
 	}
 	backupID := r.PostFormValue("backupId")
@@ -626,9 +639,8 @@ func (s *Server) queueUpdate(w http.ResponseWriter, r *http.Request, request *Re
 	if forceRecreate {
 		capability = authz.ServerRecreate
 	}
-	resolved, _, err := s.resolveFresh(r, request, id, capability)
-	if err != nil {
-		s.fail(w, r, request, err)
+	resolved, _ := s.confirmDisconnect(w, r, request, capability)
+	if resolved == nil {
 		return
 	}
 	if name := resolved.Container.DisplayName; !createBackup && skip != name {
