@@ -63,7 +63,8 @@ type Service struct {
 	Work   *PasswordWork
 	Hasher Hasher
 	// Now returns Unix milliseconds; tests replace it.
-	Now func() int64
+	Now     func() int64
+	OnSetup func()
 
 	setupScope string
 }
@@ -243,6 +244,9 @@ func (s *Service) CompleteSetup(ctx context.Context, username, password, code st
 		return nil, err
 	}
 	s.Setup.markCompleted()
+	if s.OnSetup != nil {
+		s.OnSetup()
+	}
 	return &Principal{User: user, Token: token, TokenHash: session.TokenHash}, nil
 }
 

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, asAdmin, serverRow, openServer, createBackup, expectOperationSucceeded, signIn, createUser, shareServer, fake, dockerAction, restoreServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, openServer, createBackup, dataSaves, expectOperationSucceeded, signIn, createUser, shareServer, fake, dockerAction, restoreServer } from "./fixtures.mjs";
 
 asAdmin();
 test.describe.configure({ mode: "parallel" });
@@ -406,23 +406,19 @@ test("keeping a backup with a note and releasing it", async ({ page, stoppedServ
   await expect(page.locator("#backup-usage")).not.toContainText("kept");
 });
 
-const savesIn = (folder) => readdirSync(folder).filter((name) => /^ludock-data-\d{8}-\d{6}\.tar$/.test(name));
-
 test("Ludock saving its own data beside the backups without being asked", async ({ page, ownServer }) => {
   const backupFolder = join(process.env.LUDOCK_E2E_DIR, "backups");
-  await page.goto("/settings");
   const storage = page.locator("#backup-storage");
   const line = storage.locator("#ludock-data-save");
-  await expect(line).toContainText("Ludock’s own data");
-  // The first save follows backup storage turning itself on.
   await expect(async () => {
-    await page.reload();
+    await page.goto("/settings");
     await expect(line).toContainText(/Saved (just now|\d+ minutes? ago)/, { timeout: 1_000 });
   }).toPass({ timeout: 45_000 });
+  await expect(line).toContainText("Ludock’s own data");
   await expect(storage.locator(".backup-storage__issues")).toHaveCount(0);
 
   // It is one owner-only file in the backup folder, and no server lists it.
-  const saves = savesIn(backupFolder);
+  const saves = dataSaves(backupFolder);
   expect(saves.length).toBeGreaterThan(0);
   expect(statSync(join(backupFolder, saves[0])).mode & 0o777).toBe(0o600);
   await openServer(page, ownServer.name);
@@ -447,8 +443,8 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   // A folder chosen by hand isn't one Ludock found.
   await expect(page.locator("#backup-storage")).not.toContainText("Ludock found this folder");
   // Ludock's own data goes there too, the newest save first.
-  await expect.poll(() => savesIn(copyFolder).length, { timeout: 45_000 }).toBeGreaterThan(0);
-  const saved = savesIn(copyFolder).at(-1);
+  await expect.poll(() => dataSaves(copyFolder).length, { timeout: 45_000 }).toBeGreaterThan(0);
+  const saved = dataSaves(copyFolder).at(-1);
   expect(readFileSync(join(copyFolder, saved))).toEqual(readFileSync(join(backupFolder, saved)));
 
   mkdirSync(join(ownServer.data, "village"));

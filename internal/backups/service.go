@@ -86,6 +86,7 @@ type Service struct {
 	// second copy, failing again and again; message is public text.
 	DataFailed func(ctx context.Context, tx *sql.Tx, key, message string) error
 	Alerted    func()
+	OnEnabled  func()
 
 	copies copies
 
@@ -368,6 +369,9 @@ func (s *Service) SaveSettings(ctx context.Context, settings Settings, admin *db
 	if err == nil && settings.CopyTo != "" {
 		s.WakeCopies()
 	}
+	if err == nil && saved == nil && s.OnEnabled != nil {
+		s.OnEnabled()
+	}
 	return settings, authz.AdminMutationError(err)
 }
 
@@ -392,6 +396,9 @@ func (s *Service) Initialize(ctx context.Context) error {
 	}
 	if saved == nil {
 		return nil
+	}
+	if !found && s.OnEnabled != nil {
+		s.OnEnabled()
 	}
 	return s.startCopies(ctx, *saved)
 }

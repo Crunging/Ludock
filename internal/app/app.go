@@ -77,19 +77,16 @@ type App struct {
 	sampling   sync.Mutex
 	background sync.WaitGroup
 	storage    sync.Mutex
-	copying    sync.Mutex
-	saving     sync.Mutex
-	delivering sync.Mutex
+	copying    backgroundPass
+	saving     backgroundPass
+	delivering backgroundPass
 	// alertsFailing is the failing destinations as last seen by a delivery
 	// pass, guarded by delivering.
 	alertsFailing string
-	polling       sync.Mutex
+	polling       backgroundPass
 	checking      sync.Mutex
 	measuring     sync.Mutex
-	// deliverAgain and pollAgain ask the running pass for another.
-	deliverAgain atomic.Bool
-	pollAgain    atomic.Bool
-	stop         chan struct{}
+	stop          chan struct{}
 }
 
 func New(cfg config.Config, database *db.DB, setup *auth.Setup) *App {
@@ -193,6 +190,18 @@ func New(cfg config.Config, database *db.DB, setup *auth.Setup) *App {
 // operations, then runs the tick every 15 s. Recovery is retried with backoff until it
 // succeeds, since no work may take locks while an earlier writer remains.
 func (a *App) Start(ctx context.Context) {
+	// The first account and backup folder can be ready in either order,
+	// even while startup recovery still holds the locks.
+	firstSave := make(chan struct{}, 1)
+	wake := func() {
+		select {
+		case firstSave <- struct{}{}:
+		default:
+		}
+	}
+	a.Auth.OnSetup = wake
+	a.Backups.OnEnabled = wake
+
 	// A page opening or a watched game starting needn't wait for the next tick.
 	a.Events.Watching = func() {
 		select {
@@ -252,6 +261,8 @@ func (a *App) Start(ctx context.Context) {
 					return
 				case <-ticker.C:
 					break wait
+				case <-firstSave:
+					a.saveData(ctx)
 				case <-a.Notify.Wake():
 					// A notification was just queued; send it now.
 					a.deliver(ctx)
@@ -303,10 +314,9 @@ func (a *App) Tick(ctx context.Context) {
 	a.deliver(ctx)
 }
 
-// copyBackups makes due second copies of backups beside other work, once at
-// a time, since a copy can take as long as the archive takes to write.
 func (a *App) copyBackups(ctx context.Context) {
-	a.runAlone(&a.copying, func() {
+	// A new save can land just as the copier finishes checking the previous one.
+	a.runAgain(&a.copying, func() {
 		if err := a.Backups.CopyDue(ctx); err != nil && ctx.Err() == nil {
 			log.Warn("Could not make second copies of backups; they will be retried")
 		}
@@ -316,21 +326,17 @@ func (a *App) copyBackups(ctx context.Context) {
 	})
 }
 
-// saveData saves Ludock's own data into the backup folder when due, once at
-// a time, so a slow folder never piles saves up.
 func (a *App) saveData(ctx context.Context) {
-	a.runAlone(&a.saving, func() {
+	// Setup can finish while a scheduled check still sees an empty install.
+	a.runAgain(&a.saving, func() {
 		if err := a.Backups.SaveData(ctx); err != nil && ctx.Err() == nil {
 			log.Warn("Could not record a save of Ludock's own data; it will be retried")
 		}
 	})
 }
 
-// pollPlayers reads players beside other work, once at a time. A call while
-// a pass runs makes it run once more, so a page opened meanwhile is read
-// without waiting for the next tick.
 func (a *App) pollPlayers(ctx context.Context) {
-	a.runAgain(&a.polling, &a.pollAgain, func() {
+	a.runAgain(&a.polling, func() {
 		var watched func(string) bool
 		if a.Events.Watched() {
 			watched = a.Events.Follows
@@ -339,11 +345,8 @@ func (a *App) pollPlayers(ctx context.Context) {
 	})
 }
 
-// deliver sends due notifications beside other work. A call while a pass
-// runs makes that pass run once more, so nothing queued meanwhile waits for
-// the next tick.
 func (a *App) deliver(ctx context.Context) {
-	a.runAgain(&a.delivering, &a.deliverAgain, func() {
+	a.runAgain(&a.delivering, func() {
 		if err := a.Notify.Deliver(ctx); err != nil {
 			log.Warn("Notification delivery is temporarily unavailable")
 		}
@@ -351,23 +354,27 @@ func (a *App) deliver(ctx context.Context) {
 	})
 }
 
-// runAgain runs pass beside other work, once at a time; a call while it
-// runs makes it run once more.
-func (a *App) runAgain(mu *sync.Mutex, again *atomic.Bool, pass func()) {
-	again.Store(true)
-	if !mu.TryLock() {
+type backgroundPass struct {
+	mu    sync.Mutex
+	again atomic.Bool
+}
+
+// Calls during a pass request one more pass, so new work needn't wait for the next tick.
+func (a *App) runAgain(p *backgroundPass, pass func()) {
+	p.again.Store(true)
+	if !p.mu.TryLock() {
 		return
 	}
 	a.background.Add(1)
 	go func() {
 		defer a.background.Done()
 		for {
-			for again.Swap(false) {
+			for p.again.Swap(false) {
 				pass()
 			}
-			mu.Unlock()
+			p.mu.Unlock()
 			// A call between the last pass and the unlock found the lock held.
-			if !again.Load() || !mu.TryLock() {
+			if !p.again.Load() || !p.mu.TryLock() {
 				return
 			}
 		}

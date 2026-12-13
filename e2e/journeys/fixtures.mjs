@@ -1,7 +1,7 @@
 // Shared journey helpers. Every page fails its test on uncaught script
 // errors; failed requests the journey expects are checked explicitly.
 import { randomBytes } from "node:crypto";
-import { rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { test as base, expect, request as playwrightRequest } from "@playwright/test";
@@ -169,6 +169,11 @@ export async function monitoringSettings(page) {
 export async function expectOperationSucceeded(page) {
   await expect(page).toHaveURL(/[?&]operation=/);
   await expect(page.locator("#selected-operation")).toContainText("Succeeded", { timeout: 45_000 });
+}
+
+export function dataSaves(folder) {
+  if (!existsSync(folder)) return [];
+  return readdirSync(folder).filter((name) => /^ludock-data-\d{8}-\d{6}\.tar$/.test(name));
 }
 
 export async function createBackup(page, name) {

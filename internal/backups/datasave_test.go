@@ -13,11 +13,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 	"github.com/Crunging/Ludock/internal/self"
 	"github.com/Crunging/Ludock/internal/servers"
 )
+
+func newDataFixture(t *testing.T) *copyFixture {
+	t.Helper()
+	f := newCopyFixture(t)
+	if err := f.s.DB.CreateUser(ctx, db.UserRecord{User: db.User{ID: "owner", Username: "owner", Role: db.RoleAdmin}}); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
 
 // dataFiles lists the saves in folder, oldest first.
 func dataFiles(t *testing.T, folder string) []string {
@@ -35,7 +45,6 @@ func dataFiles(t *testing.T, folder string) []string {
 	return names
 }
 
-// forceDue makes the next save, or its copy, due now.
 // nextSecond moves the save clock a second on, so the next save gets a new
 // name.
 func nextSecond(t *testing.T) {
@@ -61,11 +70,21 @@ func (f *copyFixture) forceDue(t *testing.T, key string) {
 	}
 }
 
+func TestFirstDataSaveWaitsForSetup(t *testing.T) {
+	f := newCopyFixture(t)
+	if err := f.s.SaveData(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if files := dataFiles(t, f.main); len(files) != 0 {
+		t.Fatal("saved before the first administrator existed", files)
+	}
+}
+
 // Saving writes one owner-only tar of the database and key into the backup
 // folder, and it isn't a game backup: no record, no space in their totals.
 // The next save waits for the day to pass or for a change worth keeping.
 func TestSaveDataWritesOwnerOnlyArchive(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
 	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +170,7 @@ func TestDataKeeps(t *testing.T) {
 // installation's save in the same second. A save stopped by shutdown records
 // no failure.
 func TestSaveDataInterrupted(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
 	partial := filepath.Join(f.main, "ludock-data-20261119-010203.tar.1a2b3c4d.partial")
 	os.WriteFile(partial, []byte("half"), 0o600)
 	if err := f.s.DB.SetSetting(ctx, nil, dataSaveKey, dataTrack{Writing: filepath.Base(partial), WritingIn: f.main}); err != nil {
@@ -207,7 +226,7 @@ func TestSaveDataInterrupted(t *testing.T) {
 // and waits, one alert goes out after several, and game backups' readiness
 // doesn't change. The next save after the folder is back succeeds.
 func TestSaveDataFailingFolder(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
 	var alerts []string
 	f.s.DataFailed = func(_ context.Context, _ *sql.Tx, key, message string) error {
 		alerts = append(alerts, key+" "+message)
@@ -254,7 +273,7 @@ func TestSaveDataFailingFolder(t *testing.T) {
 
 // A full backup folder stops at the free-space reserve, leaving nothing.
 func TestSaveDataKeepsTheReserve(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
 	f.s.DB.Exec(`UPDATE settings SET value_json=json_set(value_json,'$.reserveBytes',?) WHERE key='backups'`, int64(maxSetting))
 	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
@@ -301,7 +320,7 @@ func otherSave(t *testing.T) []byte {
 // beta's saves, game backups, and partial files in a folder a fresh install
 // was given, stay as they were. With the backup folder lost, the copies stay.
 func TestCopyDataFollowsSaves(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
 	// Midday, so the four saves a minute apart are of one day whenever this
 	// runs: a day holds on to its newest save.
 	day := time.Now().AddDate(0, 0, -30)
@@ -382,7 +401,7 @@ func TestCopyDataFollowsSaves(t *testing.T) {
 // A backup folder that a game server mounts, even read-only, would let it and
 // its file helpers read the save, so nothing is written there.
 func TestSaveDataRefusesGameData(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
 	f.engine.AddContainer(fakedocker.GameOptions{ID: "mc", Name: "mc", Image: "itzg/minecraft-server", Running: true,
 		Mounts: []docker.MountPoint{{Type: "bind", Source: f.main, Destination: "/data", RW: false}}})
 	f.s.Observer = &servers.Observer{Docker: f.s.Docker, Own: self.New(nil, "")}
@@ -398,7 +417,7 @@ func TestSaveDataRefusesGameData(t *testing.T) {
 // A save damaged in the backup folder after it was verified isn't copied,
 // and the second folder keeps the copies it has.
 func TestCopyDataChecksTheSnapshot(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
 	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +446,7 @@ func TestCopyDataChecksTheSnapshot(t *testing.T) {
 // Failures in one backup folder don't delay the first save in the folder
 // chosen instead.
 func TestSaveDataNewFolderSavesAtOnce(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
 	os.Remove(f.main)
 	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
@@ -450,7 +469,7 @@ func TestSaveDataNewFolderSavesAtOnce(t *testing.T) {
 // the next free second instead. After the backup folder changes, a save
 // there that takes the copied save's name is copied again, beside it.
 func TestSaveDataKeepsAnotherInstallationsSave(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
 	at := time.Date(2026, 11, 20, 3, 15, 0, 0, time.UTC)
 	before := dataNow
 	t.Cleanup(func() { dataNow = before })

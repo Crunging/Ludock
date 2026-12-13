@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, expect, admin, createUser, signIn, shareServer, fake } from "./fixtures.mjs";
+import { test, expect, admin, createUser, signIn, shareServer, dataSaves, fake } from "./fixtures.mjs";
 import { freshStack } from "../setup.mjs";
 
 // Other files leave their worker's install set up, so these journeys start
@@ -219,21 +219,14 @@ test("a new install lists what's left to set up, and does it in a click", async 
   }
 });
 
-// savesIn lists the saved copies of Ludock's own data in folder.
-const savesIn = (folder) => existsSync(folder) ? readdirSync(folder).filter((name) => name.startsWith("ludock-data-")) : [];
-
 test("a folder mounted for second copies is used without asking, until an administrator turns it off", async ({ session }) => {
   const page = await adminPage(session);
   const found = join(stack.env.LUDOCK_E2E_DIR, "found");
+  await expect.poll(() => dataSaves(found).length).toBeGreaterThan(0);
   await page.goto("/settings");
   const storage = page.locator("#backup-storage");
-  await expect(async () => {
-    await page.reload();
-    await expect(storage).toContainText(`Second copy in${found}`, { timeout: 1_000 });
-  }).toPass({ timeout: 30_000 });
+  await expect(storage).toContainText(`Second copy in${found}`);
   await expect(storage).toContainText("Ludock found this folder mounted, so it copies every backup there.");
-  // Ludock's own data is copied there too.
-  await expect.poll(() => savesIn(found).length, { timeout: 45_000 }).toBeGreaterThan(0);
 
   // Turned off under Advanced, it stays off.
   await page.getByRole("link", { name: "Advanced" }).first().click();
