@@ -146,17 +146,17 @@ type answer struct {
 	At        int64  `json:"at"`
 }
 
-// A page can see the first answer before the next tick, even before
-// monitoring adopts the server. A late tick mustn't replace a newer run.
+// SaveAnswer records a game's first reply even before monitoring adopts
+// the server. A late tick mustn't replace a newer run.
 func (s *Service) SaveAnswer(ctx context.Context, server identity.Server, startedAt, answeredAt int64) {
 	next := answer{Container: server.ContainerID, Run: startedAt, At: answeredAt}
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO availability(server_id,policy_json,updated_at,answered_json)
-      SELECT id,?,first_seen_at,? FROM logical_servers
-      WHERE id=? AND status='active' AND container_id=? AND binding_revision=?
+      SELECT id,?1,first_seen_at,?2 FROM logical_servers
+      WHERE id=?3 AND status='active' AND container_id=?4 AND binding_revision=?5
       ON CONFLICT(server_id) DO UPDATE SET answered_json=excluded.answered_json
       WHERE CASE WHEN json_valid(answered_json) THEN
         json_extract(answered_json,'$.container') IS NOT ?4 OR
-        (json_extract(answered_json,'$.run'),json_extract(answered_json,'$.at')) <= (?,?)
+        (json_extract(answered_json,'$.run'),json_extract(answered_json,'$.at')) <= (?6,?7)
       ELSE 1 END`, encode(DefaultPolicy()), encode(next), server.ID, server.ContainerID, server.BindingRevision,
 		startedAt, answeredAt-answerSaveInterval.Milliseconds())
 	if err != nil {

@@ -526,26 +526,17 @@ func (s *Service) ReadStatusHeld(ctx context.Context, server identity.Server) *R
 	return s.readHeld(ctx, server, false)
 }
 
-func (s *Service) read(ctx context.Context, server identity.Server, ask Ask) (*Reading, error) {
-	reading, err := s.Source.Read(ctx, server, ask)
-	if err == nil && reading != nil && reading.AnsweredAt != 0 && s.FirstAnswer != nil &&
-		(!reading.sameRun(ask.Previous) || ask.Previous.AnsweredAt == 0) {
-		s.FirstAnswer(ctx, server, reading.StartedAt, reading.AnsweredAt)
-	}
-	return reading, err
-}
-
 func (s *Service) readHeld(ctx context.Context, server identity.Server, list bool) *Reading {
 	s.mu.Lock()
 	s.ready()
 	ask := Ask{Players: list, Previous: s.readings[server.ID], Fresh: true, Held: true}
 	s.mu.Unlock()
-	reading, err := s.read(ctx, server, ask)
+	reading, err := s.Source.Read(ctx, server, ask)
 	if err != nil || reading == nil {
 		s.ForgetEmpty(server.ID)
 		return nil
 	}
-	s.store(server.ID, reading)
+	s.record(ctx, server, ask.Previous, reading)
 	return reading
 }
 
@@ -659,7 +650,7 @@ func (s *Service) start(ctx context.Context, server identity.Server, players, fr
 			}
 		})
 		begun := time.Now()
-		reading, err := s.read(ctx, server, ask)
+		reading, err := s.Source.Read(ctx, server, ask)
 		timer.Stop()
 		moving.Lock()
 		if held != nil {
@@ -684,7 +675,7 @@ func (s *Service) start(ctx context.Context, server identity.Server, players, fr
 			log.Debug("Skipped a player reading", logging.F("serverId", server.ID))
 			return
 		}
-		s.store(server.ID, reading)
+		s.record(ctx, server, ask.Previous, reading)
 	}()
 }
 
@@ -740,6 +731,14 @@ func (s *Service) retry(ctx context.Context, server identity.Server, fresh bool,
 type rerun struct {
 	server identity.Server
 	fresh  bool
+}
+
+// A slow save mustn't occupy a polling slot or count against the game's response time.
+func (s *Service) record(ctx context.Context, server identity.Server, previous, reading *Reading) {
+	if reading.AnsweredAt != 0 && s.FirstAnswer != nil && (!reading.sameRun(previous) || previous.AnsweredAt == 0) {
+		s.FirstAnswer(ctx, server, reading.StartedAt, reading.AnsweredAt)
+	}
+	s.store(server.ID, reading)
 }
 
 func (s *Service) store(serverID string, reading *Reading) {
