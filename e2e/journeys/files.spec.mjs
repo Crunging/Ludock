@@ -455,7 +455,7 @@ test("a save or upload whose result is lost is reported as unconfirmed, not fail
   }
 });
 
-test("someone who can read files is not offered editing", async ({ page, session, ownServer }) => {
+test("file controls follow a member’s access", async ({ page, session, ownServer }) => {
   const username = "viewer-" + ownServer.container;
   await createUser(page, username, "file viewer password");
   await shareServer(page, ownServer.name, username, ["Read and download files"]);
@@ -486,6 +486,19 @@ test("someone who can read files is not offered editing", async ({ page, session
   await viewer.getByRole("button", { name: "Actions for viewer-pack.zip" }).click();
   await expect(viewer.locator("#file-list").getByRole("link", { name: "Download" }).first()).toBeVisible();
   await expect(viewer.getByRole("button", { name: "Unpack" })).toHaveCount(0);
+
+  // Keep the selection while the owner adds and removes editing.
+  await viewer.getByRole("button", { name: "Actions for viewer-pack.zip" }).click();
+  await viewer.getByRole("checkbox", { name: "Select server.properties" }).check();
+  await shareServer(page, ownServer.name, username, ["Read and download files", "Change files"]);
+  await viewer.getByRole("button", { name: "Refresh" }).click();
+  await expect(viewer.getByRole("button", { name: "Choose files" })).toBeEnabled();
+  await expect(bar.getByRole("button", { name: "Move…" })).toBeEnabled();
+  await shareServer(page, ownServer.name, username, ["Read and download files"]);
+  await viewer.getByRole("button", { name: "Refresh" }).click();
+  await expect(viewer.getByText("You can browse and download files, but not change them.")).toBeVisible();
+  await expect(bar.getByRole("button", { name: /Move|Delete/ })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: "Download" })).toBeEnabled();
 });
 
 // Archives are built here, so the journeys need no archiving tools.

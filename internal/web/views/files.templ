@@ -194,26 +194,22 @@ templ FilesPage(page Page, f FilesView) {
 						<div class="file-toolbar__actions">
 							<button id="files-refresh" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" data-busy-label="Refreshing…">Refresh</button>
 							<button class="secondary-btn" type="button" aria-pressed="false" data-file-select-mode disabled?={ len(f.Entries) == 0 }>Select</button>
-							if f.CanManage {
-								<button class="secondary-btn" type="button" data-new-folder disabled?={ !f.writable() } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=create&" + f.query(f.Path) } hx-target="#file-dialog">New folder</button>
-							}
+							<button class="secondary-btn" type="button" data-new-folder data-file-write hidden?={ !f.CanManage } disabled?={ !f.writable() } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=create&" + f.query(f.Path) } hx-target="#file-dialog">New folder</button>
 						</div>
 					</div>
-					if f.CanManage {
-						<div class="file-dropzone" data-dropzone aria-disabled={ boolText(!f.writable()) }>
-							<span>Drop files or folders here to upload them to this folder</span>
-							<div class="file-dropzone__actions">
-								<button class="secondary-btn" type="button" data-choose-folder hidden disabled?={ !f.writable() }>Choose folder</button>
-								<button class="primary-btn" type="button" data-choose-files disabled?={ !f.writable() }>Choose files</button>
-							</div>
-							<input type="file" aria-label="Upload files" multiple hidden data-upload-input disabled?={ !f.writable() }/>
-							<input type="file" aria-label="Upload a folder" webkitdirectory hidden data-upload-folder-input disabled?={ !f.writable() }/>
+					<div class="file-dropzone" data-dropzone data-file-write hidden?={ !f.CanManage } aria-disabled={ boolText(!f.writable()) }>
+						<span>Drop files or folders here to upload them to this folder</span>
+						<div class="file-dropzone__actions">
+							<button class="secondary-btn" type="button" data-choose-folder hidden disabled?={ !f.writable() }>Choose folder</button>
+							<button class="primary-btn" type="button" data-choose-files disabled?={ !f.writable() }>Choose files</button>
 						</div>
-						<div class="file-upload-progress" data-upload-progress hidden>
-							<span role="status" data-upload-status></span>
-							<button class="secondary-btn" type="button" data-upload-cancel>Cancel upload</button>
-						</div>
-					}
+						<input type="file" aria-label="Upload files" multiple hidden data-upload-input disabled?={ !f.writable() }/>
+						<input type="file" aria-label="Upload a folder" webkitdirectory hidden data-upload-folder-input disabled?={ !f.writable() }/>
+					</div>
+					<div class="file-upload-progress" data-upload-progress hidden>
+						<span role="status" data-upload-status></span>
+						<button class="secondary-btn" type="button" data-upload-cancel>Cancel upload</button>
+					</div>
 					<form class="file-filters" method="get" action={ templ.SafeURL("/files/" + f.ServerID) } hx-get={ "/fragments/files/" + f.ServerID } hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" hx-trigger="input changed delay:250ms target:input[name=q], change target:select">
 						<input type="hidden" name="root" value={ f.Root.ID }/>
 						<input type="hidden" name="path" value={ f.Path }/>
@@ -238,18 +234,13 @@ templ FilesPage(page Page, f FilesView) {
 							<span role="status" data-selection-count>0 selected</span>
 							<div class="file-selection-bar__actions">
 								<button class="secondary-btn" type="submit" disabled data-selection-action>Download</button>
-								if f.CanManage {
-									<button class="secondary-btn" type="button" disabled data-selection-action data-selection-write hx-get={ "/fragments/files/" + f.ServerID + "/move" } hx-include="#file-selection" hx-target="#file-dialog">Move…</button>
-									<button class="secondary-btn secondary-btn--danger" type="button" disabled data-delete-selection data-selection-action data-selection-write hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=delete-selection" } hx-include="#file-selection" hx-target="#file-dialog">Delete…</button>
-								}
+								<button class="secondary-btn" type="button" disabled data-selection-action data-file-write hidden?={ !f.CanManage } hx-get={ "/fragments/files/" + f.ServerID + "/move" } hx-include="#file-selection" hx-target="#file-dialog">Move…</button>
+								<button class="secondary-btn secondary-btn--danger" type="button" disabled data-delete-selection data-selection-action data-file-write hidden?={ !f.CanManage } hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=delete-selection" } hx-include="#file-selection" hx-target="#file-dialog">Delete…</button>
 								<button class="secondary-btn" type="button" data-file-select-mode>Cancel</button>
 							</div>
 						</div>
 						@FileList(f)
 					</form>
-					if !f.CanManage {
-						<p class="file-manager__note">You can browse and download files, but not change them.</p>
-					}
 				</section>
 			}
 			<div id="file-dialog"></div>
@@ -274,11 +265,13 @@ func boolText(value bool) string {
 // filter requests, so the newest filters win; every swap into it morphs, since
 // a queued request keeps the element it targets.
 templ FileList(f FilesView) {
-	<div id="file-list" data-writable?={ f.writable() } hx-get={ "/fragments/files/" + f.ServerID + "?" + f.listQuery() } hx-include=".file-filters" hx-trigger="files-changed from:document" hx-swap="outerMorph" if len(f.Names) > 0 { data-names={ namesJSON(f.Names) } }>
+	<div id="file-list" data-can-manage?={ f.CanManage } data-writable?={ f.writable() } hx-get={ "/fragments/files/" + f.ServerID + "?" + f.listQuery() } hx-include=".file-filters" hx-trigger="files-changed from:document" hx-swap="outerMorph" if len(f.Names) > 0 { data-names={ namesJSON(f.Names) } }>
 		// File changes send this back, so their response shows this folder.
 		<input type="hidden" id="file-list-state" name="list" value={ f.listQuery() }/>
 		<input type="hidden" id="file-list-revision" name="bindingRevision" value={ int64Text(f.BindingRevision) }/>
-		if f.Blocked && f.CanManage {
+		if !f.CanManage && f.ListError == "" {
+			<p class="file-manager__note">You can browse and download files, but not change them.</p>
+		} else if f.Blocked && f.CanManage {
 			<p class="file-manager__note">File changes are paused until Ludock finds exactly one copy of this server in Docker.</p>
 		}
 		<div class="file-filter-summary">
