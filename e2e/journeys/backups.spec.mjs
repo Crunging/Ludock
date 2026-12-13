@@ -256,7 +256,7 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   await expect(page.locator("#create-backup")).toBeEnabled();
   // Docker stops the game after the page loads and starts it again while
-  // the backup folder is open. Only the restore will disconnect players.
+  // the owner is deciding whether to restore the link.
   const actions = page.locator(".detail-actions");
   await dockerAction(ownServer.container, "stop");
   await expect(actions.getByRole("button", { name: "Start", exact: true })).toBeVisible();
@@ -282,13 +282,21 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
 
   await expect(page.locator("#backup-folder")).not.toContainText("private-world-target");
   const browseURL = page.url();
+  const linkRow = page.locator("#backup-folder .file-row").filter({ has: page.getByRole("button", { name: "Actions for current" }) });
+  const linkActions = linkRow.getByRole("button", { name: "Actions for current" });
+  const restore = linkRow.getByRole("button", { name: "Restore…" });
+  await linkActions.click();
+  await expect(linkRow.getByRole("link", { name: "Download" })).toHaveCount(0);
+  await restore.click();
+  const restoreLink = page.getByRole("dialog", { name: "Restore the symbolic link “current”?" });
+  await expect(restoreLink).not.toContainText("Connected players will be disconnected.");
   await dockerAction(ownServer.container, "start");
   await expect(actions.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-  const linkRow = page.locator("#backup-folder .file-row").filter({ has: page.getByRole("button", { name: "Actions for current" }) });
-  await linkRow.getByRole("button", { name: "Actions for current" }).click();
-  await expect(linkRow.getByRole("link", { name: "Download" })).toHaveCount(0);
-  await linkRow.getByRole("button", { name: "Restore…" }).click();
-  const restoreLink = page.getByRole("dialog", { name: "Restore the symbolic link “current”?" });
+  await restoreLink.getByRole("button", { name: "Restore symbolic link" }).click();
+  await expect(page.locator("#detail-status")).toContainText("The server is running now.");
+  expect(readlinkSync(link)).toBe("changed");
+  await linkActions.click();
+  await restore.click();
   await expect(restoreLink).toContainText("Connected players will be disconnected.");
   await expect(restoreLink.getByLabel("Warn players and wait 1 minute")).toBeChecked();
   await restoreLink.getByLabel("Back up first").uncheck();

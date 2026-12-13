@@ -470,7 +470,7 @@ When the game starts again, your choice comes back.
 
 If the server starts after you open a backup, restore or update confirmation
 that didn't mention disconnecting players, Ludock asks you to confirm again
-before it queues the work.
+before it goes ahead.
 
 Ludock checks who is online when the work starts. For an update, it checks
 after downloading the new image. For a restore, it checks after verifying
