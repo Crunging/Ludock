@@ -105,6 +105,8 @@ templ backupBrowseError(b BackupBrowser) {
 }
 
 templ BackupBrowserView(b BackupBrowser) {
+	// A refused restore also fires actions-changed from its form. Only the
+	// header comparison knows whether the folder still needs another scan.
 	<section
 		id="backup-browser"
 		class="file-manager backup-browser"
@@ -113,8 +115,9 @@ templ BackupBrowserView(b BackupBrowser) {
 		data-state-since={ strconv.FormatInt(b.StateSince, 10) }
 		if b.Error == "" {
 			data-server-actions={ b.state() }
+			data-backup-revision={ int64Text(b.BindingRevision) }
 			hx-get={ b.listingURL(b.Limit) }
-			hx-trigger="actions-changed"
+			hx-trigger="actions-changed target:#backup-browser"
 			hx-swap="outerMorph"
 			hx-sync="this:drop"
 		}

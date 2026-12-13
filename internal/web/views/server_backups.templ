@@ -86,6 +86,9 @@ templ BackupsTab(b BackupsView) {
 		id="backups-tab"
 		if b.Browse == nil {
 			data-server-actions={ b.state() }
+			if b.Restore == nil && b.Keep == nil {
+				data-backup-revision={ int64Text(b.BindingRevision) }
+			}
 			hx-get={ string(detailURL(b.ServerID, "tab=backups")) }
 			hx-select="#backups-tab"
 			hx-trigger="operation-finished from:document, actions-changed"
