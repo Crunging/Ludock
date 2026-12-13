@@ -62,8 +62,8 @@ func (s Status) Lists(names []string) bool {
 // that isn't a valid status reply.
 var ErrNoAnswer = errors.New("the game did not answer its status query")
 
-// Query calls authorize before each write and returns its error unchanged.
-// Network failures and invalid replies give ErrNoAnswer.
+// Query calls authorize, if set, before each write and returns its error
+// unchanged. Network failures and invalid replies give ErrNoAnswer.
 func Query(ctx context.Context, protocol Protocol, host string, port int, authorize func() error) (Status, error) {
 	var dialer net.Dialer
 	return query(ctx, protocol, host, port, authorize, dialer.DialContext)
