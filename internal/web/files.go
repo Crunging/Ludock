@@ -205,6 +205,8 @@ func (s *Server) filesList(w http.ResponseWriter, r *http.Request, request *Requ
 	source := htmxSource(r)
 	refresh := source == "files-refresh" || source == "files-retry"
 	f := s.filesView(r, request, servers.SnapshotOptions{Fresh: refresh})
+	// A missing server has a new status. A failed folder read must keep the old folder picker.
+	updateHeading := refresh && f.ServerName != "" && f.ListError == ""
 	if f.Error != "" {
 		f.ListError = f.Error
 	}
@@ -226,7 +228,7 @@ func (s *Server) filesList(w http.ResponseWriter, r *http.Request, request *Requ
 	if public, ok := apperr.As(f.Hidden); ok {
 		status = public.Status
 	}
-	if refresh && f.ListError == "" {
+	if updateHeading {
 		render(w, r, status, views.FilesRefresh(f))
 		return
 	}
