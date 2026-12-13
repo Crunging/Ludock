@@ -2471,7 +2471,7 @@ func (row ServerRow) lifecycleConfirm(action string) templ.Attributes {
 		detail += " A backup can’t run first. See Backups for details."
 	}
 	attributes := templ.Attributes{
-		"hx-vals":             `{"bindingRevision":"` + strconv.FormatInt(row.Server.BindingRevision, 10) + `"}`,
+		"hx-vals":             bindingValues(row.Server.BindingRevision),
 		"hx-confirm":          label + " " + row.Server.DisplayName + "?",
 		"data-confirm-detail": detail,
 		"data-confirm-action": label + " server",

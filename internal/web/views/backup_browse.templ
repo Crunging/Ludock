@@ -225,6 +225,16 @@ templ BackupFolder(b BackupBrowser) {
 				}
 				<p role="status">Showing { intText(len(b.Entries)) } of { ItemCount(b.Total) }</p>
 			</div>
+			if b.CanRestore {
+				<div id="restore-source" hidden>
+					<input type="hidden" name="backupId" value={ b.Backup.ID }/>
+					<input type="hidden" name="root" value={ b.Root.ID }/>
+					<input type="hidden" name="bindingRevision" value={ int64Text(b.BindingRevision) }/>
+					if b.Fit.Moved {
+						<input type="hidden" name="dataMoved" value="true"/>
+					}
+				</div>
+			}
 			<div class="file-list">
 				<div class="file-list__header">
 					<span>Name</span>
@@ -325,6 +335,7 @@ templ restoreItem(b BackupBrowser, item backups.ArchiveEntry) {
 	{{ kind := map[string]string{"directory": "folder", "file": "file", "symlink": "symbolic link"}[item.Type] }}
 	<form
 		hx-post={ "/servers/" + b.ServerID + "/restores" }
+		hx-include="#restore-source"
 		hx-target="#detail-status"
 		hx-confirm={ "Restore the " + kind + " “" + item.Name + "”?" }
 		data-confirm-detail={ b.restoreItemDetail(item) }
@@ -336,13 +347,7 @@ templ restoreItem(b BackupBrowser, item backups.ArchiveEntry) {
 		data-confirm-danger
 		data-confirm-options={ confirmOptions(b.restoreItemOptions()) }
 	>
-		<input type="hidden" name="backupId" value={ b.Backup.ID }/>
-		<input type="hidden" name="root" value={ b.Root.ID }/>
 		<input type="hidden" name="item" value={ b.child(item.Name) }/>
-		if b.Fit.Moved {
-			<input type="hidden" name="dataMoved" value="true"/>
-			<input type="hidden" name="bindingRevision" value={ strconv.FormatInt(b.BindingRevision, 10) }/>
-		}
 		<button class="action-menu__action action-menu__action--danger" type="submit">Restore…</button>
 	</form>
 }

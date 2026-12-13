@@ -151,7 +151,7 @@ func TestRenamedServerTakesOver(t *testing.T) {
 			if strings.Contains(page, "lived somewhere else") || !strings.Contains(page, `name="confirmation"`) {
 				t.Fatal(page)
 			}
-			restore := url.Values{"backupId": {backupID}, "confirmation": {"valheim-world"}}
+			restore := url.Values{"backupId": {backupID}, "confirmation": {"valheim-world"}, "bindingRevision": {"1"}}
 			if response := p.action("/servers/"+renamed+"/restores", p.admin, restore); response.StatusCode != http.StatusOK {
 				t.Fatal(response.StatusCode, readBody(t, response))
 			}

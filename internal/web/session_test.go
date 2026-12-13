@@ -153,6 +153,7 @@ func TestWritesRecheckAccessInside(t *testing.T) {
 		written func(t *testing.T, p *pages) bool
 	}{
 		{name: "backup", revoke: "DELETE FROM server_grants WHERE user_id=?1", status: http.StatusNotFound, written: queued,
+			form: url.Values{"bindingRevision": {"1"}},
 			setup: func(t *testing.T, p *pages) (*auth.Principal, string) {
 				return member(p, authz.ServerView, authz.BackupsCreate), "/servers/" + p.server + "/backups"
 			}},

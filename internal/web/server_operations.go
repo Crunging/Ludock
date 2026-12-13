@@ -28,7 +28,7 @@ func (s *Server) queueLifecycle(kind string) func(http.ResponseWriter, *http.Req
 		}
 		if err == nil && servers.StopsServer(kind) && bindingChanged(r, resolved) {
 			w.Header().Set("HX-Trigger", "servers-changed")
-			err = apperr.New("SERVER_BINDING_CHANGED", http.StatusConflict, "The server changed in Docker or this page is out of date. Check the server and try again.")
+			err = errServerChanged
 		}
 		if err == nil && createBackup {
 			if _, err = s.App.Authz.Assert(r.Context(), user, resolved.Logical.ID, authz.BackupsCreate); err == nil {
@@ -78,6 +78,8 @@ func (s *Server) resolveFresh(r *http.Request, request *Request, id string, capa
 	return resolved, &current.User, nil
 }
 
+var errServerChanged = apperr.New("SERVER_BINDING_CHANGED", http.StatusConflict, "The server changed in Docker or this page is out of date. Check the server and try again.")
+
 // A missing revision from an older page counts as a change.
 func bindingChanged(r *http.Request, resolved *servers.Context) bool {
 	return r.PostFormValue("bindingRevision") != strconv.FormatInt(resolved.Logical.BindingRevision, 10)
@@ -100,7 +102,7 @@ func (s *Server) confirmedServer(w http.ResponseWriter, r *http.Request, request
 		return nil, nil
 	}
 	// A confirmation shown while the game was stopped didn't mention disconnecting players.
-	if r.PostFormValue("expectedStopped") == "true" && s.playerWarning(r.Context(), id, resolved.Container).Running {
+	if r.PostFormValue("expectedStopped") == "true" && !bindingChanged(r, resolved) && s.playerWarning(r.Context(), id, resolved.Container).Running {
 		w.Header().Set("HX-Trigger", "servers-changed")
 		s.fail(w, r, request, apperr.New("SERVER_STARTED", http.StatusConflict, "The server is running now. Confirm again if you’re ready to disconnect anyone playing."))
 		return nil, nil
@@ -134,6 +136,13 @@ func warnRequested(r *http.Request, container servers.Container) bool {
 
 func (s *Server) enqueue(w http.ResponseWriter, r *http.Request, request *Request, resolved *servers.Context, user *db.SessionUser,
 	kind string, input map[string]any) {
+	if (kind == ops.KindBackup || kind == ops.KindRestore) && bindingChanged(r, resolved) {
+		// Keep the error outside the panel that replaces the stale controls.
+		w.Header().Set("HX-Retarget", "#detail-status")
+		w.Header().Set("HX-Trigger", "servers-changed, actions-changed")
+		s.fail(w, r, request, errServerChanged)
+		return
+	}
 	job, err := s.queue(r, request, resolved, user, kind, input)
 	if err != nil {
 		s.fail(w, r, request, err)

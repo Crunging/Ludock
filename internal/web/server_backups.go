@@ -168,6 +168,7 @@ func (s *Server) backupPreflight(w http.ResponseWriter, r *http.Request, request
 	}
 	view := views.ReadinessView{ServerID: id, Admin: request.User().Role == db.RoleAdmin}
 	if err == nil {
+		view.BindingRevision = resolved.Logical.BindingRevision
 		view.ServerName, view.PlayerWarning = resolved.Container.DisplayName, s.playerWarning(r.Context(), id, resolved.Container)
 		// Asked again, a mount found earlier is looked for at the next backup.
 		if r.URL.Query().Has("again") {
@@ -244,7 +245,7 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *
 		confirmation := r.PostFormValue("confirmation")
 		if name := resolved.Container.DisplayName; confirmation != name {
 			if renamed(r, confirmation, name) {
-				render(w, r, http.StatusBadRequest, views.Renamed(name, "#restore-confirmation", views.RestoreConfirmation(name)))
+				render(w, r, http.StatusBadRequest, views.Renamed(name, "#restore-confirmation", views.RestoreConfirmation(name, resolved.Logical.BindingRevision)))
 				return
 			}
 			s.fail(w, r, request, apperr.New("CONFIRMATION_REQUIRED", 400, "Type the server name to confirm the restore"))

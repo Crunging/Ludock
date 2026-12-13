@@ -114,7 +114,7 @@ func TestUpdatesNeedAdminAndConfirmation(t *testing.T) {
 		!strings.Contains(readBody(t, response), "no data folder it can back up") {
 		t.Fatal("restart with a backup first:", response.StatusCode)
 	}
-	if response := p.action("/servers/"+p.server+"/backups", p.admin, nil); response.StatusCode != http.StatusConflict {
+	if response := p.action("/servers/"+p.server+"/backups", p.admin, values); response.StatusCode != http.StatusConflict {
 		t.Fatal("create backup:", response.StatusCode)
 	}
 }
