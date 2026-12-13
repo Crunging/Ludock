@@ -1032,15 +1032,14 @@ td > .cancel-form { display: block; margin-top: 6px; }
 .file-row__select { display: none; width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--brand); }
 .file-manager[data-selecting] .file-row__select { display: block; }
 .file-manager[data-selecting] .file-toolbar [data-file-select-mode] { display: none; }
-.file-list__name-header { display: flex; align-items: center; gap: 10px; }
 .file-selection { display: grid; gap: 10px; }
 .file-selection-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap;
   padding: 8px 8px 8px 14px; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--brand) 12%, var(--block));
   position: sticky; top: 8px; z-index: 2;
 }
 .file-selection-bar[hidden] { display: none; }
-.file-selection-bar [data-selection-count] { font-weight: 700; }
+.file-selection-bar [data-selection-count] { margin-right: auto; font-weight: 700; }
 .file-selection-bar__actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .file-action-dialog__names { margin: 0; padding-left: 20px; font-family: var(--mono); font-size: 14px; overflow-wrap: anywhere; }
 .file-move__crumbs { margin-top: 14px; font-size: 14px; }
@@ -1329,7 +1328,7 @@ td > .cancel-form { display: block; margin-top: 6px; }
   .password-reset__manual form { position: static; width: auto; max-width: none; margin-top: 8px; box-shadow: none; }
 }
 @media (pointer: coarse) {
-  .primary-btn, .secondary-btn, .console-retry, .console-pause { min-height: 44px; }
+  .primary-btn, .secondary-btn, .console-retry, .console-pause, .file-selection-bar .check-label { min-height: 44px; }
   /* Fingers need about 44px; small controls grow, or reach past their edges. */
   .harbor__menu-button, .harbor__signout button, .console-header__back, .console-mode-tabs a, .console-quick button,
   .section-tabs a, .action-menu__trigger--compact, .action-menu__action, .range-switch a, .data-table .secondary-btn,

@@ -561,6 +561,7 @@ document.addEventListener("click", function (event) {
   if (!manager || !bar) return;
   var select = manager.querySelector(".file-toolbar [data-file-select-mode]");
   var count = bar.querySelector("[data-selection-count]");
+  var every = bar.querySelector("[data-file-select-all]");
   var maxEntries = Number(bar.dataset.maxEntries), maxNameBytes = Number(bar.dataset.maxNameBytes);
   function rows() { return Array.from(manager.querySelectorAll("[data-file-select]")); }
   function update() {
@@ -575,11 +576,9 @@ document.addEventListener("click", function (event) {
     bar.querySelectorAll("[data-selection-action]").forEach(function (button) {
       button.disabled = checked === 0 || problem !== "" || (!writable && button.hasAttribute("data-file-write"));
     });
-    var every = manager.querySelector("[data-file-select-all]");
-    if (every) {
-      every.checked = all.length > 0 && checked === all.length;
-      every.indeterminate = checked > 0 && checked < all.length;
-    }
+    every.disabled = all.length === 0;
+    every.checked = all.length > 0 && checked === all.length;
+    every.indeterminate = checked > 0 && checked < all.length;
   }
   bar.addEventListener("htmx:config:request", function (event) {
     var ctx = event.detail.ctx;

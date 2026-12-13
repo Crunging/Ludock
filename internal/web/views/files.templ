@@ -244,6 +244,10 @@ templ FilesPage(page Page, f FilesView) {
 						<input type="hidden" name="root" value={ f.Root.ID }/>
 						<input type="hidden" name="path" value={ f.Path }/>
 						<div class="file-selection-bar" data-selection-bar data-max-entries={ intText(files.MaxSelection) } data-max-name-bytes={ intText(files.MaxSelectionBytes) } hidden>
+							<label class="check-label">
+								<input class="file-row__select" type="checkbox" data-file-select-all/>
+								Select all shown
+							</label>
 							<span role="status" data-selection-count>0 selected</span>
 							<div class="file-selection-bar__actions">
 								<button class="secondary-btn" type="submit" disabled data-selection-action>Download</button>
@@ -294,10 +298,7 @@ templ FileList(f FilesView) {
 		</div>
 		<div class="file-list">
 			<div class="file-list__header">
-				<span class="file-list__name-header">
-					<input class="file-row__select" type="checkbox" aria-label="Select all shown" data-file-select-all disabled?={ len(f.Entries) == 0 }/>
-					Name
-				</span>
+				<span>Name</span>
 				<span>Size</span>
 				<span>Modified</span>
 				<span>Actions</span>
