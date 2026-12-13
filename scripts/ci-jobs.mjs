@@ -17,8 +17,14 @@ const rules = [
   [/^Dockerfile$|^\.dockerignore$|^scripts\/scan-image\.sh$/, ["amd64", "arm64", "scan"]],
   [/^go\.(?:mod|sum)$/, everything],
   [/^e2e\/docker/, ["amd64", "arm64"]],
-  // The container journeys share only the fixtures with the others.
-  [/^cmd\/fakedocker\/|^internal\/docker\/fakedocker\/|^e2e\/(?:parity|real)\/|^e2e\/journeys\/.*\.spec\.mjs$|^e2e\/(?:setup|playwright\.config)\.mjs$/, ["journeys"]],
+  // Run the whole project because adding or moving a spec can change both shards.
+  [/^e2e\/journeys\/[^/]+\.spec\.mjs$/, ["quick"]],
+  [/^e2e\/journeys\/slow\/[^/]+\.spec\.mjs$/, ["slow"]],
+  [/^e2e\/real\/[^/]+\.mjs$|^e2e\/parity\/traces\/[^/]+\.trace$/, ["game-parity"]],
+  [/^e2e\/parity\/(?:fake\.spec|record)\.mjs$/, ["game-parity"]],
+  // The connection journey uses parity/observe.mjs and setup builds parity/commands.
+  [/^e2e\/(?:parity|real)\/|^e2e\/journeys\/.*\.spec\.mjs$/, ["journeys"]],
+  [/^cmd\/fakedocker\/|^internal\/docker\/fakedocker\/|^e2e\/(?:setup|playwright\.config)\.mjs$/, ["journeys"]],
   // Pages, styles and scripts are the same on every processor.
   [/^internal\/web\/(?:views|assets)\//, ["journeys", "amd64"]],
   [/^/, ["journeys", "amd64", "arm64"]],
@@ -26,6 +32,15 @@ const rules = [
 const files = base ? execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", base + "...HEAD"],
   { encoding: "utf8" }).split("\0").filter(Boolean) : [];
 const run = new Set(base ? files.flatMap(file => rules.find(([pattern]) => pattern.test(file))[1]) : everything);
+
+// Slow journeys mostly wait on Ludock's clocks, so they can use more workers.
+const journeys = [
+  { part: "quick 1/2", project: "quick", shard: "1/2", workers: 4 },
+  { part: "quick 2/2", project: "quick", shard: "2/2", workers: 4 },
+  { part: "slow 1/2", project: "slow", shard: "1/2", workers: 10 },
+  { part: "slow 2/2", project: "slow", shard: "2/2", workers: 10 },
+  { part: "fake games", project: "game-parity", shard: "1/1", workers: 3 },
+].filter(({ project }) => run.has("journeys") || run.has(project));
 
 // Each container journey file runs in its own job on each architecture and on
 // rootless AMD64. The scan's downloads would slow the rest.
@@ -38,5 +53,5 @@ const container = [
   ["arm64", "linux/arm64", "ubuntu-24.04-arm", "lifecycle"],
   ["scan", "linux/amd64", "ubuntu-latest", "scan"],
 ].filter(([job]) => run.has(job)).map(([, platform, runner, part]) => ({ platform, runner, part }));
-console.log("journeys=" + run.has("journeys"));
+console.log("journeys=" + JSON.stringify(journeys));
 console.log("container=" + JSON.stringify(container));
