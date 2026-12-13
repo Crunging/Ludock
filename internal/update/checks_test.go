@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -206,6 +207,35 @@ func TestChecksSkipPinnedImages(t *testing.T) {
 	f.run(t, (time.Hour).Milliseconds())
 	if status := f.status(t, id); status != nil || len(f.engine.RegistryAuth) != 0 {
 		t.Fatalf("a pinned image was checked: %+v %v", status, f.engine.RegistryAuth)
+	}
+}
+
+func TestLudockCheckBeforeFirstPass(t *testing.T) {
+	const repository = "ghcr.io/crunging/ludock"
+	const tag = repository + ":latest"
+	digest := "sha256:" + strings.Repeat("a", 64)
+	for _, c := range []struct {
+		name, source, configured string
+		want                     *CheckStatus
+	}{
+		{"pulled", tag, tag, &CheckStatus{State: CheckPending}},
+		{"pinned", tag, repository + "@" + digest, nil},
+		{"built locally", digest, tag, nil},
+		{"retagged", "example.org/other/ludock:latest", tag, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newChecks(t, "")
+			id := f.engine.AddContainer(fakedocker.GameOptions{Image: c.source, Running: true})
+			f.engine.Update(id, func(container *fakedocker.Container) { container.Config.Image = c.configured })
+			f.checks.Self = id
+			if got := f.checks.SelfStatus(t.Context()); !reflect.DeepEqual(got, c.want) || len(f.engine.RegistryAuth) != 0 {
+				t.Fatalf("before first pass got %+v, want %+v without a registry lookup", got, c.want)
+			}
+			f.checks.Run(t.Context(), map[string]servers.Container{}, 0)
+			if got := f.checks.Status(t.Context(), selfID, id); !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("first pass saved %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }
 

@@ -182,22 +182,31 @@ func (c *Checks) saveLocked(ctx context.Context) {
 // there is none to show: Update server doesn't support it, or it was
 // recreated since.
 func (c *Checks) Status(ctx context.Context, serverID, containerID string) *CheckStatus {
+	status, _ := c.cachedStatus(ctx, serverID, containerID)
+	return status
+}
+
+// unseen means there is no saved observation of this container yet.
+func (c *Checks) cachedStatus(ctx context.Context, serverID, containerID string) (status *CheckStatus, unseen bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	state, err := c.loadLocked(ctx)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	entry := state.Servers[serverID]
-	if entry == nil || entry.ContainerID != containerID || entry.Image == "" {
-		return nil
+	if entry == nil || entry.ContainerID != containerID {
+		return nil, true
 	}
-	status := &CheckStatus{State: entry.Status}
+	if entry.Image == "" {
+		return nil, false
+	}
+	status = &CheckStatus{State: entry.Status}
 	if image := state.Images[entry.Image]; image != nil {
 		status.CheckedAt, status.TriedAt = image.CheckedAt, image.TriedAt
 		status.Failed, status.ConfigProblem = image.Problem != "", image.Problem == "config"
 	}
-	return status
+	return status, false
 }
 
 // Forget marks a server's result stale after its image was pulled, and
@@ -263,9 +272,9 @@ func (c *Checks) Run(ctx context.Context, current map[string]servers.Container, 
 	if err != nil {
 		return
 	}
-	self, found, selfErr := c.self(ctx)
-	if found {
-		active[selfID] = self
+	self, selfErr := c.self(ctx)
+	if self != nil {
+		active[selfID] = selfContainer(self)
 	}
 	c.mu.Lock()
 	state, err := c.loadLocked(ctx)
@@ -405,44 +414,54 @@ func (c *Checks) CheckNow(ctx context.Context, serverID string, container server
 	return c.Status(ctx, serverID, container.ID)
 }
 
-// self is Ludock's own container, or found false when Ludock doesn't run in
-// one it can identify, such as a development build.
-func (c *Checks) self(ctx context.Context) (container servers.Container, found bool, err error) {
+// self returns nil when Ludock can't identify its own container.
+func (c *Checks) self(ctx context.Context) (*docker.ContainerInspect, error) {
 	if c.Self == "" {
-		return servers.Container{}, false, nil
+		return nil, nil
 	}
 	info, err := c.Updates.Docker.Inspect(ctx, c.Self)
 	if docker.IsNotFound(err) {
-		return servers.Container{}, false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return servers.Container{}, false, err
+		return nil, err
 	}
-	return servers.Container{ID: info.ID, Image: info.Config.Image, DisplayName: "Ludock"}, true, nil
+	return info, nil
 }
 
-// SelfStatus is the check state of Ludock's own image, or nil when the
-// checks are off or there is nothing to check: Ludock doesn't run in a
-// container it can identify, or its image is pinned.
+func selfContainer(info *docker.ContainerInspect) servers.Container {
+	return servers.Container{ID: info.ID, Image: info.Config.Image, DisplayName: "Ludock"}
+}
+
+// SelfStatus reports Ludock's own image check when enabled and comparable.
 func (c *Checks) SelfStatus(ctx context.Context) *CheckStatus {
 	if !c.Enabled(ctx) {
 		return nil
 	}
-	self, found, err := c.self(ctx)
-	if !found || err != nil {
+	self, _ := c.self(ctx)
+	if self == nil {
 		return nil
 	}
-	return c.Status(ctx, selfID, self.ID)
+	status, unseen := c.cachedStatus(ctx, selfID, self.ID)
+	if !unseen {
+		return status
+	}
+	// Offer Check now before the first background pass. Opening Settings
+	// only reads the local image.
+	if image, _ := c.selfImage(ctx, self.Config.Image, self.Image); image == nil {
+		return nil
+	}
+	return &CheckStatus{State: CheckPending}
 }
 
 // CheckSelfNow asks the registry about Ludock's own image right away, as
 // CheckNow does for a server.
 func (c *Checks) CheckSelfNow(ctx context.Context, allowed func() error) *CheckStatus {
-	self, found, err := c.self(ctx)
-	if !found || err != nil {
+	self, _ := c.self(ctx)
+	if self == nil {
 		return nil
 	}
-	return c.CheckNow(ctx, selfID, self, allowed)
+	return c.CheckNow(ctx, selfID, selfContainer(self), allowed)
 }
 
 // observation is what Docker says about one server's container and image.
@@ -483,31 +502,35 @@ func (c *Checks) observe(ctx context.Context, serverID string, container servers
 	return o
 }
 
-// observeSelf reads Ludock's own container. Only its image reference
-// matters: Ludock is updated through the tool that started it, not replaced
-// by Update server.
+// A pinned reference can't move. A local build without a digest from the
+// tag's repository has nothing to compare against the registry.
+func (c *Checks) selfImage(ctx context.Context, reference, id string) (*docker.ImageInspect, error) {
+	if pinnedReference(reference) {
+		return nil, nil
+	}
+	info, err := c.Updates.Docker.InspectImageConfig(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if compareDigests(imageKey(reference), info.RepoDigests, "") == CheckUnknown {
+		return nil, nil
+	}
+	return info, nil
+}
+
 func (c *Checks) observeSelf(ctx context.Context, o observation) observation {
 	spec, err := c.Updates.Docker.InspectSpec(ctx, o.container.ID)
 	if err != nil {
 		o.retry = !docker.IsNotFound(err)
 		return o
 	}
-	var config struct{ Image string }
-	if decodeInto(spec.Config, &config) != nil || pinnedReference(config.Image) {
-		return o
-	}
-	info, err := c.Updates.Docker.InspectImageConfig(ctx, spec.Image)
-	if err != nil {
-		o.retry = true
-		return o
-	}
-	// A build that wasn't pulled from the tag's registry has nothing to
-	// compare, so it isn't checked at all.
-	if compareDigests(imageKey(config.Image), info.RepoDigests, "") == CheckUnknown {
+	info, err := c.selfImage(ctx, o.container.Image, spec.Image)
+	if info == nil {
+		o.retry = err != nil
 		return o
 	}
 	plan := &Plan{Spec: spec, previous: info}
-	o.supported, o.reference, o.key, o.repoDigests, o.platform = true, config.Image, imageKey(config.Image), info.RepoDigests, plan.Platform()
+	o.supported, o.reference, o.key, o.repoDigests, o.platform = true, o.container.Image, imageKey(o.container.Image), info.RepoDigests, plan.Platform()
 	return o
 }
 

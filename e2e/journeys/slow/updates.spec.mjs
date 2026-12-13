@@ -6,14 +6,21 @@ import { test, expect, asAdmin, admin, openServer, serverRow, expectOperationSuc
 asAdmin();
 test.describe.configure({ mode: "parallel" });
 
-// Ludock asks the registry at most once every ten seconds.
 async function checkNow(page, text) {
   await page.locator(".section-tabs").getByRole("link", { name: "Update" }).click();
-  const check = page.locator("#image-check");
+  await checkTag(page.locator("#image-check"), text);
+}
+
+// Ludock asks the registry at most once every ten seconds.
+async function checkTag(check, text, previousUpdate) {
+  const button = check.getByRole("button", { name: "Check now" });
+  await expect(button).toBeVisible();
   await expect(async () => {
-    await check.getByRole("button", { name: "Check now" }).click();
-    await expect(check).toContainText(text, { timeout: 2_000 });
-  }).toPass({ timeout: 30_000, intervals: [1_000, 3_000] });
+    await button.click();
+    await expect(button).toBeEnabled();
+    await expect(check).toContainText(text, { timeout: 1_000 });
+    if (previousUpdate) await expect(previousUpdate).toBeEmpty({ timeout: 1_000 });
+  }).toPass({ timeout: 45_000, intervals: [2_500] });
 }
 
 async function startUpdate(page, server) {
@@ -236,13 +243,9 @@ test("updating Ludock and rolling back an unhealthy version", async ({ page }) =
   const pinned = "ghcr.io/crunging/ludock@sha256:" + "ab".repeat(32);
   const tagged = "ghcr.io/crunging/ludock:latest";
   const check = page.locator("#ludock-check");
-  const checkLudock = async (text) => {
-    await expect(async () => {
-      await page.goto("/settings");
-      await page.locator("#advanced-settings > summary").click();
-      await check.getByRole("button", { name: "Check now" }).click({ timeout: 2_000 });
-      await expect(check).toContainText(text, { timeout: 2_000 });
-    }).toPass({ timeout: 45_000, intervals: [1_000, 3_000] });
+  const openChecks = async () => {
+    await page.goto("/settings");
+    await page.locator("#advanced-settings > summary").click();
   };
   const pinnedText = "Ludock’s image is pinned to a digest or image ID, so there is no newer version to update to.";
   await page.goto("/settings");
@@ -254,10 +257,11 @@ test("updating Ludock and rolling back an unhealthy version", async ({ page }) =
   const hook = await webhook(page);
   await fake("/fake/recreate", { container: "ludock-dev", image: tagged });
   try {
-    await checkLudock("Ludock runs the newest image its tag points to.");
+    await openChecks();
+    await checkTag(check, "Ludock runs the newest image its tag points to.");
     await expect(check.locator(".alert")).toHaveCount(0);
     await fake("/fake/registry", { image: tagged, id: "sha256:" + "5".repeat(64) });
-    await checkLudock("A newer Ludock is available.");
+    await checkTag(check, "A newer Ludock is available.");
     // The everyday tab leads with the button that updates it.
     await expect(notice.getByRole("button", { name: "Update Ludock" })).toBeVisible();
     await expect(notice.locator("pre")).toHaveCount(0);
@@ -314,17 +318,14 @@ test("updating Ludock and rolling back an unhealthy version", async ({ page }) =
     await expect(entry).toContainText("Updated Ludock from version dev to version dev");
     await expect(entry).toContainText("Succeeded");
     await expect(entry).toContainText(admin.username);
-    // The outcome shows until the next check, which a check that began
-    // before the update ended isn't.
-    await expect(async () => {
-      await checkLudock("Ludock runs the newest image its tag points to.");
-      await expect(notice).toBeEmpty({ timeout: 2_000 });
-    }).toPass({ timeout: 60_000 });
+    await openChecks();
+    // Only a check started after the update finished clears the outcome.
+    await checkTag(check, "Ludock runs the newest image its tag points to.", notice);
 
     // A version whose health check fails is put back, said where the update
     // was offered and in Needs attention until dismissed.
     await fake("/fake/registry", { image: tagged, id: "sha256:" + "b".repeat(64) });
-    await checkLudock("A newer Ludock is available.");
+    await checkTag(check, "A newer Ludock is available.");
     await notice.getByRole("button", { name: "Update Ludock" }).click();
     await confirmLudockUpdate(page, 30_000);
     const failure = "Ludock’s update didn’t finish: the new version reported itself unhealthy. Ludock put version dev back, with its data as it was.";
