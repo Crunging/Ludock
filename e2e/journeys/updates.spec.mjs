@@ -74,12 +74,20 @@ test("updating a server's image, then finding it current", async ({ page, ownSer
   const warn = form.getByLabel("Warn players and wait 1 minute");
   await expect(warn).toBeHidden();
   await dockerAction(ownServer.container, "stop");
+  const submit = form.getByRole("button", { name: "Update server" });
+  const confirm = page.getByRole("dialog", { name: `Update ${ownServer.name}?` });
+  await submit.click();
+  await expect(confirm).toBeVisible();
+  await expect(confirm).not.toContainText("Connected players will be disconnected.");
+  // The header catches up, but the open dialog never asked to disconnect players.
   await dockerAction(ownServer.container, "start");
+  await expect(page.locator("#detail-live .server-state")).toContainText("Running");
+  await confirm.getByRole("button", { name: "Update server" }).click();
+  await expect(page.locator("#update-status")).toContainText("The server is running now.");
   await expect(warn).toBeVisible();
   await expect(warn).toBeChecked();
   // Cancelling the confirmation starts nothing.
-  await form.getByRole("button", { name: "Update server" }).click();
-  const confirm = page.getByRole("dialog", { name: `Update ${ownServer.name}?` });
+  await submit.click();
   await expect(confirm).toContainText("Connected players will be disconnected. Ludock replaces the server with the newest image.");
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await expect(page).not.toHaveURL(/[?&]operation=/);

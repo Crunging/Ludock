@@ -118,12 +118,20 @@
     choice.disabled = choice.hidden = !live.dataset.warnPlayers;
     var form = choice.form, note = form.querySelector("[data-player-disconnect]");
     var message = live.dataset.disconnect;
+    choice.toggleAttribute("data-expect-stopped", !message);
     if (note) {
       note.hidden = !message;
       note.textContent = message;
     } else if (form.dataset.updateDetail != null) {
       form.dataset.confirmDetail = (message ? message + " " : "") + form.dataset.updateDetail;
     }
+  });
+
+  // Capture the form's warning before a live refresh can change it while
+  // the owner is deciding whether to confirm.
+  document.addEventListener("htmx:config:request", function (event) {
+    var ctx = event.detail.ctx;
+    if (ctx.request.form?.querySelector("[data-expect-stopped]")) ctx.request.body.set("expectedStopped", "true");
   });
 
   // hx-confirm asks in the page's own dialog instead of the browser's. htmx
@@ -139,6 +147,9 @@
       options = JSON.parse(elt.getAttribute("data-confirm-options") || "[]") || [];
       var backup = elt.closest("[data-backup-disconnect]");
       var live = backup && playerStatus(backup);
+      if (backup && !(live ? live.dataset.disconnect : backup.dataset.backupDisconnect)) {
+        ctx.request.body.set("expectedStopped", "true");
+      }
       if (live) {
         var note = backup.dataset.backupDisconnect;
         if (note && detail.endsWith(note)) detail = detail.slice(0, -note.length).trimEnd();

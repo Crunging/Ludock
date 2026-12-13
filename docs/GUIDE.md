@@ -468,6 +468,10 @@ server is running and the game can message its players, all five offer
 while you have the restore or update form open, the option disappears.
 When the game starts again, your choice comes back.
 
+If the server starts after you open a backup, restore or update confirmation
+that didn't mention disconnecting players, Ludock asks you to confirm again
+before it goes ahead.
+
 Ludock checks who is online when the work starts. For an update, it checks
 after downloading the new image. For a restore, it checks after verifying
 the backup. If anyone is online or Ludock can't tell, it warns players in
