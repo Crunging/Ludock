@@ -82,6 +82,7 @@ func TestRecoveryRestartRunsOnTheServersSetting(t *testing.T) {
 // an earlier run of the container, or when recovery was turned off and on
 // again, which drops its pending record.
 func TestRecoveryRestartSkipsUnlessStillWanted(t *testing.T) {
+	t.Parallel()
 	for name, scenario := range map[string]struct {
 		hung      func(*fixture) bool
 		stop      bool
@@ -151,6 +152,7 @@ func (count stopCount) Read(_ context.Context, _ identity.Server, ask players.As
 // status query after the save leaves the same run up, and a stop Docker
 // refuses isn't queued again on the next check.
 func TestEmptyStopAfterSaving(t *testing.T) {
+	t.Parallel()
 	for _, outcome := range []string{"empty", "joined", "unavailable", "new run", "stop fails"} {
 		t.Run(outcome, func(t *testing.T) {
 			f := setup(t)
@@ -264,6 +266,7 @@ func TestEmptyStopAfterSaving(t *testing.T) {
 // succeeded; the rest stays interrupted, and says what the server was left
 // as wherever Ludock knows.
 func TestLifecycleRecoveryAfterItsStop(t *testing.T) {
+	t.Parallel()
 	stopped := func(f *fixture, run string) {
 		f.engine.Update(f.game, func(c *fakedocker.Container) {
 			c.State.Status, c.State.Running, c.State.ExitCode, c.State.StartedAt = "exited", false, 0, run
@@ -438,6 +441,7 @@ func TestLifecycleRecoveryAfterItsStop(t *testing.T) {
 // stopped a newer run first, so Docker found it stopped, and recovery
 // leaves that run as it is.
 func TestRestartRecoveryAfterItStoppedANewerRun(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		// elsewhere: the newer run was stopped before Ludock's stop arrived.
@@ -535,6 +539,7 @@ func TestRestartRecoveryAfterItStoppedANewerRun(t *testing.T) {
 // Each kind of work says which, in the same words, and starts the server
 // only in the first case.
 func TestRecoverySaysWhatBecameOfTheServer(t *testing.T) {
+	t.Parallel()
 	kinds := []struct {
 		name, kind string
 		input      map[string]any

@@ -617,6 +617,7 @@ func relocate(t *testing.T, from, to string) {
 // and the server starts again, which Activity says. A recovery that can't
 // finish leaves the server stopped.
 func TestRestoreRecoveryFromEachState(t *testing.T) {
+	t.Parallel()
 	const (
 		nothing  = "Nothing was restored: the server’s data is as it was."
 		undone   = "The restore was undone: the server’s data is as it was."
@@ -1011,6 +1012,10 @@ func TestUndoAfterInterruptedMove(t *testing.T) {
 				"cleanup game: rolling_back rolled_back unsafe"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			// Only the mounted cases replace the process-wide mount table.
+			if c.mounted == "" {
+				t.Parallel()
+			}
 			f := setup(t)
 			var aside string
 			job, _ := f.interruptedRestore(t, c.state, func(stage string) {
@@ -1208,6 +1213,7 @@ func TestUndoAfterInterruptedMove(t *testing.T) {
 // Undo sets that aside and returns the config folder, then fails on the
 // world folder: the restore's Activity says where the newer copy is.
 func TestUndoKeepsCopiesAcrossRoots(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	twoRootBackup(t, f)
 	var aside string
@@ -1256,6 +1262,7 @@ func lastRestore(f *fixture) string {
 // the restore before the backup's data goes into the running server's
 // folder.
 func TestRestoreStoppedBeforeMoveIn(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	input := map[string]any{"backupId": twoRootBackup(t, f), "confirmation": "mc"}
 	trace := f.traceRestore(startedAfter(helper.RestoreMoveOld, "world")(t, f))
@@ -1274,6 +1281,7 @@ func TestRestoreStoppedBeforeMoveIn(t *testing.T) {
 // after that check is refused in the helper before anything moves, and the
 // restore is undone. A backup still runs and says it left the folder out.
 func TestRestoreKeepsOtherStages(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	backupID, rootID := f.itemBackup(t)
 	stage := filepath.Join(f.data, "world", helper.StageName("2f9619ff-8b86-4011-b42d-00c04fc964ff"))

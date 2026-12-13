@@ -50,6 +50,7 @@ import (
 // breaks 1.0 installs: it needs a migration, or a reader that still accepts
 // the old form.
 func TestReadsDataWrittenBy10(t *testing.T) {
+	t.Parallel()
 	var made struct {
 		ID, Checksum, DataFolder string
 		Size                     int64
@@ -174,6 +175,7 @@ func TestReadsDataWrittenBy10(t *testing.T) {
 // breaks recovery of a 1.0 install that was upgraded partway through work:
 // it needs a reader that still accepts what 1.0 saved.
 func TestRecoversWorkInterruptedOn10(t *testing.T) {
+	t.Parallel()
 	backedUp := map[string]string{"server.properties": "motd=as backed up\n", "world/": "", "world/level.dat": "the world as backed up"}
 	now := map[string]string{"server.properties": "motd=as it is now\n", "world/": "", "world/level.dat": "the world as it is now",
 		"world/since.dat": "made since the backup"}
