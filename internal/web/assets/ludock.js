@@ -540,8 +540,6 @@
   }
   document.addEventListener("htmx:config:request", function (event) {
     var ctx = event.detail.ctx, button = ctx.request.submitter || ctx.sourceElement;
-    // hx-disable can blur the button before htmx:before:request.
-    if (button?.matches?.("[data-focus-after]:focus-visible")) ctx.refocus = button.dataset.focusAfter;
     // Keyboard clicks have detail 0 even when Firefox leaves :focus-visible off.
     if (ctx.sourceEvent?.detail === 0 && button?.dataset?.focusRow) ctx.focusRow = button.dataset.focusRow;
     if (ctx.request.method !== "GET" && ctx.request.method !== "HEAD") {
@@ -702,11 +700,18 @@
     field.form.ludockRefocus = field.id;
     field.form.requestSubmit();
   });
+  // A submit event loses the click count that distinguishes keyboard activation.
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest && event.target.closest("[data-focus-after]");
+    if (!button) return;
+    var source = button.form || button;
+    source.ludockRefocus = event.detail === 0 ? button.dataset.focusAfter : "";
+  }, true);
   document.addEventListener("htmx:before:request", function (event) {
-    var ctx = event.detail.ctx, form = ctx.sourceElement;
-    if (!form || !form.ludockRefocus) return;
-    ctx.refocus = form.ludockRefocus;
-    delete form.ludockRefocus;
+    var ctx = event.detail.ctx, source = ctx.sourceElement;
+    if (!source || !source.ludockRefocus) return;
+    ctx.refocus = source.ludockRefocus;
+    delete source.ludockRefocus;
   });
   document.addEventListener("htmx:finally:request", function (event) {
     var id = event.detail.ctx.refocus;
