@@ -270,6 +270,7 @@ test("a filter answering after another tab opened leaves that tab alone", async 
   await answered;
   await page.waitForTimeout(300);
   await expect(page).toHaveURL(/\?tab=backups$/);
+  await expect(page.locator("#backups-tab")).toBeVisible();
   await page.unroute(failedResults);
 });
 
