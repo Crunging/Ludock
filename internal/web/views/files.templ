@@ -62,12 +62,21 @@ func (f FilesView) query(path string) string {
 // FilePage is how many entries a folder shows at first and adds each time.
 const FilePage = 500
 
-func (f FilesView) listQuery() string {
+func (f FilesView) ListQuery() string {
 	return f.limitQuery(f.Limit)
 }
 
 func (f FilesView) limitQuery(limit int) string {
-	values := url.Values{"root": {f.Root.ID}, "path": {f.Path}, "q": {f.Filter}, "sort": {f.Sort}}
+	values := url.Values{"root": {f.Root.ID}}
+	if f.Path != "" {
+		values.Set("path", f.Path)
+	}
+	if f.Filter != "" {
+		values.Set("q", f.Filter)
+	}
+	if f.Sort != "name-asc" {
+		values.Set("sort", f.Sort)
+	}
 	if limit > FilePage {
 		values.Set("limit", strconv.Itoa(limit))
 	}
@@ -199,7 +208,7 @@ templ FilesPage(page Page, f FilesView) {
 							}
 						</nav>
 						<div class="file-toolbar__actions">
-							<button id="files-refresh" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" data-busy-label="Refreshing…">Refresh</button>
+							<button id="files-refresh" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID } hx-include=".file-filters, #file-list-limit" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" data-busy-label="Refreshing…">Refresh</button>
 							<button class="secondary-btn" type="button" aria-pressed="false" data-file-select-mode disabled?={ len(f.Entries) == 0 }>Select</button>
 							<button class="secondary-btn" type="button" data-new-folder data-file-write hidden?={ !f.CanManage } disabled?={ !f.writable() } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=create&" + f.query(f.Path) } hx-target="#file-dialog">New folder</button>
 						</div>
@@ -217,7 +226,7 @@ templ FilesPage(page Page, f FilesView) {
 						<span role="status" data-upload-status></span>
 						<button class="secondary-btn" type="button" data-upload-cancel>Cancel upload</button>
 					</div>
-					<form class="file-filters" method="get" action={ templ.SafeURL("/files/" + f.ServerID) } hx-get={ "/fragments/files/" + f.ServerID } hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" hx-trigger="input changed delay:250ms target:input[name=q], change target:select">
+					<form class="file-filters" hx-include="#file-list-limit" method="get" action={ templ.SafeURL("/files/" + f.ServerID) } hx-get={ "/fragments/files/" + f.ServerID } hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" hx-trigger="input changed delay:250ms target:input[name=q], change target:select">
 						<input type="hidden" name="root" value={ f.Root.ID }/>
 						<input type="hidden" name="path" value={ f.Path }/>
 						<label class="file-filters__search">
@@ -272,9 +281,11 @@ func boolText(value bool) string {
 // filter requests, so the newest filters win; every swap into it morphs, since
 // a queued request keeps the element it targets.
 templ FileList(f FilesView) {
-	<div id="file-list" data-can-manage?={ f.CanManage } data-writable?={ f.writable() } hx-get={ "/fragments/files/" + f.ServerID + "?" + f.listQuery() } hx-include=".file-filters" hx-trigger="files-changed from:document" hx-swap="outerMorph" if len(f.Names) > 0 { data-names={ namesJSON(f.Names) } }>
+	{{ query := f.ListQuery() }}
+	<div id="file-list" data-can-manage?={ f.CanManage } data-writable?={ f.writable() } hx-get={ "/fragments/files/" + f.ServerID + "?" + query } hx-include=".file-filters" hx-trigger="files-changed from:document" hx-swap="outerMorph" if len(f.Names) > 0 { data-names={ namesJSON(f.Names) } }>
+		<input type="hidden" id="file-list-limit" name="limit" value={ intText(f.Limit) }/>
 		// File changes send this back, so their response shows this folder.
-		<input type="hidden" id="file-list-state" name="list" value={ f.listQuery() }/>
+		<input type="hidden" id="file-list-state" name="list" value={ query }/>
 		<input type="hidden" id="file-list-revision" name="bindingRevision" value={ int64Text(f.BindingRevision) }/>
 		if !f.CanManage && f.ListError == "" {
 			<p class="file-manager__note">You can browse and download files, but not change them.</p>
@@ -298,7 +309,7 @@ templ FileList(f FilesView) {
 			if f.ListError != "" {
 				<div class="file-list__error">
 					<p role="alert">Unable to load this folder: @fileProblem(f.ListError, f.ReviewContainers)</p>
-					<button id="files-retry" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID + "?" + f.listQuery() } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last">Try again</button>
+					<button id="files-retry" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID + "?" + query } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last">Try again</button>
 				</div>
 			} else if f.Total == 0 {
 				<p class="file-list__empty">This folder is empty.</p>

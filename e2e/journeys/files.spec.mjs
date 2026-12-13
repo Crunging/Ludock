@@ -277,9 +277,20 @@ test("browsing a large folder a page at a time", async ({ page, ownServer }) => 
   await expect(names).toHaveCount(520);
   await expect(names.last()).toHaveText("chunk-519.dat");
   await expect(page.getByRole("button", { name: /Show \d+ more/ })).toHaveCount(0);
-  // A filter applies to the whole folder, not just the page shown.
-  await page.getByLabel("Filter filenames").fill("chunk-51");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+  const last = page.getByRole("checkbox", { name: "Select chunk-519.dat" });
+  await last.check();
+  writeFileSync(join(folder, "chunk-520.dat"), "");
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(names.last()).toHaveText("chunk-520.dat");
+  await expect(last).toBeChecked();
+  await page.reload();
+  await expect(names).toHaveCount(521);
+  const filter = page.getByLabel("Filter filenames");
+  await filter.fill("chunk-51");
   await expect(names).toHaveText(["chunk-51.dat", ...Array.from({ length: 10 }, (_, index) => `chunk-${510 + index}.dat`)]);
+  await filter.clear();
+  await expect(names).toHaveCount(521);
 });
 
 test("the last sort chosen while a filter is loading applies", async ({ page }) => {

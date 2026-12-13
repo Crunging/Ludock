@@ -529,6 +529,8 @@ network, so the console port needn't be published.
 Ludock considers safe, except where an image keeps the server it downloads,
 such as Valheim's `/opt/valheim`. It shows container paths, never host paths.
 Choose **Refresh** to pick up changes to the folder or to your editing access.
+Large folders open with up to 500 entries. Once you show more, refreshing
+or sorting keeps the list expanded. **Filter filenames** searches the whole folder.
 If Docker replaces a server while you have Files open, reload the page and
 check the folder before making changes. Copy any unsaved text first.
 
