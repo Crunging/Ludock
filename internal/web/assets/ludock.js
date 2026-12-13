@@ -305,16 +305,35 @@
     if (event.target.matches && event.target.matches("input, select")) toggles(event.target);
   });
 
-  // Native maxlength cuts off pasted commands and counts some characters twice.
-  function scheduledCommand(field) {
-    var text = field.value.trim(), limit = Number(field.dataset.commandLimit);
-    var fits = text.length <= limit * 2 && Array.from(text).length <= limit;
-    field.setAttribute("aria-invalid", String(!fits));
-    field.form.querySelector("#schedule-command-error").hidden = fits;
-    return fits ? text : null;
+  // Browsers flatten a multiline paste before the input event. Keep the
+  // draft, but don't let Enter send it in place of the rejected paste.
+  var rejectedPastes = new WeakMap();
+  function commandDraft(field, edit) {
+    var error = document.getElementById(field.getAttribute("aria-errormessage"));
+    if (edit?.type === "paste") {
+      var paste = edit.clipboardData?.getData("text/plain") || "";
+      if (/[\r\n\u2028\u2029]/.test(paste.trim())) {
+        edit.preventDefault();
+        if (!rejectedPastes.has(field)) rejectedPastes.set(field, error.textContent);
+        error.textContent = "Paste one command at a time. Edit the draft or paste a single line to continue.";
+      }
+    } else if (edit && rejectedPastes.has(field)) {
+      error.textContent = rejectedPastes.get(field);
+      rejectedPastes.delete(field);
+    }
+    // Each code point Go counts uses one or two UTF-16 units.
+    var text = field.value.trim(), limit = Number(field.dataset.commandLimit || field.dataset.maxCommand);
+    var fits = text.length <= limit || (text.length <= limit * 2 && Array.from(text).length <= limit);
+    var valid = fits && !rejectedPastes.has(field);
+    error.hidden = valid;
+    field.setAttribute("aria-invalid", String(!valid));
+    return valid ? text : null;
   }
-  document.addEventListener("input", function (event) {
-    if (event.target.matches?.("[data-command-limit]")) scheduledCommand(event.target);
+  window.ludockCommandDraft = commandDraft;
+  ["input", "paste"].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      if (event.target.matches?.("[data-command-limit]")) commandDraft(event.target, event);
+    });
   });
   // Timing previews never need the command. A large paste can exceed the
   // form limit before the server gets a chance to return the draft.
@@ -325,7 +344,7 @@
       body.delete("command");
       return;
     }
-    var field = form.elements.command, command = scheduledCommand(field);
+    var field = form.elements.command, command = commandDraft(field);
     if (command === null) {
       event.preventDefault();
       field.focus();

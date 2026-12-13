@@ -19,10 +19,16 @@
   var form = document.querySelector("[data-console-form]");
   var input = document.getElementById("console-input");
   var sendButton = document.getElementById("btn-console-send");
-  var limit = input && Number(input.dataset.maxCommand);
-  var limitNotice = document.getElementById("console-limit");
   var feedback = document.querySelector("[data-console-feedback]");
   var quickButtons = document.querySelectorAll("[data-console-command]");
+
+  // An upgrade can land between loading ludock.js and this script.
+  if (input && !window.ludockCommandDraft) {
+    input.disabled = true;
+    setFeedback("Reload this page to send commands.", true);
+    input = null;
+    quickButtons = [];
+  }
 
   var colors = getComputedStyle(document.documentElement);
   var css = function (name, fallback) { return colors.getPropertyValue(name).trim() || fallback; };
@@ -139,18 +145,11 @@
     errorBox.hidden = !message;
   }
   function ready() { return state === "connected" && verified && !accessDenied && running && mode !== "logs"; }
-  // maxlength silently cuts pasted commands short. Each code point Go
-  // counts takes at most two UTF-16 units, so large pastes need no array.
-  function tooLong(command) {
-    if (command.length <= limit) return false;
-    return command.length > 2 * limit || Array.from(command).length > limit;
-  }
-  function updateControls() {
+  function updateControls(edit) {
     if (sendButton && input) {
-      var command = input.value.trim(), oversized = tooLong(command);
-      input.setAttribute("aria-invalid", String(oversized));
-      limitNotice.hidden = !oversized;
-      sendButton.disabled = !ready() || !command || oversized;
+      if (edit) setFeedback("");
+      var command = window.ludockCommandDraft(input, edit);
+      sendButton.disabled = !ready() || !command;
     }
     quickButtons.forEach(function (button) {
       var needsInput = / $/.test(button.getAttribute("data-console-command"));
@@ -258,9 +257,8 @@
     feedback.classList.toggle("console-recovery--error", Boolean(error));
     feedback.setAttribute("role", error ? "alert" : "status");
   }
-  function sendCommand(text, fromDraft) {
-    var command = text.trim();
-    if (!command || !ready() || tooLong(command)) return;
+  function sendCommand(command, fromDraft) {
+    if (!command || !ready()) return;
     var ws = socket;
     try {
       if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error("closed");
@@ -281,12 +279,12 @@
   if (form && input) {
     form.addEventListener("submit", function (event) {
       event.preventDefault();
-      sendCommand(input.value, true);
+      sendCommand(window.ludockCommandDraft(input), true);
     });
-    input.addEventListener("input", function () {
+    input.addEventListener("paste", updateControls);
+    input.addEventListener("input", function (event) {
       cursor = null;
-      setFeedback("");
-      updateControls();
+      updateControls(event);
     });
     // Up and Down step through commands sent on this page, keeping the draft.
     input.addEventListener("keydown", function (event) {
@@ -299,11 +297,11 @@
       var draft = cursor ? cursor.draft : input.value;
       input.value = index >= history.length ? draft : history[index];
       cursor = index >= history.length ? null : { index: index, draft: draft };
-      updateControls();
+      updateControls(event);
     });
   }
   quickButtons.forEach(function (button) {
-    button.addEventListener("click", function () {
+    button.addEventListener("click", function (event) {
       var command = button.getAttribute("data-console-command");
       // A trailing space means the command needs more input, such as a message.
       if (/ $/.test(command) && input) {
@@ -311,10 +309,10 @@
         cursor = null;
         input.focus();
         input.setSelectionRange(command.length, command.length);
-        updateControls();
+        updateControls(event);
         return;
       }
-      sendCommand(command, false);
+      sendCommand(command.trim(), false);
     });
   });
 

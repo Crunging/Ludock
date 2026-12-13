@@ -511,6 +511,9 @@ the button says **Logs**.
 - **Shell**: commands run inside the container, for administrators. Each gets
   60 seconds, and the image needs `/bin/sh` and `timeout`.
 
+Paste one command at a time in Console, Shell and Schedules. If you paste
+several lines, Ludock keeps your draft. Edit it or paste one line to continue.
+
 While you're connected, the badge beside the server name updates when the
 game starts or stops, even if you pause the logs.
 
