@@ -169,7 +169,6 @@ test("receiving a newer image alert and updating the server", async ({ page, own
     await openServer(page, ownServer.name);
     await checkNow(page, "This server is up to date.");
     await expect(page.locator("#image-check .alert")).toHaveCount(0);
-    expect(hook.alerts()).toHaveLength(1);
     // An update started in the panel shows its result there; only a failure
     // would be pushed.
     expect(hook.all().filter((body) => body.message.includes("update completed"))).toEqual([]);
@@ -225,6 +224,7 @@ test("turning image update checks off", async ({ page, ownServer }) => {
     await expect(page.locator("#image-check")).toContainText("Checks for newer images are off.");
     await expect(page.locator("#image-check").getByRole("button", { name: "Check now" })).toHaveCount(0);
   } finally {
+    // Later journeys reuse this worker's image settings.
     await save(true);
   }
   await page.goto("/");

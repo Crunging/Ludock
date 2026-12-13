@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { test, expect, asAdmin, serverRow, openServer, expectOperationSucceeded, signIn, createUser, shareServer, fake, dockerAction, restoreServer } from "./fixtures.mjs";
 
 asAdmin();
+test.describe.configure({ mode: "parallel" });
 
-/** Opens a backup row's menu and returns the named item in it. */
 async function menuItem(row, role, name) {
   await row.getByRole("button", { name: /^More actions for the backup/ }).click();
   return row.locator(".action-menu__content").getByRole(role, { name, exact: true });
@@ -412,7 +412,6 @@ test("keeping a backup with a note and releasing it", async ({ page, ownServer }
   await expect(page.locator("#backup-usage")).not.toContainText("kept");
 });
 
-// savesIn lists the saved copies of Ludock's own data in folder.
 const savesIn = (folder) => readdirSync(folder).filter((name) => /^ludock-data-\d{8}-\d{6}\.tar$/.test(name));
 
 test("Ludock saving its own data beside the backups without being asked", async ({ page, ownServer }) => {
