@@ -774,9 +774,10 @@
   // Show more and the live header can arrive in either order. Wait for
   // htmx to release the folder before asking it to refresh restore options.
   document.addEventListener("htmx:after:swap", function (event) {
-    var id = event.detail.ctx.target?.id;
-    if (id !== "detail-live" && id !== "backup-folder") return;
-    var folder = document.querySelector("#backup-folder[data-restore-paused]");
+    var ctx = event.detail.ctx, id = ctx.target?.id;
+    if (id !== "detail-live" && id !== "backup-browser") return;
+    if (ctx.sourceEvent?.type === "restore-changed") return;
+    var folder = document.querySelector("#backup-browser[data-restore-paused]");
     var live = document.querySelector("#detail-live[data-restore-paused]");
     if (folder && live && folder.dataset.restorePaused !== live.dataset.restorePaused) {
       setTimeout(function () { if (folder.isConnected) htmx.trigger(folder, "restore-changed"); });

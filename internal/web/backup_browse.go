@@ -68,7 +68,7 @@ func (s *Server) backupBrowser(r *http.Request, serverID, backupID string, check
 	return browser
 }
 
-// backupFolder is a folder of a backup on its own, for showing more of it.
+// backupFolder updates the rows and the restore guidance from the same scan.
 func (s *Server) backupFolder(w http.ResponseWriter, r *http.Request, request *Request) {
 	id := r.PathValue("id")
 	if _, err := s.App.Authz.Assert(r.Context(), request.User(), id, authz.BackupsRead); err != nil {
@@ -85,7 +85,12 @@ func (s *Server) backupFolder(w http.ResponseWriter, r *http.Request, request *R
 	browser.CanRestore = !browser.RestorePaused && restoreOffered(snapshot.Server, snapshot.DiscoveryUnavailable)
 	browser.Warn, browser.Running = warnOffer(snapshot.Server.Container), snapshot.Server.Container.State == "running"
 	s.fitBrowser(r.Context(), snapshot.Server, browser)
-	render(w, r, http.StatusOK, views.BackupFolder(*browser))
+	// Tabs opened before the upgrade swap just the rows.
+	if htmxTarget(r) == "backup-folder" {
+		render(w, r, http.StatusOK, views.BackupFolder(*browser))
+		return
+	}
+	render(w, r, http.StatusOK, views.BackupBrowserView(*browser))
 }
 
 // downloadBackupFile streams one file out of a backup, rechecking access as

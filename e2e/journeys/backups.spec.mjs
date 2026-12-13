@@ -265,6 +265,7 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   await expectOperationSucceeded(progress);
   await progress.close();
   await expect(linkRow).toBeVisible();
+  await expect(page.getByRole("link", { name: "Dismiss" })).toHaveCount(0);
   expect(readlinkSync(link)).toBe("private-world-target");
 
   // Items past the first page can be restored too.

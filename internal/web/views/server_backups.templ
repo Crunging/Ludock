@@ -598,12 +598,12 @@ templ Renamed(name, target string, field templ.Component) {
 
 // BackupBrowser is one folder of a backup, for administrators.
 type BackupBrowser struct {
-	ServerID, ServerName string
-	Backup               backups.Backup
-	CopyOnly, TryCopy    bool
-	Roots                []backups.Root
-	Root                 backups.Root
-	Path, Filter         string
+	ServerID          string
+	Backup            backups.Backup
+	CopyOnly, TryCopy bool
+	Roots             []backups.Root
+	Root              backups.Root
+	Path, Filter      string
 	// Entries holds the first Limit of the Total matching items.
 	Entries       []backups.ArchiveEntry
 	Total, Limit  int
@@ -679,15 +679,9 @@ func (b BackupBrowser) currentValues() url.Values {
 	return values
 }
 
-func (b BackupBrowser) refreshURL() string {
+func (b BackupBrowser) listingURL(limit int) string {
 	values := b.currentValues()
-	values.Set("limit", strconv.Itoa(b.Limit))
-	return string(b.browseURL(values))
-}
-
-func (b BackupBrowser) moreURL() string {
-	values := b.currentValues()
-	values.Set("limit", strconv.Itoa(b.Limit+FilePage))
+	values.Set("limit", strconv.Itoa(limit))
 	return "/fragments/servers/" + b.ServerID + "/backups/" + b.Backup.ID + "/folder?" + values.Encode()
 }
 
@@ -736,7 +730,18 @@ templ backupBrowseError(b BackupBrowser) {
 }
 
 templ BackupBrowserView(b BackupBrowser) {
-	<section class="file-manager backup-browser" aria-labelledby="backup-browser-title">
+	<section
+		id="backup-browser"
+		class="file-manager backup-browser"
+		aria-labelledby="backup-browser-title"
+		if b.Error == "" {
+			data-restore-paused={ boolText(b.RestorePaused) }
+			hx-get={ b.listingURL(b.Limit) }
+			hx-trigger="restore-changed"
+			hx-swap="outerMorph"
+			hx-sync="this:drop"
+		}
+	>
 		<div class="section-heading">
 			<h2 id="backup-browser-title">
 				if b.Backup.ID != "" {
@@ -830,20 +835,9 @@ templ BackupBrowserView(b BackupBrowser) {
 	</section>
 }
 
-// BackupFolder is a backup folder's items; Show more replaces it.
+// BackupFolder is a backup folder's items.
 templ BackupFolder(b BackupBrowser) {
-	<div
-		id="backup-folder"
-		if b.Error == "" {
-			data-restore-paused={ boolText(b.RestorePaused) }
-			hx-get={ b.refreshURL() }
-			hx-trigger="restore-changed"
-			hx-select="#backups-tab"
-			hx-target="#backups-tab"
-			hx-swap="outerMorph"
-			hx-sync="this:drop"
-		}
-	>
+	<div id="backup-folder">
 		if b.Error != "" {
 			@backupBrowseError(b)
 		} else {
@@ -910,7 +904,7 @@ templ BackupFolder(b BackupBrowser) {
 				}
 				if remaining := b.Total - len(b.Entries); remaining > 0 {
 					<div class="file-list__more">
-						<button class="secondary-btn" type="button" hx-get={ b.moreURL() } hx-target="#backup-folder" hx-swap="outerMorph" hx-sync="#backup-folder:queue last" data-focus-row={ intText(len(b.Entries)) } data-busy-label="Loading…">Show { intText(min(remaining, FilePage)) } more</button>
+						<button class="secondary-btn" type="button" hx-get={ b.listingURL(b.Limit + FilePage) } hx-target="closest .backup-browser" hx-swap="outerMorph" hx-sync="closest .backup-browser:queue last" data-focus-row={ intText(len(b.Entries)) } data-busy-label="Loading…">Show { intText(min(remaining, FilePage)) } more</button>
 					</div>
 				}
 			</div>

@@ -41,7 +41,17 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 	if view.Refuses(ops.KindRestore) || d.UndoBlocked || backupBlocked(view) {
 		b.CanRestore = false
 	}
-	// The tab follows any running work, so readiness and paused controls come
+	// The live header links to progress while browsing. Dismissing the full
+	// progress panel would take the reader out of the folder.
+	if id := r.URL.Query().Get("browse"); id != "" && b.Admin && b.CanRead {
+		b.Browse = s.backupBrowser(r, view.ID, id, s.archiveAccess(r.Context(), request, view.ID))
+		b.Browse.RestorePaused = b.Active || d.UndoBlocked
+		b.Browse.CanRestore = !b.Browse.RestorePaused && restoreOffered(view, d.DiscoveryUnavailable)
+		b.Browse.Warn, b.Browse.Running = b.Warn, b.Running
+		s.fitBrowser(r.Context(), view, b.Browse)
+		return b
+	}
+	// The list follows running work so readiness and paused controls come
 	// back when it ends.
 	b.Operation = views.ActivityView{ServerID: view.ID, Admin: d.Admin, Tab: "backups", SelectedID: r.URL.Query().Get("operation"),
 		Archives: d.Admin && can(view, authz.BackupsRead)}
@@ -57,14 +67,6 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 		b.LastFailed = last
 	}
 	if b.Admin && b.CanRead {
-		if id := r.URL.Query().Get("browse"); id != "" {
-			b.Browse = s.backupBrowser(r, view.ID, id, s.archiveAccess(r.Context(), request, view.ID))
-			b.Browse.ServerName, b.Browse.CanRestore = view.DisplayName, restoreOffered(view, d.DiscoveryUnavailable) && !d.UndoBlocked
-			b.Browse.RestorePaused = b.Active || d.UndoBlocked
-			b.Browse.Warn, b.Browse.Running = b.Warn, b.Running
-			s.fitBrowser(r.Context(), view, b.Browse)
-			return b
-		}
 		s.readBackups(r, &b)
 		if !b.Blocked {
 			b.Fits = s.backupFits(r.Context(), view, b.Backups)
