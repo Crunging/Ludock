@@ -338,7 +338,7 @@ templ PlayerLists(v PlayerListsView) {
 				<form class="player-add" hx-post={ playerActionURL(v.ServerID, games.Allow) } hx-target="#player-lists-body" hx-swap="outerHTML">
 					<label>
 						Player name
-						<input type="text" name="player" required maxlength="16" pattern={ v.Moderation.Pattern() } autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="player-add-help" disabled?={ !v.Running }/>
+						<input type="text" name="player" required pattern={ v.Moderation.Pattern() } autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="player-add-help" disabled?={ !v.Running }/>
 					</label>
 					<button type="submit" class="secondary-btn" disabled?={ !v.Running } data-busy-label="Adding…">Add to allowlist</button>
 					<p class="muted" id="player-add-help">Their Minecraft name: letters, digits, and _, up to 16.</p>
