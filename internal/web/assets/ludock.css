@@ -1032,7 +1032,6 @@ td > .cancel-form { display: block; margin-top: 6px; }
 .file-row__select { display: none; width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--brand); }
 .file-manager[data-selecting] .file-row__select { display: block; }
 .file-manager[data-selecting] .file-toolbar [data-file-select-mode] { display: none; }
-.file-list__name-header { display: flex; align-items: center; gap: 10px; }
 .file-selection { display: grid; gap: 10px; }
 .file-selection-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;

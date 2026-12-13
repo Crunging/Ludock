@@ -748,7 +748,8 @@ test("selecting several entries and deleting them", async ({ page, ownServer }) 
   await expect(bar).toBeHidden();
   expect(readdirSync(folder)).toEqual(["latest.log"]);
 
-  // Select all picks every entry shown; Cancel clears the selection.
+  // A phone hides the column headings. Select all still works.
+  await page.setViewportSize({ width: 375, height: 812 });
   await page.getByRole("button", { name: "Select" }).click();
   await page.getByRole("checkbox", { name: "Select all shown" }).check();
   await expect(bar).toContainText("1 selected");
