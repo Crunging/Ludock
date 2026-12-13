@@ -58,7 +58,8 @@ async function gameConsole(context, id, observer) {
           reply = failure ? "ERROR: " + failure.data : stdin.data;
           return true;
         }
-        let logs = "\n" + plain(await observer.logs(since));
+        // The console can still be streaming older log lines when the reply arrives.
+        let logs = "\n" + plain(await observer.logs());
         const fragments = [];
         for (const m of output.filter(m => m.type === "stdout" || m.type === "stderr")) {
           const data = plain(m.data);
