@@ -1,0 +1,3 @@
+/internal/web/views/*_templ.go
+/internal/web/assets/vendor/*.js
+/internal/web/assets/vendor/*.css
