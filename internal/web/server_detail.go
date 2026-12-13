@@ -90,6 +90,9 @@ func (s *Server) detail(r *http.Request, request *Request, id, tab string, optio
 	if slices.ContainsFunc(d.Tabs, func(item views.DetailTab) bool { return item.ID == tab }) {
 		d.Tab = tab
 	}
+	if d.Tab == "backups" || d.Tab == "update" {
+		d.PlayerWarning = playerWarning(view.Container)
+	}
 	return d, nil
 }
 
@@ -290,9 +293,6 @@ func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Req
 		return
 	}
 	d.Operation = r.URL.Query().Get("operation")
-	if d.Tab == "backups" {
-		d.Backups.BackupPlayers = backupPlayers(d.Row.Server.Container)
-	}
 	// The work this header last showed has ended: tabs paused by it, such
 	// as Backups, catch up.
 	// So do they when an earlier restore's undo became blocked or unblocked.

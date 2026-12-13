@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { request } from "node:http";
 import { join } from "node:path";
-import { test, expect, asAdmin, admin, openServer, serverRow, expectOperationSucceeded, confirmLudockUpdate, fake } from "./fixtures.mjs";
+import { test, expect, asAdmin, admin, openServer, serverRow, expectOperationSucceeded, confirmLudockUpdate, fake, dockerAction } from "./fixtures.mjs";
 
 asAdmin();
 
@@ -54,6 +54,7 @@ async function update(page, server) {
 // setup: Ludock recreates the container through Docker alone.
 test("updating a server's image, then finding it current", async ({ page, ownServer }) => {
   await registry(ownServer.image, { id: "sha256:" + "1".repeat(64) });
+  await dockerAction(ownServer.container, "stop");
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Update" }).click();
   // Not checked yet, nothing says an update is waiting.
@@ -66,6 +67,11 @@ test("updating a server's image, then finding it current", async ({ page, ownSer
   await expect(form.locator(".disclosure").first()).toContainText("including unnamed ones");
   await expect(form.getByLabel("Back up first")).toBeChecked();
   await expect(form.getByLabel("Update even if the image is already up to date")).toBeHidden();
+  const warn = form.getByLabel("Warn players and wait 1 minute");
+  await expect(warn).toBeHidden();
+  await dockerAction(ownServer.container, "start");
+  await expect(warn).toBeVisible();
+  await expect(warn).toBeChecked();
   // Cancelling the confirmation starts nothing.
   await form.getByRole("button", { name: "Update server" }).click();
   const confirm = page.getByRole("dialog", { name: `Update ${ownServer.name}?` });
