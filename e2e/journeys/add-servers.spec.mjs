@@ -160,9 +160,10 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".server-row")).toHaveCount(4);
   await expect(friend.getByText("No servers shared with you yet")).toBeVisible();
-  await page.goto(logs);
-  await expect(page.locator(".server-state")).toHaveText("Removed from Ludock");
-  await expect(page.getByRole("alert")).toContainText("This server was removed from Ludock.");
+  const saved = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
+  await saved.goto(logs);
+  await expect(saved.locator(".server-state")).toHaveText("Removed from Ludock");
+  await expect(saved.getByRole("alert")).toContainText("This server was removed from Ludock.");
   // The friend's share waits for the server, out of sight meanwhile.
   await page.goto("/users");
   await expect(page.locator(".user-row", { hasText: "friend1" })).toContainText("Nothing shared yet");
@@ -178,6 +179,10 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   await add.click();
   await expect(panel.getByRole("status")).toContainText("Added satisfactory.");
   await expect(serverRow(friend, "satisfactory")).toBeVisible();
+
+  await saved.getByRole("link", { name: "Reload" }).click();
+  await expect(saved.getByRole("link", { name: "Logs", exact: true })).toHaveAttribute("aria-current", "page");
+  await saved.close();
 
   // A server Ludock found by itself can be removed too, and its game is
   // suggested when it is offered again.
