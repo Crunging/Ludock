@@ -125,11 +125,7 @@ func serve() int {
 		log.Error(startupError(err, "Could not prepare initial setup. Check LUDOCK_SETUP_CODE."))
 		return 1
 	}
-	services, err := app.New(cfg, database, setup)
-	if err != nil {
-		log.Error(startupError(err, "Could not start Ludock's services."))
-		return 1
-	}
+	services := app.New(cfg, database, setup)
 	services.SelfUpdate.Version, services.SelfUpdate.PutBack = version, putBack
 	accounts := services.Auth
 	server := &web.Server{App: services, DB: database, Auth: accounts, ClientIP: services.ClientIP, Docker: services.Docker.Ping, Version: version}

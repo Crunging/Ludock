@@ -46,10 +46,7 @@ func newPagesWith(t *testing.T, mounts []docker.MountPoint) *pages {
 	t.Cleanup(func() { engine.Close() })
 	dockerID := engine.AddContainer(fakedocker.GameOptions{Name: "valheim", Image: "lloesche/valheim-server", Mounts: mounts})
 	d := dbtest.Open(t)
-	services, err := app.New(config.Config{DockerSocket: engine.Socket}, d, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	services := app.New(config.Config{DockerSocket: engine.Socket}, d, nil)
 	if _, err := services.Servers.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}

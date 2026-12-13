@@ -185,10 +185,7 @@ func TestOldDockerEngineSaysSo(t *testing.T) {
 	t.Cleanup(func() { engine.Close() })
 	engine.APIVersion = "1.43"
 	d := dbtest.Open(t)
-	services, err := app.New(config.Config{DockerSocket: engine.Socket}, d, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	services := app.New(config.Config{DockerSocket: engine.Socket}, d, nil)
 	p := &pages{t: t, engine: engine, app: services}
 	p.web = &Server{App: services, DB: d, Auth: services.Auth, ClientIP: services.ClientIP, Docker: services.Docker.Ping}
 	p.handler = p.web.Handler()
