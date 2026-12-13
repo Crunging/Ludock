@@ -57,6 +57,7 @@ type ServerDetail struct {
 	Now             int64
 	Activity        ActivityView
 	Backups         BackupsView
+	PlayerWarning   PlayerWarning
 	Schedules       SchedulesView
 	// Recreate opens the update tab with "Update even if the image is already up to date" ticked.
 	Recreate bool
@@ -234,10 +235,10 @@ templ DetailLive(d ServerDetail) {
 	{{ server := d.Row.Server }}
 	<div
 		id="detail-live"
-		if d.Tab == "backups" && !d.DiscoveryUnavailable && server.BindingStatus == identity.StatusActive {
-			data-disconnect={ DisconnectNote(d.Backups.Running) }
-			data-state-since={ strconv.FormatInt(d.Backups.StateSince, 10) }
-			if d.Backups.Warn {
+		if (d.Tab == "backups" || d.Tab == "update") && !d.DiscoveryUnavailable && server.BindingStatus == identity.StatusActive {
+			data-disconnect={ DisconnectNote(d.PlayerWarning.Running) }
+			data-state-since={ strconv.FormatInt(d.PlayerWarning.StateSince, 10) }
+			if d.PlayerWarning.Warn {
 				data-warn-players={ confirmOptions([]ConfirmOption{WarnOption}) }
 			}
 		}

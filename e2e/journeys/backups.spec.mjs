@@ -117,6 +117,18 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(restore.getByText("The name must match exactly, including capitals and spaces.")).toBeVisible();
   await typed.fill(ownServer.name);
   await expect(restore.getByText("The name must match exactly, including capitals and spaces.")).toBeHidden();
+  // A restart outside Ludock keeps the typed name and warning choice.
+  const warn = restore.getByLabel("Warn players and wait 1 minute");
+  const disconnect = restore.getByText("Connected players will be disconnected.");
+  await warn.uncheck();
+  await dockerAction(ownServer.container, "stop");
+  await expect(warn).toBeHidden();
+  await expect(disconnect).toBeHidden();
+  await dockerAction(ownServer.container, "start");
+  await expect(disconnect).toBeVisible();
+  await expect(warn).toBeVisible();
+  await expect(warn).not.toBeChecked();
+  await expect(typed).toHaveValue(ownServer.name);
   // A rename while the form is open needs the new name as the page shows it.
   await fake("/fake/recreate", { container: ownServer.container, label: `ludock.name=${ownServer.name}   world` });
   ownServer.name += " world";

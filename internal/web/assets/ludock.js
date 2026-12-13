@@ -105,6 +105,27 @@
     return new Promise(function (resolve) { showConfirm(dialog, request, resolve); });
   };
 
+  // Either response can arrive first. Zero means the time is unknown.
+  function playerStatus(controls) {
+    var live = document.querySelector("#detail-live[data-disconnect]");
+    if (live && Number(live.dataset.stateSince) >= Number(controls.dataset.stateSince)) return live;
+  }
+
+  document.addEventListener("htmx:after:swap", function () {
+    var choice = document.querySelector("fieldset[data-warn-choice]");
+    var live = choice && playerStatus(choice);
+    if (!live) return;
+    choice.disabled = choice.hidden = !live.dataset.warnPlayers;
+    var form = choice.form, note = form.querySelector("[data-player-disconnect]");
+    var message = live.dataset.disconnect;
+    if (note) {
+      note.hidden = !message;
+      note.textContent = message;
+    } else if (form.dataset.updateDetail != null) {
+      form.dataset.confirmDetail = (message ? message + " " : "") + form.dataset.updateDetail;
+    }
+  });
+
   // hx-confirm asks in the page's own dialog instead of the browser's. htmx
   // has built the request by then, so a ticked option joins its body.
   var confirming = null;
@@ -116,11 +137,9 @@
     var detail = elt.getAttribute("data-confirm-detail") || "", options = [];
     try {
       options = JSON.parse(elt.getAttribute("data-confirm-options") || "[]") || [];
-      // Either response can arrive first. Zero means the time is unknown,
-      // as when Docker reports that the game is restarting.
       var backup = elt.closest("[data-backup-disconnect]");
-      var live = backup && document.querySelector("#detail-live[data-disconnect]");
-      if (live && Number(live.dataset.stateSince) >= Number(backup.dataset.stateSince)) {
+      var live = backup && playerStatus(backup);
+      if (live) {
         var note = backup.dataset.backupDisconnect;
         if (note && detail.endsWith(note)) detail = detail.slice(0, -note.length).trimEnd();
         if (live.dataset.disconnect) detail += " " + live.dataset.disconnect;

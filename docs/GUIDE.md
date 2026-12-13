@@ -464,11 +464,15 @@ knows, such as "2 players are online and will be disconnected.", including
 for games it can count but not message. **Create backup**, a restore, and the
 **Update** tab say that connected players will be disconnected. When the
 server is running and the game can message its players, all five offer
-**Warn players and wait 1 minute**, ticked by default. Ludock checks who is
-online when the work starts (for an update, once the new image is downloaded;
-for a restore, once the backup is checked). If someone is on, or Ludock can't
-tell, it tells players in the game, waits the minute (shown in **Activity**),
-then goes ahead. If nobody is on, it goes ahead at once, and **Activity** says
+**Warn players and wait 1 minute**, ticked by default. If the game stops
+while you have the restore or update form open, the option disappears.
+When the game starts again, your choice comes back.
+
+Ludock checks who is online when the work starts. For an update, it checks
+after downloading the new image. For a restore, it checks after verifying
+the backup. If anyone is online or Ludock can't tell, it warns players in
+the game and waits a minute. You can follow the wait in **Activity**.
+If nobody is on, it goes ahead at once, and **Activity** says
 nobody was online. A server that keeps restarting has no game to warn or ask
 to save, so its work goes ahead at once and **Activity** says so.
 

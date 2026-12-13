@@ -83,7 +83,7 @@ func (s *Server) backupFolder(w http.ResponseWriter, r *http.Request, request *R
 	browser := s.backupBrowser(r, id, r.PathValue("backup"), s.archiveAccess(r.Context(), request, id))
 	browser.RestorePaused = snapshot.Server.ActiveOperation != nil || s.undoBlocked(r.Context(), id)
 	browser.CanRestore = !browser.RestorePaused && restoreOffered(snapshot.Server, snapshot.DiscoveryUnavailable)
-	browser.BackupPlayers = backupPlayers(snapshot.Server.Container)
+	browser.PlayerWarning = s.playerWarning(r.Context(), id, snapshot.Server.Container)
 	s.fitBrowser(r.Context(), snapshot.Server, browser)
 	// Tabs opened before the upgrade swap just the rows.
 	if htmxTarget(r) == "backup-folder" {

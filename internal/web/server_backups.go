@@ -25,8 +25,13 @@ import (
 	"github.com/Crunging/Ludock/internal/web/views"
 )
 
-func backupPlayers(c servers.Container) views.BackupPlayers {
-	return views.BackupPlayers{Running: c.State == "running", Warn: warnOffer(c), StateSince: c.StateSince}
+func (s *Server) playerWarning(ctx context.Context, id string, c servers.Container) views.PlayerWarning {
+	// Docker reports running between crashes. The first exit dates the
+	// loop, so an older form yields to it and a later recovery wins.
+	if s.App.Servers.Restarting(ctx, id, c) {
+		return views.PlayerWarning{StateSince: c.DownSince}
+	}
+	return views.PlayerWarning{Running: c.State == "running", Warn: warnOffer(c), StateSince: c.StateSince}
 }
 
 // backupsView reads the backups tab. Archive history is local metadata and
@@ -38,7 +43,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 		CanRestore: can(view, authz.BackupsRestore), CanDelete: can(view, authz.BackupsDelete),
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable || d.UndoBlocked, Gone: view.BindingStatus == identity.StatusMissing && !d.DiscoveryUnavailable,
 		Active: view.ActiveOperation != nil, LatestBackup: view.LatestBackup, NoData: view.NoDataFolders && view.FolderProblem == nil, BindingRevision: view.BindingRevision,
-		BackupPlayers: backupPlayers(view.Container), DeletedOnStop: view.AutoRemove}
+		PlayerWarning: d.PlayerWarning, DeletedOnStop: view.AutoRemove}
 	if view.Refuses(ops.KindBackup) || d.UndoBlocked {
 		b.CanCreate = false
 	}
@@ -51,7 +56,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 		b.Browse = s.backupBrowser(r, view.ID, id, s.archiveAccess(r.Context(), request, view.ID))
 		b.Browse.RestorePaused = b.Active || d.UndoBlocked
 		b.Browse.CanRestore = !b.Browse.RestorePaused && restoreOffered(view, d.DiscoveryUnavailable)
-		b.Browse.BackupPlayers = b.BackupPlayers
+		b.Browse.PlayerWarning = b.PlayerWarning
 		s.fitBrowser(r.Context(), view, b.Browse)
 		return b
 	}
@@ -216,7 +221,7 @@ func (s *Server) backupPreflight(w http.ResponseWriter, r *http.Request, request
 	}
 	view := views.ReadinessView{ServerID: id, Admin: request.User().Role == db.RoleAdmin}
 	if err == nil {
-		view.ServerName, view.BackupPlayers = resolved.Container.DisplayName, backupPlayers(resolved.Container)
+		view.ServerName, view.PlayerWarning = resolved.Container.DisplayName, s.playerWarning(r.Context(), id, resolved.Container)
 		// Asked again, a mount found earlier is looked for at the next backup.
 		if r.URL.Query().Has("again") {
 			s.App.Backups.ForgetHostMount(resolved.Logical.ID)
@@ -528,7 +533,7 @@ func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Re
 	u := views.UpdateView{ServerID: id, ServerName: view.DisplayName, CanBackup: canBeBackedUp(view) && can(view, authz.BackupsCreate) && !d.UndoBlocked,
 		NoData: view.NoDataFolders && view.FolderProblem == nil, BackupBlocked: view.BackupProblem != nil,
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable || d.UndoBlocked, Gone: view.BindingStatus == identity.StatusMissing && !d.DiscoveryUnavailable,
-		Active: view.ActiveOperation != nil, Recreate: r.URL.Query().Get("recreate") == "1", Warn: warnOffer(view.Container), Running: view.Container.State == "running",
+		Active: view.ActiveOperation != nil, Recreate: r.URL.Query().Get("recreate") == "1",
 		DeletedOnStop: view.Refuses(ops.KindUpdate), Removed: d.Removed, UnrecognizedImage: view.UnrecognizedImage}
 	resolved, _, err := s.resolveFresh(r, request, id, capability)
 	if err == nil {
@@ -542,6 +547,7 @@ func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Re
 		result.UpdatesOnStart = result.UpdatesOnStart && !resolved.Container.Refuses(ops.KindRestart)
 		if _, err = s.recheckAdminCapability(r, request, id, capability); err == nil {
 			u.Capability = &result
+			u.PlayerWarning = s.playerWarning(r.Context(), id, resolved.Container)
 			u.ChecksOff = !s.App.Checks.Enabled(r.Context())
 			u.Check = s.App.Checks.Status(r.Context(), id, resolved.Container.ID)
 		}
