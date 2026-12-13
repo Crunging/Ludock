@@ -54,7 +54,7 @@ func (s *Server) consolePage(w http.ResponseWriter, r *http.Request, request *Re
 		c.Quick = nil
 	}
 	if slices.Contains(c.Modes, c.Mode) && c.BindingActive && (c.Mode == "logs" || c.Running) {
-		c.Socket = "/ws/console/" + view.ID + "?mode=" + c.Mode
+		c.Socket = "/ws/console/" + view.ID + "?mode=" + c.Mode + "&status=1"
 	}
 	page := s.page(r, request, view.DisplayName+" console")
 	page.Console = true

@@ -511,6 +511,9 @@ the button says **Logs**.
 - **Shell**: commands run inside the container, for administrators. Each gets
   60 seconds, and the image needs `/bin/sh` and `timeout`.
 
+While you're connected, the badge beside the server name updates when the
+game starts or stops, even if you pause the logs.
+
 Network consoles (RCON, WebRCON, Telnet) need the console turned on in the
 game. Ludock finds its password in the variables images usually use, such as
 `RCON_PASSWORD`, `ADMIN_PASSWORD`, or `TELNET_PASSWORD`, and for Minecraft and
