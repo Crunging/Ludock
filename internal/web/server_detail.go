@@ -279,7 +279,8 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 }
 
 func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Request) {
-	tab := r.URL.Query().Get("tab")
+	query := r.URL.Query()
+	tab := query.Get("tab")
 	d, err := s.detail(r, request, r.PathValue("id"), tab, servers.SnapshotOptions{})
 	// If access ended, the whole page or tab that lost access has to go.
 	if htmxTarget(r) == "detail-live" && (authz.Hidden(err) || err == nil && tab != "" && tab != d.Tab) {
@@ -289,16 +290,24 @@ func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Req
 		s.fail(w, r, request, err)
 		return
 	}
-	d.Operation = r.URL.Query().Get("operation")
-	// The work this header last showed has ended: tabs paused by it, such
-	// as Backups, catch up.
-	// So do they when an earlier restore's undo became blocked or unblocked.
-	was := r.URL.Query().Get("active")
-	if (was != "" && (d.Row.Server.ActiveOperation == nil || d.Row.Server.ActiveOperation.ID != was)) ||
-		(r.URL.Query().Has("blocked") && r.URL.Query().Get("blocked") != strconv.FormatBool(d.UndoBlocked)) {
+	d.Operation = query.Get("operation")
+	server := &d.Row.Server
+	was := query.Get("active")
+	ended := was != "" && (server.ActiveOperation == nil || server.ActiveOperation.ID != was)
+	if ended || (query.Has("blocked") && query.Get("blocked") != strconv.FormatBool(d.UndoBlocked)) {
 		w.Header().Set("HX-Trigger", "operation-finished")
 	}
-	render(w, r, http.StatusOK, views.DetailUpdate(*d))
+	// Replace the progress panel with its result in this response. An older
+	// poll still in flight can then only update the detached panel.
+	var finished *views.ActivityView
+	if ended && was == d.Operation && (d.Tab == "activity" || d.Tab == "backups") {
+		a := views.ActivityView{ServerID: server.ID, SelectedID: was, Tab: d.Tab, Archives: d.Admin && can(server, authz.BackupsRead)}
+		s.selectOperation(r, &a)
+		if a.Selected != nil && !views.ActiveStatus(a.Selected.Status) {
+			finished = &a
+		}
+	}
+	render(w, r, http.StatusOK, views.DetailUpdate(*d, finished))
 }
 
 func (s *Server) detailOverview(w http.ResponseWriter, r *http.Request, request *Request) {
