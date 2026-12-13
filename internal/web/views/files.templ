@@ -243,7 +243,7 @@ templ FilesPage(page Page, f FilesView) {
 					<form class="file-selection" id="file-selection" method="get" action={ templ.SafeURL("/files/" + f.ServerID + "/download-selection") }>
 						<input type="hidden" name="root" value={ f.Root.ID }/>
 						<input type="hidden" name="path" value={ f.Path }/>
-						<div class="file-selection-bar" data-selection-bar hidden>
+						<div class="file-selection-bar" data-selection-bar data-max-entries={ intText(files.MaxSelection) } data-max-name-bytes={ intText(files.MaxSelectionBytes) } hidden>
 							<span role="status" data-selection-count>0 selected</span>
 							<div class="file-selection-bar__actions">
 								<button class="secondary-btn" type="submit" disabled data-selection-action>Download</button>

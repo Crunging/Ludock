@@ -263,7 +263,7 @@ use. Ludock ignores invalid addresses. Choose **Check saved address** or
 | Folder upload | 32 folders deep below the folder you upload into |
 | Text preview and editing | 512 KiB; larger or binary files download instead |
 | Unpacking an archive | 20 GiB, 100,000 entries, 64 nested folders, and 100 times the archive's size plus 1 MiB; 30 minutes |
-| Selection | 500 entries of one folder |
+| Selection | 500 entries in one folder, with up to 16 KiB of names in total |
 | Folder listing | 10,000 entries |
 | Upload or download | 30 minutes, or 30 seconds without data for an upload |
 | Other file actions | 55 seconds |
