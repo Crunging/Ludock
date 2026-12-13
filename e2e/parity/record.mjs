@@ -268,6 +268,8 @@ export async function record({ page, line, observer, ready, bot, commandsBin, fi
   if (bot && /ban/i.test(moderation)) {
     await page.goto(detail);
     await bot.join(player, terminal);
+    // Real clients exercise automatic polling on first join. Refresh the panel on rejoin.
+    if (recipe.players) expect(await terminal.send(recipe.players, listFromLog)).toContain(player);
     await populated([player]);
     await moderate("ban", player, []);
     if (await lists.count()) {
