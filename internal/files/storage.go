@@ -574,10 +574,14 @@ func (s *Service) Mkdir(ctx context.Context, target Target, rootID, parent, name
 	return err
 }
 
+func invalidDeleteType(kind string) bool {
+	return kind != "file" && kind != "directory" && kind != "symlink"
+}
+
 // Delete removes a file or folder. A failed change, here and in Mkdir and
 // Rename, may still be running when Docker is unavailable, so its helper is
 // removed before returning.
-func (s *Service) Delete(ctx context.Context, target Target, rootID, relative string, assertAccess func() error) error {
+func (s *Service) Delete(ctx context.Context, target Target, rootID, relative, kind string, assertAccess func() error) error {
 	root, normalized, err := resolve(target, rootID, relative)
 	if err != nil {
 		return err
@@ -585,11 +589,14 @@ func (s *Service) Delete(ctx context.Context, target Target, rootID, relative st
 	if normalized == "" {
 		return Error("ROOT_MUTATION", 400)
 	}
+	if invalidDeleteType(kind) {
+		return launch.ErrTypeChanged
+	}
 	access, err := s.Acquire(ctx, target, root, false, assertAccess)
 	if err != nil {
 		return err
 	}
-	_, err = access.request(ctx, helper.FileRequest{Operation: "delete", Root: root.Path, Path: normalized}, nil, nil)
+	_, err = access.request(ctx, helper.FileRequest{Operation: "delete", Root: root.Path, Path: normalized, DeleteTypes: []string{kind}}, nil, nil)
 	access.Cleanup(err != nil)
 	return err
 }

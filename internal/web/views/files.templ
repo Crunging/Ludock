@@ -239,7 +239,7 @@ templ FilesPage(page Page, f FilesView) {
 								<button class="secondary-btn" type="submit" disabled data-selection-action>Download</button>
 								if f.CanManage {
 									<button class="secondary-btn" type="button" disabled data-selection-action data-selection-blocked?={ f.Blocked } hx-get={ "/fragments/files/" + f.ServerID + "/move" } hx-include="#file-selection" hx-target="#file-dialog">Move…</button>
-									<button class="secondary-btn secondary-btn--danger" type="button" disabled data-selection-action data-selection-blocked?={ f.Blocked } hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=delete-selection" } hx-include="#file-selection" hx-target="#file-dialog">Delete…</button>
+									<button class="secondary-btn secondary-btn--danger" type="button" disabled data-delete-selection data-selection-action data-selection-blocked?={ f.Blocked } hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=delete-selection" } hx-include="#file-selection" hx-target="#file-dialog">Delete…</button>
 								}
 								<button class="secondary-btn" type="button" data-file-select-mode>Cancel</button>
 							</div>
@@ -308,7 +308,7 @@ templ FileList(f FilesView) {
 					<div class="file-row__name">
 						// A morph can reuse a checked box for another row or a folder that replaced a file.
 						{{ pickID := "pick-" + int64Text(f.BindingRevision) + "-" + entry.Type + "-" + url.QueryEscape(entry.Name) }}
-						<input id={ pickID } class="file-row__select" type="checkbox" name="name" value={ entry.Name } aria-label={ "Select " + entry.Name } data-file-select/>
+						<input id={ pickID } class="file-row__select" type="checkbox" name="name" value={ entry.Name } aria-label={ "Select " + entry.Name } data-file-select={ entry.Type }/>
 						@fileIcon(entry.Type)
 						switch entry.Type {
 							case "directory":

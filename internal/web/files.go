@@ -350,10 +350,10 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 			err = s.App.Files.Rename(action.Ctx, target, root, path, name, action.Assert)
 			message, details["newName"] = "Renamed “"+d.Name+"” to “"+name+"”.", name
 		case "delete":
-			err = s.App.Files.Delete(action.Ctx, target, root, path, action.Assert)
+			err = s.App.Files.Delete(action.Ctx, target, root, path, d.Type, action.Assert)
 			message = "Deleted “" + d.Name + "”."
 		case "delete-selection":
-			err = s.App.Files.DeleteSelection(action.Ctx, target, root, path, d.Names, action.Assert)
+			err = s.App.Files.DeleteSelection(action.Ctx, target, root, path, d.Names, strings.Split(d.Type, ","), action.Assert)
 			message, details["names"] = "Deleted "+views.ItemCount(len(d.Names))+".", d.Names
 		case "unpack":
 			// The reserve is the backup setting restores keep on game disks; it
@@ -382,6 +382,9 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 			subject = "the selected items"
 		}
 		s.fileOutcome(w, r, request, action, err, fileAudit[kind], details, message, subject, func(message string) templ.Component {
+			if apperr.Is(err, "FILE_TYPE_CHANGED") {
+				return views.FileChangeExpired(message)
+			}
 			d.Error = message
 			return views.FileActionDialog(d)
 		})

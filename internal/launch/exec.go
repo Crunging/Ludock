@@ -24,6 +24,7 @@ var (
 	ErrUnsafe      = apperr.New("UNSAFE_OR_CHANGED_FILE_PATH", 409, "The path changed, is unsafe, or cannot be accessed")
 	ErrNameTaken   = apperr.New("FILE_NAME_TAKEN", 409, "A file or folder with that name already exists")
 	ErrFileChanged = apperr.New("FILE_CHANGED", 409, "The file changed since you opened it, so your edit was not saved. Copy your text, then reopen the file to see the new version.")
+	ErrTypeChanged = apperr.New("FILE_TYPE_CHANGED", 409, "A file, folder or link has been replaced. Refresh the folder and check your selection before deleting.")
 	ErrOutputLimit = apperr.New("FILE_OUTPUT_LIMIT", 409, "The file change failed")
 	ErrUpload      = apperr.New("FILE_UPLOAD_FAILED", 400, "The file change failed")
 )
@@ -48,6 +49,7 @@ var fileErrors = &ExecErrors{Timeout: ErrTimeout, Failed: ErrFailed, Unsafe: Err
 	helper.FileACLNotKept:  apperr.New("ACL_NOT_KEPT", 409, "The file wasn’t replaced: Ludock couldn’t keep its access control list, so the new file would have had wider permissions."),
 	helper.FileNotFolder:   apperr.New("NOT_A_FOLDER", 409, "A file has the name of a folder this goes in, so it wasn’t uploaded."),
 	helper.FileIsFolder:    apperr.New("IS_A_FOLDER", 409, "A folder has this name, so the file wasn’t uploaded."),
+	helper.FileTypeChanged: ErrTypeChanged,
 	helper.FileFolderInUse: apperr.New("FOLDER_IN_USE", 409, "The files were deleted, but a folder couldn’t be removed because something in it is still in use, usually by the running game. Stop the server, or delete it again later."),
 	helper.FileArchiveDeep: apperr.New("ARCHIVE_TOO_DEEP", 409, "The archive wasn’t unpacked: its files would sit deeper than Files can open. Move it to a folder nearer the top and unpack it there."),
 	// A 5xx status reports the result as unconfirmed.

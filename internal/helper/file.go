@@ -34,6 +34,8 @@ type FileRequest struct {
 	List bool `json:"list,omitempty"`
 	// Paths are the entries of one folder that a selection acts on.
 	Paths []string `json:"paths,omitempty"`
+	// DeleteTypes holds the entry types shown when deleting Path or each of Paths.
+	DeleteTypes []string `json:"deleteTypes,omitempty"`
 	// Mounts are the nested mounts the helper has, which a move can't cross.
 	Mounts []string `json:"mounts,omitempty"`
 	// Reserve is the free space an unpack leaves.
@@ -123,6 +125,7 @@ const (
 	// the folder, which still holds a file something has open: FUSE and NFS
 	// keep such a file under a hidden name until it is closed.
 	FileFolderInUse = 24
+	FileTypeChanged = 25
 )
 
 type fileHelper struct {
@@ -438,11 +441,43 @@ func (h *fileHelper) archiveLink(file fd, relative string, info *unix.Stat_t) er
 	return err
 }
 
+func entryType(info *unix.Stat_t) string {
+	switch {
+	case isDir(info):
+		return "directory"
+	case isSymlink(info):
+		return "symlink"
+	case isRegular(info):
+		return "file"
+	}
+	return ""
+}
+
+// Check the type before deleting any of the selection, and again before
+// descending into an entry that may have become a folder in the meantime.
+func (h *fileHelper) entryForChange(parent fd, name string, depth int) (*unix.Stat_t, error) {
+	info, err := lstatAt(parent, name)
+	if err != nil || depth != 0 {
+		return info, err
+	}
+	index, count := 0, 1
+	if h.request.Operation == "delete-paths" {
+		index, count = slices.Index(h.request.Paths, name), len(h.request.Paths)
+	} else if h.request.Operation != "delete" {
+		return info, nil
+	}
+	kinds := h.request.DeleteTypes
+	if len(kinds) != count || index < 0 || kinds[index] == "" || kinds[index] != entryType(info) {
+		return nil, errTypeChanged
+	}
+	return info, nil
+}
+
 func (h *fileHelper) removeEntry(parent fd, name string, depth int) error {
 	if depth > 64 {
 		return errors.New("the directory is too deeply nested")
 	}
-	info, err := lstatAt(parent, name)
+	info, err := h.entryForChange(parent, name, depth)
 	if err != nil {
 		return err
 	}
@@ -508,7 +543,7 @@ func (h *fileHelper) oneMount(parent fd, name string, depth int, count *int) err
 	if *count++; depth > 64 || *count > 1000000 {
 		return errors.New("the folder has too many entries to check")
 	}
-	info, err := lstatAt(parent, name)
+	info, err := h.entryForChange(parent, name, depth)
 	if err != nil {
 		return err
 	}
@@ -708,16 +743,12 @@ func (h *fileHelper) run() error {
 			if h.excludedIn(directory, info) {
 				continue
 			}
-			entry := FileEntry{Name: name, ModifiedAt: mtimeMs(info)}
-			switch {
-			case isSymlink(info):
-				entry.Type = "symlink"
-			case isDir(info):
-				entry.Type = "directory"
-			case isRegular(info):
-				entry.Type, entry.Size = "file", info.Size
-			default:
+			entry := FileEntry{Name: name, ModifiedAt: mtimeMs(info), Type: entryType(info)}
+			if entry.Type == "" {
 				continue
+			}
+			if entry.Type == "file" {
+				entry.Size = info.Size
 			}
 			entries = append(entries, entry)
 		}
@@ -1000,6 +1031,8 @@ func fileExit(err error) int {
 	switch {
 	case errors.Is(err, errNameTaken):
 		return FileNameTaken
+	case errors.Is(err, errTypeChanged):
+		return FileTypeChanged
 	case errors.Is(err, errFileChanged):
 		return FileChanged
 	case errors.Is(err, errArchiveUnsafe):
@@ -1035,6 +1068,7 @@ func fileExit(err error) int {
 var (
 	errNameTaken    = errors.New("the name is in use")
 	errFileChanged  = errors.New("the file changed")
+	errTypeChanged  = errors.New("the entry type changed")
 	errPartial      = errors.New("part of the selection changed")
 	errMounted      = errors.New("the folder is or holds a separate mount")
 	errHoldsRestore = errors.New("the folder holds a restore's stage folder")

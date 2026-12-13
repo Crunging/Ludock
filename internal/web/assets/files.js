@@ -560,6 +560,12 @@
       every.indeterminate = checked > 0 && checked < all.length;
     }
   }
+  bar.addEventListener("htmx:config:request", function (event) {
+    var ctx = event.detail.ctx;
+    if (!ctx.sourceElement.hasAttribute("data-delete-selection")) return;
+    var picked = rows().filter(function (box) { return box.checked; });
+    ctx.request.body.set("type", picked.map(function (box) { return box.dataset.fileSelect; }).join(","));
+  });
   function selecting(on) {
     manager.toggleAttribute("data-selecting", on);
     bar.hidden = !on;
