@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, asAdmin, serverRow, openServer, expectOperationSucceeded, signIn, createUser, shareServer, fake, restoreServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, openServer, expectOperationSucceeded, signIn, createUser, shareServer, fake, dockerAction, restoreServer } from "./fixtures.mjs";
 
 asAdmin();
 
@@ -230,8 +230,15 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   await expect(page.locator("#create-backup")).toBeEnabled();
+  // Docker stops the game after the page loads and starts it again while
+  // the backup folder is open. Only the restore will disconnect players.
+  const actions = page.locator(".detail-actions");
+  await dockerAction(ownServer.container, "stop");
+  await expect(actions.getByRole("button", { name: "Start", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Create backup" }).click();
-  await page.getByRole("dialog", { name: `Back up ${ownServer.name}?` }).getByRole("button", { name: "Create backup" }).click();
+  const backup = page.getByRole("dialog", { name: `Back up ${ownServer.name}?` });
+  await expect(backup.getByLabel("Warn players and wait 1 minute")).toHaveCount(0);
+  await backup.getByRole("button", { name: "Create backup" }).click();
   await expectOperationSucceeded(page);
   await page.getByRole("link", { name: "Dismiss" }).click();
   writeFileSync(level, "today's world");
@@ -250,11 +257,15 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
 
   await expect(page.locator("#backup-folder")).not.toContainText("private-world-target");
   const browseURL = page.url();
+  await dockerAction(ownServer.container, "start");
+  await expect(actions.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   const linkRow = page.locator("#backup-folder .file-row").filter({ has: page.getByRole("button", { name: "Actions for current" }) });
   await linkRow.getByRole("button", { name: "Actions for current" }).click();
   await expect(linkRow.getByRole("link", { name: "Download" })).toHaveCount(0);
   await linkRow.getByRole("button", { name: "Restore…" }).click();
   const restoreLink = page.getByRole("dialog", { name: "Restore the symbolic link “current”?" });
+  await expect(restoreLink).toContainText("Connected players will be disconnected.");
+  await expect(restoreLink.getByLabel("Warn players and wait 1 minute")).toBeChecked();
   await restoreLink.getByLabel("Back up first").uncheck();
   await restoreLink.getByRole("button", { name: "Restore symbolic link" }).click();
   // A folder opened while the restore runs stays open and gets Restore back.

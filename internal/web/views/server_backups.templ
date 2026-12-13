@@ -14,6 +14,11 @@ import (
 	"github.com/Crunging/Ludock/internal/update"
 )
 
+type BackupPlayers struct {
+	Running, Warn bool
+	StateSince    int64
+}
+
 type BackupsView struct {
 	// Operation is a backup or restore the tab follows.
 	Operation            ActivityView
@@ -52,10 +57,7 @@ type BackupsView struct {
 	Keep *backups.Backup
 	// Browse, when set, replaces the tab with one folder of a backup.
 	Browse *BackupBrowser
-	// Warn offers to warn players before a backup or restore.
-	Warn bool
-	// Running: the server is up, so taking it down disconnects whoever is on.
-	Running bool
+	BackupPlayers
 	// LastFailed is the newest backup attempt when it failed or was
 	// interrupted.
 	LastFailed *ops.Job
@@ -124,7 +126,7 @@ templ backupsTabBody(b BackupsView) {
 	<div class="section-heading">
 		<h2>Backups</h2>
 		if b.CanCreate && !b.NoData {
-			@CreateBackupButton(b.ServerID, b.ServerName, false, b.Warn, b.Running)
+			@CreateBackupButton(b.ServerID, b.ServerName, false, b.BackupPlayers)
 		}
 	</div>
 	if b.NoData {
@@ -212,7 +214,7 @@ func backupDetail(running bool) string {
 }
 
 // CreateBackupButton is replaced once readiness is known.
-templ CreateBackupButton(serverID, serverName string, ready, warn, running bool) {
+templ CreateBackupButton(serverID, serverName string, ready bool, players BackupPlayers) {
 	<button
 		id="create-backup"
 		class="primary-btn"
@@ -221,9 +223,11 @@ templ CreateBackupButton(serverID, serverName string, ready, warn, running bool)
 		hx-post={ "/servers/" + serverID + "/backups" }
 		hx-target="#detail-status"
 		hx-confirm={ "Back up " + serverName + "?" }
-		data-confirm-detail={ backupDetail(running) }
+		data-backup-disconnect={ DisconnectNote(players.Running) }
+		data-state-since={ strconv.FormatInt(players.StateSince, 10) }
+		data-confirm-detail={ backupDetail(players.Running) }
 		data-confirm-action="Create backup"
-		if warn {
+		if players.Warn {
 			data-confirm-options={ confirmOptions([]ConfirmOption{WarnOption}) }
 		}
 		data-busy-label="Working…"
@@ -235,8 +239,7 @@ type ReadinessView struct {
 	Admin                bool
 	Preflight            *backups.Preflight
 	Error                string
-	Warn                 bool
-	Running               bool
+	BackupPlayers
 }
 
 // BackupReadiness shows only what stops a backup; a ready server shows
@@ -270,7 +273,7 @@ templ BackupReadiness(r ReadinessView) {
 		</section>
 	}
 	@Partial("#create-backup", "outerHTML") {
-		@CreateBackupButton(r.ServerID, r.ServerName, ready, r.Warn, r.Running)
+		@CreateBackupButton(r.ServerID, r.ServerName, ready, r.BackupPlayers)
 	}
 }
 
@@ -615,8 +618,7 @@ type BackupBrowser struct {
 	// BindingRevision.
 	Fit             backups.Fit
 	BindingRevision int64
-	Warn            bool
-	Running          bool
+	BackupPlayers
 }
 
 // nameList names things in a sentence.
@@ -734,6 +736,8 @@ templ BackupBrowserView(b BackupBrowser) {
 		id="backup-browser"
 		class="file-manager backup-browser"
 		aria-labelledby="backup-browser-title"
+		data-backup-disconnect={ DisconnectNote(b.Running) }
+		data-state-since={ strconv.FormatInt(b.StateSince, 10) }
 		if b.Error == "" {
 			data-restore-paused={ boolText(b.RestorePaused) }
 			hx-get={ b.listingURL(b.Limit) }

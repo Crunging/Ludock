@@ -113,15 +113,28 @@
     var ctx = event.detail.ctx, elt = ctx.sourceElement;
     if (!dialog || !dialog.showModal) return;
     event.preventDefault();
-    var options = [];
+    var detail = elt.getAttribute("data-confirm-detail") || "", options = [];
     try {
-      options = JSON.parse(elt.getAttribute("data-confirm-options") || "[]");
+      options = JSON.parse(elt.getAttribute("data-confirm-options") || "[]") || [];
+      // A game can start or stop while a folder stays open. Use the live
+      // header without reading the archive again or changing an open dialog.
+      var backup = elt.closest("[data-backup-disconnect]");
+      var live = backup && document.querySelector("#detail-live[data-disconnect]");
+      // The readiness check can see a newer start or stop before the header catches up.
+      var since = live && Number(live.dataset.stateSince);
+      if (live && (!since || since >= Number(backup.dataset.stateSince))) {
+        var note = backup.dataset.backupDisconnect;
+        if (note && detail.endsWith(note)) detail = detail.slice(0, -note.length).trimEnd();
+        if (live.dataset.disconnect) detail += " " + live.dataset.disconnect;
+        options = options.filter(function (option) { return option.name !== "warnPlayers"; });
+        if (live.dataset.warnPlayers) options = JSON.parse(live.dataset.warnPlayers).concat(options);
+      }
     } catch (error) {
       options = [];
     }
     var servers = elt.hasAttribute("data-confirm-servers");
     confirming = elt;
-    showConfirm(dialog, { title: ctx.confirm, servers: servers, detail: elt.getAttribute("data-confirm-detail") || "", options: options,
+    showConfirm(dialog, { title: ctx.confirm, servers: servers, detail: detail, options: options,
       action: elt.getAttribute("data-confirm-action"), danger: elt.hasAttribute("data-confirm-danger") }, function (confirmed, ticked) {
       confirming = null;
       // An action in a menu closed the menu; focus returns to its button.

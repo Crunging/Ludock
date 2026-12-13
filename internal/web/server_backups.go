@@ -25,6 +25,10 @@ import (
 	"github.com/Crunging/Ludock/internal/web/views"
 )
 
+func backupPlayers(c servers.Container) views.BackupPlayers {
+	return views.BackupPlayers{Running: c.State == "running", Warn: warnOffer(c), StateSince: c.StateSince}
+}
+
 // backupsView reads the backups tab. Archive history is local metadata and
 // stays available during a Docker outage.
 func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerDetail) views.BackupsView {
@@ -34,7 +38,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 		CanRestore: can(view, authz.BackupsRestore), CanDelete: can(view, authz.BackupsDelete),
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable || d.UndoBlocked, Gone: view.BindingStatus == identity.StatusMissing && !d.DiscoveryUnavailable,
 		Active: view.ActiveOperation != nil, LatestBackup: view.LatestBackup, NoData: view.NoDataFolders && view.FolderProblem == nil, BindingRevision: view.BindingRevision,
-		Warn: warnOffer(view.Container), Running: view.Container.State == "running", DeletedOnStop: view.AutoRemove}
+		BackupPlayers: backupPlayers(view.Container), DeletedOnStop: view.AutoRemove}
 	if view.Refuses(ops.KindBackup) || d.UndoBlocked {
 		b.CanCreate = false
 	}
@@ -47,7 +51,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 		b.Browse = s.backupBrowser(r, view.ID, id, s.archiveAccess(r.Context(), request, view.ID))
 		b.Browse.RestorePaused = b.Active || d.UndoBlocked
 		b.Browse.CanRestore = !b.Browse.RestorePaused && restoreOffered(view, d.DiscoveryUnavailable)
-		b.Browse.Warn, b.Browse.Running = b.Warn, b.Running
+		b.Browse.BackupPlayers = b.BackupPlayers
 		s.fitBrowser(r.Context(), view, b.Browse)
 		return b
 	}
@@ -212,8 +216,7 @@ func (s *Server) backupPreflight(w http.ResponseWriter, r *http.Request, request
 	}
 	view := views.ReadinessView{ServerID: id, Admin: request.User().Role == db.RoleAdmin}
 	if err == nil {
-		view.ServerName, view.Warn = resolved.Container.DisplayName, warnOffer(resolved.Container)
-		view.Running = resolved.Container.State == "running"
+		view.ServerName, view.BackupPlayers = resolved.Container.DisplayName, backupPlayers(resolved.Container)
 		// Asked again, a mount found earlier is looked for at the next backup.
 		if r.URL.Query().Has("again") {
 			s.App.Backups.ForgetHostMount(resolved.Logical.ID)
