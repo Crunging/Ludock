@@ -180,60 +180,64 @@ test("switching a server's tabs keeps the page loaded", async ({ page }) => {
   await expect(page.locator("#create-backup")).toBeEnabled();
 });
 
-test("a later tab wins over following earlier work", async ({ page }) => {
-  await openServer(page, "Survival");
-  // Hold the page that would follow the restart until Backups has opened.
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route(/\?tab=activity&operation=/, async (route) => {
-    await held;
+// Release one request at a time. htmx can still change the tab after Playwright sees the response.
+async function hold(page, url, send) {
+  let capture;
+  const next = new Promise(resolve => { capture = resolve; });
+  // One-shot routes can turn off interception and release the other held requests.
+  await page.route(url, capture);
+  await send();
+  const route = await next;
+  return async () => {
+    await page.evaluate(url => {
+      window.handled = new Promise(resolve => {
+        document.addEventListener("htmx:finally:request", function done(event) {
+          const response = event.detail.ctx.response;
+          if (response?.raw.url !== url) return;
+          document.removeEventListener("htmx:finally:request", done);
+          resolve(response.status);
+        });
+      });
+    }, route.request().url());
     await route.continue();
-  });
-  const follow = page.waitForRequest(/\?tab=activity&operation=/);
-  await page.locator(".detail-actions").getByRole("button", { name: "Restart" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Restart server" }).click();
-  await follow;
-  await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
+    expect(await page.evaluate(() => window.handled)).toBe(200);
+    await page.unroute(url, capture);
+  };
+}
+
+test("a later tab wins over following earlier work", async ({ page, stoppedServer: server }) => {
+  await openServer(page, server.name);
+  const follow = await hold(page, /\?tab=activity&operation=/,
+    () => page.locator(".detail-actions").getByRole("button", { name: "Start", exact: true }).click());
+  const backups = page.locator(".section-tabs").getByRole("link", { name: "Backups" });
+  const openBackups = await hold(page, /\?tab=backups$/, () => backups.click());
+
+  // The old target is still connected until Backups answers.
+  await follow();
+  await expect(page.locator("#overview-live")).toBeVisible();
+  await openBackups();
   await expect(page).toHaveURL(/\?tab=backups$/);
-  await expect(page.locator(".section-tabs").getByRole("link", { name: "Backups" })).toHaveAttribute("aria-current", "page");
-  const followed = page.waitForResponse(/\?tab=activity&operation=/);
-  release();
-  await followed;
-  await page.waitForTimeout(300);
-  await expect(page).toHaveURL(/\?tab=backups$/);
-  await expect(page.locator(".section-tabs").getByRole("link", { name: "Backups" })).toHaveAttribute("aria-current", "page");
-  await page.unroute(/\?tab=activity&operation=/);
-  // Let the restart finish before the next journey.
-  await expect(page.locator(".detail-actions").getByRole("button", { name: "Restart" })).toBeEnabled({ timeout: 45_000 });
+  await expect(backups).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#create-backup")).toBeEnabled();
 });
 
-test("a tab opened while an action is sending stays open", async ({ page }) => {
-  await openServer(page, "Survival");
+test("a tab opened while an action is sending stays open", async ({ page, stoppedServer: server }) => {
+  await openServer(page, server.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
-  await expect(page.locator("#create-backup")).toBeEnabled();
-  // Hold the backup request until the user has moved to Activity.
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  await page.route(/\/backups$/, async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    await held;
-    await route.continue();
-  });
-  const sent = page.waitForRequest((request) => request.method() === "POST" && /\/backups$/.test(request.url()));
   await page.getByRole("button", { name: "Create backup" }).click();
-  await page.getByRole("dialog", { name: "Back up Survival?" }).getByRole("button", { name: "Create backup" }).click();
-  await sent;
-  await page.locator(".section-tabs").getByRole("link", { name: "Activity" }).click();
+  const dialog = page.getByRole("dialog", { name: `Back up ${server.name}?` });
+  const backup = await hold(page, `/servers/${server.id}/backups`,
+    () => dialog.getByRole("button", { name: "Create backup" }).click());
+  const activity = page.locator(".section-tabs").getByRole("link", { name: "Activity" });
+  await activity.click();
   await expect(page.getByRole("heading", { name: "Recent activity" })).toBeVisible();
-  const answered = page.waitForResponse((response) => response.request().method() === "POST" && /\/backups$/.test(response.url()));
-  release();
-  await answered;
-  await page.waitForTimeout(500);
+  await backup();
+  // Following the backup could take us away after Activity already showed success.
+  const urls = (await page.requests()).map(request => request.url());
+  expect(urls.find(url => url.includes("?tab=backups&operation="))).toBeUndefined();
+  await expect(page.locator("#activity-list")).toContainText("Succeeded", { timeout: 45_000 });
   await expect(page).toHaveURL(/\?tab=activity$/);
-  await expect(page.locator(".section-tabs").getByRole("link", { name: "Activity" })).toHaveAttribute("aria-current", "page");
-  await page.unroute(/\/backups$/);
-  // The backup still runs; let it finish before the next journey.
-  await expect(page.locator(".detail-actions").getByRole("button", { name: "Restart" })).toBeEnabled({ timeout: 45_000 });
+  await expect(activity).toHaveAttribute("aria-current", "page");
 });
 
 test("a filter answering after another tab opened leaves that tab alone", async ({ page }) => {
@@ -242,55 +246,33 @@ test("a filter answering after another tab opened leaves that tab alone", async 
   await expect(page.getByRole("heading", { name: "Recent activity" })).toBeVisible();
   // htmx wires up a new view once it settles, a moment after showing it.
   await expect(page.locator("#detail-body")).not.toHaveClass(/htmx-added/);
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
   // Holding an earlier live refresh would block the filter in the same queue.
-  const failedResults = /\/fragments\/servers\/[^/]+\/activity\?.*status=failed/;
-  await page.route(failedResults, async (route) => {
-    await held;
-    await route.continue();
-  });
-  const filtered = page.waitForRequest(failedResults);
-  await page.getByLabel("Result").selectOption("failed");
-  await filtered;
+  const filter = await hold(page, /\/fragments\/servers\/[^/]+\/activity\?.*status=failed/,
+    () => page.getByLabel("Result").selectOption("failed"));
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   await expect(page.locator("#backups-tab")).toBeVisible();
-  const answered = page.waitForResponse(failedResults);
-  release();
-  await answered;
-  await page.waitForTimeout(300);
+  await filter();
   await expect(page).toHaveURL(/\?tab=backups$/);
   await expect(page.locator("#backups-tab")).toBeVisible();
-  await page.unroute(failedResults);
 });
 
 test("quick repeated clicks end on the last tab clicked", async ({ page }) => {
   await openServer(page, "Survival");
-  // Hold every tab page until all four clicks are made. Each click, even on
-  // a tab whose page is still loading, sends a request of its own.
-  const gates = [];
-  await page.route(/\?tab=(activity|backups)$/, async (route) => {
-    await new Promise((resolve) => gates.push(resolve));
-    await route.continue();
-  });
   const activity = page.locator(".section-tabs").getByRole("link", { name: "Activity" });
   const backups = page.locator(".section-tabs").getByRole("link", { name: "Backups" });
-  for (const [index, tab] of [activity, backups, activity, backups].entries()) {
-    await tab.click();
-    await expect.poll(() => gates.length).toBe(index + 1);
+  const release = [];
+  for (const tab of [activity, backups, activity, backups]) {
+    release.push(await hold(page, /\?tab=(activity|backups)$/, () => tab.click()));
   }
-  // The third answers before the fourth, then the second and the first:
-  // neither an earlier tab answering first nor one answering last wins.
-  for (const index of [2, 3, 1, 0]) {
-    const answered = page.waitForResponse(index % 2 ? /\?tab=backups$/ : /\?tab=activity$/);
-    gates[index]();
-    await answered;
-  }
-  await page.waitForTimeout(300);
+  // The third answers before the fourth, then the second and the first.
+  await release[2]();
+  await expect(page.locator("#overview-live")).toBeVisible();
+  await release[3]();
   await expect(page.locator("#backups-tab")).toBeVisible();
+  await release[1]();
+  await release[0]();
   await expect(backups).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(/\?tab=backups$/);
-  await page.unroute(/\?tab=(activity|backups)$/);
 });
 
 test("tabs clicked faster than they open end on the last one", async ({ page }) => {

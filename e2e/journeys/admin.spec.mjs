@@ -4,17 +4,16 @@ asAdmin();
 // Each journey here passes on its own, so they spread across workers.
 test.describe.configure({ mode: "parallel" });
 
-test("searching Activity, with sign-ins under Everything", async ({ page, session }) => {
-  await openServer(page, "Survival");
-  await page.locator(".detail-actions").getByRole("button", { name: "Restart" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Restart server" }).click();
+test("searching Activity, with sign-ins under Everything", async ({ page, session, stoppedServer: server }) => {
+  await openServer(page, server.name);
+  await page.locator(".detail-actions").getByRole("button", { name: "Start", exact: true }).click();
   await expectOperationSucceeded(page);
 
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Activity" }).click();
   await expect(page).toHaveURL(/\/activity$/);
   await expect(page.getByRole("heading", { level: 1, name: "Activity" })).toBeVisible();
-  const rows = page.locator(".data-table tbody tr");
-  await expect(rows.first()).toContainText("Survival");
+  const row = page.locator(".data-table tbody tr", { hasText: server.name });
+  await expect(row).toBeVisible();
   // The filters wait behind Filter until one is in use.
   const filter = page.locator("#history-filter");
   await expect(page.getByLabel("Result")).toBeHidden();
@@ -27,6 +26,7 @@ test("searching Activity, with sign-ins under Everything", async ({ page, sessio
   await expect(filter).toHaveAttribute("open");
   await expect(filter.locator("summary")).toHaveText(/^Filter\s*1 on$/);
   await expect(page.getByLabel("Result")).toHaveValue("succeeded");
+  await expect(row).toContainText("Succeeded");
   await page.getByRole("link", { name: "Clear filters" }).click();
   await expect(page).toHaveURL(/\/activity$/);
   await expect(filter).not.toHaveAttribute("open");
@@ -39,15 +39,15 @@ test("searching Activity, with sign-ins under Everything", async ({ page, sessio
   await expect(page.locator("[data-range-error]")).toHaveText("The start date must be before the end date.");
 
   await page.goto("/activity");
-  await rows.first().getByRole("link").first().click();
+  await row.getByRole("link", { name: "Start", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Activity details" })).toBeVisible();
   await expect(page.locator(".operation-detail-summary")).toContainText("Succeeded");
   await page.getByRole("link", { name: "Everything recorded about it" }).click();
   await expect(page.getByLabel("Show")).toHaveValue("everything");
-  // One entry for the restart, with its outcome.
-  await expect(page.locator(".audit-entry")).toHaveCount(1);
-  await expect(page.locator(".audit-entry").first()).toContainText("Restarted the server");
-  await expect(page.locator(".audit-entry").first()).toContainText("Succeeded");
+  const entries = page.locator(".audit-entry");
+  await expect(entries).toHaveCount(1);
+  await expect(entries).toContainText("Started the server");
+  await expect(entries).toContainText("Succeeded");
 
   // A sign-in on another device shows only under Everything.
   const other = await session({ storageState: { cookies: [], origins: [] } });
@@ -59,8 +59,8 @@ test("searching Activity, with sign-ins under Everything", async ({ page, sessio
   await page.getByLabel("Show").selectOption("everything");
   await page.getByLabel("What").fill("login");
   await page.getByRole("button", { name: "Search" }).click();
-  await expect(page.locator(".audit-entry").first()).toContainText("Signed in");
-  await expect(page.locator(".audit-entry").first()).toContainText(admin.username);
+  await expect(entries.first()).toContainText("Signed in");
+  await expect(entries.first()).toContainText(admin.username);
 
   // The addresses Ludock no longer uses are gone.
   for (const old of ["/operations", "/audit", "/logs", "/diagnostics"]) {
