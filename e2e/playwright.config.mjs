@@ -1,13 +1,10 @@
-// Journeys run the real Ludock binary against cmd/fakedocker. Each worker has
-// its own server and fake daemon, and runs whole files in order, so a file's
-// journeys share state but never see another worker's.
+// Each worker reuses its own Ludock and fake Docker across journeys.
 import { freemem } from "node:os";
 import { defineConfig } from "@playwright/test";
 
 // Stacks listen on ports the system hands out, or from LUDOCK_E2E_PORT up.
 export const port = Number(process.env.LUDOCK_E2E_PORT || 0);
 
-// Locally both projects share one run, each held to its share of workers.
 // A worker takes about 600 MB with its browser and servers, and a machine
 // that runs out of memory stalls every journey at once, so a run takes
 // workers for at most half the memory free when it starts, from two to nine,

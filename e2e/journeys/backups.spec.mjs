@@ -15,11 +15,7 @@ async function checkBackup(page, row) {
   await page.getByRole("dialog", { name: "Check this backup?" }).getByRole("button", { name: "Check backup" }).click();
 }
 
-// Each journey backs up a server of its own; the backup settings they
-// change are shared, so the file runs in order.
-
-// Compose made this one, so it is called, and its restore is typed, by its
-// service's name rather than its container's.
+// A Compose server uses its service name for the restore confirmation.
 test("backing up, downloading, checking, restoring, and deleting a backup", async ({ page, composeServer: ownServer }) => {
   // The game recovers before the readiness check, while the header still
   // shows it restarting. The backup must offer to warn players.
