@@ -25,14 +25,6 @@ async function scheduleOnce(page, form, when) {
   return page.locator("#schedule-list tbody tr", { hasText: utc.slice(11, 16) });
 }
 
-// The list refreshes only after changes made on the page.
-async function expectAfterReload(page, locator, text, timeout = 45_000) {
-  await expect(async () => {
-    await page.reload();
-    await expect(locator).toContainText(text, { timeout: 1000 });
-  }).toPass({ timeout, intervals: [2000] });
-}
-
 async function addWaitingRestart(page, server) {
   const form = await restartForm(page, server);
   await form.getByLabel("Wait until no one is online").check();
@@ -42,7 +34,7 @@ async function addWaitingRestart(page, server) {
   // Use the next minute if this one could end while the form is saving.
   const row = await scheduleOnce(page, form, new Date(Date.now() + 15_000));
   await expect(row).toContainText("Waits up to 30 minutes for everyone to leave, then skips");
-  await expectAfterReload(page, row.locator(".schedule-next-run"), "When the server is empty");
+  await expect(row.locator(".schedule-next-run")).toContainText("When the server is empty", { timeout: 45_000 });
   return row;
 }
 
@@ -81,7 +73,7 @@ test("a scheduled restart waits for players to leave, and a waiting run can be c
   await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
   await expect(page).toHaveURL(/tab=schedules/);
   const row = page.locator("#schedule-list tbody tr");
-  await expectAfterReload(page, row.locator(".schedule-result"), "Succeeded", 75_000);
+  await expect(row.locator(".schedule-result")).toContainText("Succeeded", { timeout: 75_000 });
   await expect(row.locator("td").nth(2)).toHaveText("Done");
   await row.getByRole("link", { name: "View activity" }).click();
   await expect(page.locator("#selected-operation")).toContainText("Restart");
