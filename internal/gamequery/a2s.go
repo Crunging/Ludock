@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"net"
-	"strconv"
 	"time"
 )
 
@@ -32,20 +31,16 @@ func A2SRequest(challenge []byte) []byte {
 
 // a2s runs Valve's A2S_INFO server query over UDP. Split replies and the
 // obsolete GoldSource reply are refused as no answer.
-func a2s(ctx context.Context, host string, port int, authorize func() error) (Status, error) {
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "udp", net.JoinHostPort(host, strconv.Itoa(port)))
-	if err != nil {
-		return Status{}, ErrNoAnswer
-	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
+func a2s(ctx context.Context, conn net.Conn, authorize func() error) (Status, error) {
 	deadline, _ := ctx.Deadline()
 	buffer := make([]byte, maxA2SPacket+1)
 	var challenge []byte
 	challenges := 0
 	for attempt := 0; attempt < a2sAttempts; {
+		// The socket can time out before the context reports cancellation.
+		if ctx.Err() != nil || !time.Now().Before(deadline) {
+			break
+		}
 		if err := authorize(); err != nil {
 			return Status{}, err
 		}
@@ -59,9 +54,6 @@ func a2s(ctx context.Context, host string, port int, authorize func() error) (St
 		conn.SetReadDeadline(wait)
 		n, err := conn.Read(buffer)
 		if err != nil {
-			if ctx.Err() != nil {
-				return Status{}, ErrNoAnswer
-			}
 			attempt++
 			continue
 		}

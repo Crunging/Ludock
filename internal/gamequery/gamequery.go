@@ -7,6 +7,8 @@ package gamequery
 import (
 	"context"
 	"errors"
+	"net"
+	"strconv"
 	"time"
 )
 
@@ -60,25 +62,47 @@ func (s Status) Lists(names []string) bool {
 // that isn't a valid status reply.
 var ErrNoAnswer = errors.New("the game did not answer its status query")
 
-// Query asks the game on host and port. authorize, when set, runs before
-// every write, and its error is returned as is; any other failure is
-// ErrNoAnswer.
+// Query calls authorize before each write and returns its error unchanged.
+// Network failures and invalid replies give ErrNoAnswer.
 func Query(ctx context.Context, protocol Protocol, host string, port int, authorize func() error) (Status, error) {
+	var dialer net.Dialer
+	return query(ctx, protocol, host, port, authorize, dialer.DialContext)
+}
+
+func query(ctx context.Context, protocol Protocol, host string, port int, authorize func() error,
+	dial func(context.Context, string, string) (net.Conn, error)) (Status, error) {
 	if authorize == nil {
 		authorize = func() error { return nil }
 	}
 	if port < 1 || port > 65535 {
 		return Status{}, errors.New("invalid status query port")
 	}
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
-	defer cancel()
+	var network string
 	switch protocol {
 	case MinecraftPing:
-		return minecraft(ctx, host, port, authorize)
+		network = "tcp"
 	case ValveA2S:
-		return a2s(ctx, host, port, authorize)
+		network = "udp"
+	default:
+		return Status{}, errors.New("unsupported status query protocol")
 	}
-	return Status{}, errors.New("unsupported status query protocol")
+
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	conn, err := dial(ctx, network, net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return Status{}, ErrNoAnswer
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	deadline, _ := ctx.Deadline()
+	conn.SetDeadline(deadline)
+
+	if protocol == ValveA2S {
+		return a2s(ctx, conn, authorize)
+	}
+	return minecraft(conn, host, port, authorize)
 }
 
 func counts(online, capacity int64) (Status, bool) {

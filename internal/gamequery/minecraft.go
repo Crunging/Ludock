@@ -3,13 +3,11 @@ package gamequery
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -22,18 +20,7 @@ const maxMinecraftPacket = 256 * 1024
 // minecraft runs a Server List Ping (Java Edition 1.7 and later): a
 // handshake for the status state, then a status request. Older servers,
 // which only take the legacy 0xFE ping, don't answer it.
-func minecraft(ctx context.Context, host string, port int, authorize func() error) (Status, error) {
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
-	if err != nil {
-		return Status{}, ErrNoAnswer
-	}
-	defer conn.Close()
-	if deadline, ok := ctx.Deadline(); ok {
-		conn.SetDeadline(deadline)
-	}
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
+func minecraft(conn net.Conn, host string, port int, authorize func() error) (Status, error) {
 	if err := authorize(); err != nil {
 		return Status{}, err
 	}
