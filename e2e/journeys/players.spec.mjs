@@ -76,18 +76,23 @@ test("adding a player to the allowlist, then removing them", async ({ page, ownS
   await expect(allowed).toContainText("Off in the server’s settings, so anyone can join.");
   await expect(allowed).toContainText("Nobody is on the allowlist.");
 
-  await allowed.getByLabel("Player name").fill("Juno_2");
-  await allowed.getByRole("button", { name: "Add to allowlist" }).click();
+  const field = allowed.getByLabel("Player name");
+  const add = allowed.getByRole("button", { name: "Add to allowlist" });
+  await field.fill("Juno_2");
+  await add.click();
   await expect(lists).toContainText("Juno_2 is on the allowlist.");
   await expect(allowed.locator(".player-name")).toHaveText(["Juno_2"]);
-  await allowed.getByLabel("Player name").fill("Juno_2");
-  await allowed.getByRole("button", { name: "Add to allowlist" }).click();
+  await field.fill("Juno_2");
+  await add.click();
   await expect(lists).toContainText("Juno_2 was already on the allowlist.");
 
-  // The browser keeps a name the game can't take from being sent.
-  await allowed.getByLabel("Player name").fill("@a");
-  await allowed.getByRole("button", { name: "Add to allowlist" }).click();
-  expect(await allowed.getByLabel("Player name").evaluate((input) => input.validity.patternMismatch)).toBe(true);
+  // Truncating a pasted name to 16 characters could add a different player.
+  for (const invalid of ["@a", "Voyager_123456789"]) {
+    await field.fill(invalid);
+    await expect(field).toHaveValue(invalid);
+    await add.click();
+    expect(await field.evaluate((input) => input.validity.patternMismatch)).toBe(true);
+  }
 
   await allowed.getByRole("button", { name: "Remove: Juno_2" }).click();
   await expect(lists).toContainText("Juno_2 is off the allowlist.");
