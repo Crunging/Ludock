@@ -546,6 +546,13 @@
   });
 })();
 
+// htmx reads the filters before queuing a request, even while Show more
+// is loading. Set the new limit before it handles the click.
+document.addEventListener("click", function (event) {
+  var more = event.target.closest && event.target.closest("[data-file-limit]");
+  if (more) document.querySelector(".file-filters [name=limit]").value = more.dataset.fileLimit;
+}, true);
+
 // Selecting several entries: checkboxes and the selection bar appear only
 // once someone chooses Select, and leave after a change reloads the folder.
 (function () {
