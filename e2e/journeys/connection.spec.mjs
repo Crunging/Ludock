@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { observe } from "../parity/observe.mjs";
-import { test, expect, asAdmin, serverRow, expectOffline, dockerAction, fake } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, expectOffline, fake } from "./fixtures.mjs";
 
 asAdmin();
 
@@ -110,9 +110,7 @@ test("a refresh queued behind another is checked against what that one showed", 
   await page.unroute(/\/fragments\/servers(\?|$)/);
 });
 
-test("an action Docker fails to carry out says so in Needs attention and its Activity", async ({ page, ownServer }) => {
-  // A retry shares the installation and would see the earlier failure.
-  await dockerAction(ownServer.container, "stop");
+test("an action Docker fails to carry out says so in Needs attention and its Activity", async ({ page, stoppedServer: ownServer }) => {
   await page.goto("/");
   const row = serverRow(page, ownServer.name);
   const start = row.getByRole("button", { name: "Start", exact: true });

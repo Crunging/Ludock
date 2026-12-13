@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, asAdmin, serverRow, openServer, expectOperationSucceeded, signIn, createUser, shareServer, fake, dockerAction, restoreServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, openServer, createBackup, expectOperationSucceeded, signIn, createUser, shareServer, fake, dockerAction, restoreServer } from "./fixtures.mjs";
 
 asAdmin();
 test.describe.configure({ mode: "parallel" });
@@ -375,16 +375,14 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   expect(backupCount).toBeGreaterThan(0);
 });
 
-test("keeping a backup with a note and releasing it", async ({ page, ownServer }) => {
+test("keeping a backup with a note and releasing it", async ({ page, stoppedServer: ownServer }) => {
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   const retention = page.locator("#backup-retention");
   await retention.getByText("Which backups Ludock keeps").click();
   await expect(retention).toContainText("The 3 newest, plus the last one of each of the 7 most recent days");
   await expect(retention).toContainText("Backups you keep are never removed.");
-  await page.getByRole("button", { name: "Create backup" }).click();
-  await page.getByRole("dialog", { name: `Back up ${ownServer.name}?` }).getByRole("button", { name: "Create backup" }).click();
-  await expectOperationSucceeded(page);
+  await createBackup(page, ownServer.name);
   await page.getByRole("link", { name: "Dismiss" }).click();
 
   const row = page.locator("#backup-list tbody tr");
@@ -433,7 +431,7 @@ test("Ludock saving its own data beside the backups without being asked", async 
   await expect(page.locator("main")).not.toContainText("ludock-data");
 });
 
-test("keeping a second copy of every backup and restoring from it", async ({ page, ownServer }) => {
+test("keeping a second copy of every backup and restoring from it", async ({ page, stoppedServer: ownServer }) => {
   const backupFolder = join(process.env.LUDOCK_E2E_DIR, "backups");
   const copyFolder = join(process.env.LUDOCK_E2E_DIR, "copies");
   const settings = page.locator("#backup-settings-form");
@@ -453,15 +451,11 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   const saved = savesIn(copyFolder).at(-1);
   expect(readFileSync(join(copyFolder, saved))).toEqual(readFileSync(join(backupFolder, saved)));
 
-  // Each backup is copied there once its server is back.
   mkdirSync(join(ownServer.data, "village"));
   writeFileSync(join(ownServer.data, "village", "level.dat"), "a saved world");
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
-  await expect(page.locator("#create-backup")).toBeEnabled();
-  await page.getByRole("button", { name: "Create backup" }).click();
-  await page.getByRole("dialog", { name: `Back up ${ownServer.name}?` }).getByRole("button", { name: "Create backup" }).click();
-  await expectOperationSucceeded(page);
+  await createBackup(page, ownServer.name);
   await page.getByRole("link", { name: "Dismiss" }).click();
   const rows = page.locator("#backup-list tbody tr");
   const href = await rows.first().getByRole("link", { name: "Download", includeHidden: true }).getAttribute("href");
@@ -578,7 +572,7 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await expect(page.locator("#backup-storage")).not.toContainText("Second copy in");
 });
 
-test("removing a backup whose folder was lost", async ({ page, ownServer }) => {
+test("removing a backup whose folder was lost", async ({ page, stoppedServer: ownServer }) => {
   const backupFolder = join(process.env.LUDOCK_E2E_DIR, "backups");
   const oldFolder = join(process.env.LUDOCK_E2E_DIR, "copies");
   const lost = oldFolder + "-lost";
@@ -594,10 +588,7 @@ test("removing a backup whose folder was lost", async ({ page, ownServer }) => {
   await saveIn(oldFolder);
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
-  await expect(page.locator("#create-backup")).toBeEnabled();
-  await page.getByRole("button", { name: "Create backup" }).click();
-  await page.getByRole("dialog", { name: `Back up ${ownServer.name}?` }).getByRole("button", { name: "Create backup" }).click();
-  await expectOperationSucceeded(page);
+  await createBackup(page, ownServer.name);
   const href = await page.locator("#backup-list tbody tr").first().getByRole("link", { name: "Download", includeHidden: true }).getAttribute("href");
   const id = href.split("/")[4];
   await saveIn(backupFolder);
@@ -655,9 +646,7 @@ test("a backup Docker fails says so plainly, and the Backups tab shows it until 
     // The server went back to running, and Valheim saves on its own stop.
     await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
     await expect(page.locator("#create-backup")).toBeEnabled({ timeout: 45_000 });
-    await page.getByRole("button", { name: "Create backup" }).click();
-    await page.getByRole("dialog", { name: "Back up valheim?" }).getByRole("button", { name: "Create backup" }).click();
-    await expectOperationSucceeded(page);
+    await createBackup(page, "valheim");
     await expect(page.locator("#selected-operation")).toContainText("The game saves its world when it stops.");
     await expect(page.locator("#selected-operation")).not.toContainText("No save command");
     await expect(failed).toHaveCount(0);

@@ -1,6 +1,6 @@
 import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, asAdmin, openServer, serverRow, expectOperationSucceeded, fake, createUser, shareServer, signIn } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer, serverRow, createBackup, fake, createUser, shareServer, signIn } from "./fixtures.mjs";
 
 asAdmin();
 
@@ -20,9 +20,7 @@ test("undoing a restore that was stopped partway", async ({ page, session, ownSe
   writeFileSync(marker, "from the backup");
   await openServer(page, server.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
-  await page.getByRole("button", { name: "Create backup" }).click();
-  await page.getByRole("dialog", { name: `Back up ${server.name}?` }).getByRole("button", { name: "Create backup" }).click();
-  await expectOperationSucceeded(page);
+  await createBackup(page, server.name);
   await page.getByRole("link", { name: "Dismiss" }).click();
   writeFileSync(marker, "current");
 

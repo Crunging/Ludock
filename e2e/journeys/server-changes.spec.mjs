@@ -1,24 +1,14 @@
-import { request } from "node:http";
-import { join } from "node:path";
-import { test, expect, signIn, createUser, serverRow, openServer, shareServer, expectOperationSucceeded, fake } from "./fixtures.mjs";
+import { test, expect, signIn, createUser, serverRow, openServer, shareServer, createBackup, fake } from "./fixtures.mjs";
 
 test.describe.configure({ mode: "parallel" });
 
-/** Recreates a container with changed environment variables and labels, or a new name, as Portainer or Compose would; a bare KEY removes it. */
+// A bare key removes that label or environment variable.
 function recreate(container, { env = [], label = [], name }) {
   const query = new URLSearchParams({ container });
   if (name) query.set("name", name);
   for (const entry of env) query.append("env", entry);
   for (const entry of label) query.append("label", entry);
-  return new Promise((resolve, reject) => {
-    const call = request({ socketPath: join(process.env.LUDOCK_E2E_DIR, "docker", "docker.sock"), method: "POST",
-      path: "/fake/recreate?" + query }, (response) => {
-      response.resume();
-      response.on("end", resolve);
-    });
-    call.on("error", reject);
-    call.end();
-  });
+  return fake("/fake/recreate", query);
 }
 
 async function deleteUser(adminPage, username) {
@@ -171,7 +161,7 @@ test("a new game pauses shared access until an administrator confirms it", async
   }
 });
 
-test("moving a renamed server keeps its saved name, backups, schedules and sharing", async ({ session, ownServer }) => {
+test("moving a renamed server keeps its saved name, backups, schedules and sharing", async ({ session, stoppedServer: ownServer }) => {
   const adminPage = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
   await createUser(adminPage, "mover", "mover password one");
   try {
@@ -198,9 +188,7 @@ test("moving a renamed server keeps its saved name, backups, schedules and shari
     await adminPage.getByRole("button", { name: "Save address" }).click();
     await expect(adminPage.locator(".copy-address code")).toHaveText("[2001:db8::5]:25566");
     await tabs.getByRole("link", { name: "Backups" }).click();
-    await adminPage.getByRole("button", { name: "Create backup" }).click();
-    await adminPage.getByRole("dialog", { name: `Back up ${ownServer.name}?` }).getByRole("button", { name: "Create backup" }).click();
-    await expectOperationSucceeded(adminPage);
+    await createBackup(adminPage, ownServer.name);
     await tabs.getByRole("link", { name: "Schedules" }).click();
     await adminPage.locator("#schedule-form").getByRole("button", { name: "Add schedule" }).click();
     // Saving reloads the page; a goto sent while that reload commits is dropped.

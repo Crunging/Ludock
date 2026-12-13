@@ -1,6 +1,6 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, asAdmin, openServer, expectOperationSucceeded, fake } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer, createBackup, expectOperationSucceeded, fake } from "./fixtures.mjs";
 
 asAdmin();
 test.describe.configure({ mode: "parallel" });
@@ -11,9 +11,7 @@ const marker = (folder) => join(folder, "restore-rebuild.txt");
 async function backUp(page, server) {
   await openServer(page, server.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
-  await page.getByRole("button", { name: "Create backup" }).click();
-  await page.getByRole("dialog", { name: `Back up ${server.name}?` }).getByRole("button", { name: "Create backup" }).click();
-  await expectOperationSucceeded(page);
+  await createBackup(page, server.name);
   await page.getByRole("link", { name: "Dismiss" }).click();
 }
 
@@ -30,7 +28,7 @@ async function expectNewestBackup(page, text) {
   return row;
 }
 
-test("restoring a backup taken before the server's data moved to another folder", async ({ page, ownServer }) => {
+test("restoring a backup taken before the server's data moved to another folder", async ({ page, stoppedServer: ownServer }) => {
   const data = ownServer.data;
   const moved = data + "-moved";
   writeFileSync(marker(data), "from the backup");
@@ -75,7 +73,7 @@ test("restoring a backup taken before the server's data moved to another folder"
   }
 });
 
-test("a backup of other folders inside the server says why it can't be restored", async ({ page, ownServer }) => {
+test("a backup of other folders inside the server says why it can't be restored", async ({ page, stoppedServer: ownServer }) => {
   const data = ownServer.data;
   await backUp(page, ownServer);
   // The server now keeps its data one folder down.
