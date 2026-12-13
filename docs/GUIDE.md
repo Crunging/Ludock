@@ -249,7 +249,9 @@ and uses it if it passes. **Activity** tells you when that happens. The
 original stays as it was.
 
 **Browse files** also downloads single files from a backup without changing
-anything. If Ludock finds damage while opening a folder and has a second
+anything. To find a file, enter part of its name and choose **Search**.
+Ludock checks the whole folder, including entries beyond the first 500.
+If Ludock finds damage while opening a folder and has a second
 copy on record, choose **Try the second copy** to open the same folder there.
 
 A backup restores onto the same game with the same data folders inside the

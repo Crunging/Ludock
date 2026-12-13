@@ -593,8 +593,8 @@ type BackupBrowser struct {
 	CopyOnly, TryCopy    bool
 	Roots                []backups.Root
 	Root                 backups.Root
-	Path                 string
-	// Entries holds the first Limit of the folder's Total items.
+	Path, Filter         string
+	// Entries holds the first Limit of the Total matching items.
 	Entries       []backups.ArchiveEntry
 	Total, Limit  int
 	Error         string
@@ -648,7 +648,11 @@ func (b BackupBrowser) values(path string) url.Values {
 }
 
 func (b BackupBrowser) folderURL(path string) templ.SafeURL {
-	return detailURL(b.ServerID, "tab=backups&browse="+b.Backup.ID+"&"+b.values(path).Encode())
+	return b.browseURL(b.values(path))
+}
+
+func (b BackupBrowser) browseURL(values url.Values) templ.SafeURL {
+	return detailURL(b.ServerID, "tab=backups&browse="+b.Backup.ID+"&"+values.Encode())
 }
 
 func (b BackupBrowser) rootURL(root backups.Root) templ.SafeURL {
@@ -656,8 +660,16 @@ func (b BackupBrowser) rootURL(root backups.Root) templ.SafeURL {
 	return b.folderURL("")
 }
 
-func (b BackupBrowser) moreURL() string {
+func (b BackupBrowser) currentValues() url.Values {
 	values := b.values(b.Path)
+	if b.Filter != "" {
+		values.Set("q", b.Filter)
+	}
+	return values
+}
+
+func (b BackupBrowser) moreURL() string {
+	values := b.currentValues()
 	values.Set("limit", strconv.Itoa(b.Limit+FilePage))
 	return "/fragments/servers/" + b.ServerID + "/backups/" + b.Backup.ID + "/folder?" + values.Encode()
 }
@@ -692,7 +704,7 @@ func ItemCount(count int) string {
 
 func (b BackupBrowser) copyURL() templ.SafeURL {
 	b.CopyOnly = true
-	return b.folderURL(b.Path)
+	return b.browseURL(b.currentValues())
 }
 
 templ backupBrowseError(b BackupBrowser) {
@@ -777,6 +789,24 @@ templ BackupBrowserView(b BackupBrowser) {
 					}
 				</nav>
 			</div>
+			// Each search scans the whole archive, so wait for a submit.
+			if b.Total > 0 || b.Filter != "" {
+				<form class="inline-actions" method="get" action={ detailURL(b.ServerID, "") } data-lock-while-saving { inPage()... }>
+					<input type="hidden" name="tab" value="backups"/>
+					<input type="hidden" name="browse" value={ b.Backup.ID }/>
+					for key, values := range b.values(b.Path) {
+						<input type="hidden" name={ key } value={ values[0] }/>
+					}
+					<label class="search-field">
+						<span class="sr-only">Filter filenames</span>
+						<input type="search" id="backup-search" name="q" value={ b.Filter } placeholder="Search this folder" autocomplete="off"/>
+					</label>
+					<button type="submit" class="secondary-btn" data-busy-label="Searching…" data-focus-after="backup-search">Search</button>
+					if b.Filter != "" {
+						<a class="text-link" data-focus-after="backup-search" href={ b.folderURL(b.Path) } { inPage()... }>Clear filter</a>
+					}
+				</form>
+			}
 			@BackupFolder(b)
 		}
 	</section>
@@ -789,8 +819,8 @@ templ BackupFolder(b BackupBrowser) {
 			@backupBrowseError(b)
 		} else {
 			<div class="file-filter-summary">
-				<p>Folders first</p>
-				<p role="status">Showing { intText(len(b.Entries)) } of { intText(b.Total) } items</p>
+				<p>This folder only, folders first</p>
+				<p role="status">Showing { intText(len(b.Entries)) } of { ItemCount(b.Total) }</p>
 			</div>
 			<div class="file-list">
 				<div class="file-list__header">
@@ -799,7 +829,9 @@ templ BackupFolder(b BackupBrowser) {
 					<span>Modified</span>
 					<span>Actions</span>
 				</div>
-				if b.Total == 0 {
+				if b.Total == 0 && b.Filter != "" {
+					<p class="file-list__empty">No filenames match in this folder.</p>
+				} else if b.Total == 0 {
 					<p class="file-list__empty">This folder is empty.</p>
 				}
 				for index, entry := range b.Entries {
