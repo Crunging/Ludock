@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { test, expect, signIn, createUser, serverRow, openServer, shareServer, chooseAccess, dockerAction } from "./fixtures.mjs";
+import { test, expect, signIn, createUser, serverRow, openServer, refreshOverview, shareServer, chooseAccess, dockerAction } from "./fixtures.mjs";
 
 async function openSharing(page, server) {
   await openServer(page, server);
@@ -32,10 +32,7 @@ test("sharing a server with someone new by invite link, and what they can see", 
   const note = 'Join world "<script>"\nBring a pickaxe.';
   const editor = admin.getByRole("textbox", { name: "Note for players" });
   await editor.fill(note);
-  await admin.evaluate(() => new Promise(resolve => {
-    document.querySelector("#overview-live").addEventListener("htmx:after:settle", () => resolve(), { once: true });
-    document.body.dispatchEvent(new Event("availability-changed", { bubbles: true }));
-  }));
+  await refreshOverview(admin);
   await expect(editor).toHaveValue(note);
   await admin.getByRole("button", { name: "Save note" }).click();
   await expect(admin.getByText("Edit note for players", { exact: true })).toBeVisible();

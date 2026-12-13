@@ -102,6 +102,24 @@ export async function openServer(page, name) {
   await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
 }
 
+export async function refreshOverview(page) {
+  // A 304 skips the swap. A live refresh can race ours, so keep this until the overview settles.
+  const url = "**/fragments/servers/*/overview";
+  const reload = route => route.continue({
+    headers: { ...route.request().headers(), "if-none-match": undefined },
+  });
+  await page.route(url, reload);
+  await page.locator("#overview-live").evaluate(overview => new Promise(resolve => {
+    overview.addEventListener("htmx:after:settle", function settled(event) {
+      if (event.target !== overview) return;
+      overview.removeEventListener("htmx:after:settle", settled);
+      resolve();
+    });
+    document.dispatchEvent(new Event("availability-changed"));
+  }));
+  await page.unroute(url, reload);
+}
+
 /**
  * Sends a command from a server's console page. The fake game consoles take
  * fake-join, fake-leave, fake-outage, fake-hang, and fake-said, which change
