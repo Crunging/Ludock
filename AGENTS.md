@@ -1,11 +1,12 @@
 # Ludock
 
 Ludock manages existing Docker game servers for an owner and friends.
-Discover games automatically. Give common tasks one obvious path in plain
-language. Prefer good defaults. Put rare options under Advanced, labels or
-environment variables. Monitor by default. Require opt-in for anything that
-stops or restarts a server. Never create servers or edit their definitions.
-Backups must remain usable as plain tar without Ludock.
+Make it work without setup. Detect what you can. Give common tasks one
+obvious path in plain language. Skip settings where one good default works.
+Put rare options under Advanced, labels or environment variables.
+Monitor by default. Require opt-in to stop or restart a server.
+Never create servers or edit their definitions. Keep backups usable
+as plain tar without Ludock.
 
 ## Start here
 
@@ -17,11 +18,12 @@ Backups must remain usable as plain tar without Ludock.
 - Follow requests from `internal/web/routes.go` to handlers, `views/*.templ`
   and `assets/` in that package. After template edits run
   `go tool templ generate -path internal/web/views` and commit the output.
-- Use `rg -tgo` for Go searches. By default `rg` skips generated views and
-  vendored JS/CSS. Pass a file path or `--no-ignore-dot` to include them.
-- Keep related code together. Let names describe behavior and tests.
-  Comment only on non-obvious constraints, ordering, reasons or outside
-  facts. Link to the source of truth instead of copying it into docs.
+- Use plain `rg` to find Go and template callers together. It skips generated
+  views and vendored JS/CSS. Pass a file path or `--no-ignore-dot` to include them.
+- Keep related code together. Comment only on non-obvious constraints,
+  ordering, reasons or outside facts. Link to sources instead of copying
+  them. Keep setup in `README.md`, owner tasks in `docs/GUIDE.md` and
+  lookups and advanced options in `docs/REFERENCE.md`.
 - Use Conventional Commits. Release Please owns versions, `CHANGELOG.md` and
   the release manifest. Never move published tags.
 
@@ -33,8 +35,9 @@ Backups must remain usable as plain tar without Ludock.
   `go tool staticcheck ./...` and `go test` on touched packages. Use `-race`
   for concurrency. Run affected Playwright journeys for visible changes
   and the full suite for shared UI changes.
-- Keep the smallest test that can catch a real regression. Extend a journey
-  or table first. Exercise visible behavior through the binary. Use Go for
+- Keep the smallest test that catches a real regression. Name tests after
+  behavior, e.g. `TestRestoreSpacePerDisk`. Extend an existing journey or
+  table first. Exercise visible behavior through the binary. Use Go for
   failures, races, permissions, captured formats and injected time. Keep
   one slow journey per timed chain. Check the order of dangerous operations
   with traces like `internal/jobs/restore_order_test.go`.
@@ -45,7 +48,7 @@ Backups must remain usable as plain tar without Ludock.
 ## Invariants
 
 - Append consecutive migrations in `internal/db/migrations.go`. Never edit
-  released migrations or regenerate 1.0 fixtures to make a test pass.
+  released migrations or regenerate fixtures to pass `TestReadsDataWrittenBy10`.
   Keep released data readable. Refuse beta data.
 - Only grants within the member's role expose servers. Pause grants on
   game or data-folder changes pending admin review. Recheck capabilities
@@ -58,8 +61,9 @@ Backups must remain usable as plain tar without Ludock.
   the SQLite pool.
 - Keep file I/O inside approved roots using descriptors that refuse symlink
   traversal. Keep environment values, labels, tokens, webhook URLs and host
-  paths out of output. Redact logs and console output. Use `apperr` for
-  public messages. Hide other errors and use lowercase without a final period.
+  paths out of output. Redact logs and console output.
+- Use `apperr` for public messages. Hide other errors. Go error strings
+  start lowercase and have no final period.
 - Persist work before execution. Reconcile interruptions before accepting
   locks (`locks.Table.Fence`). Hold locks until failed or uncertain helpers
   are confirmed removed. Successful idle helpers exit on their own.
