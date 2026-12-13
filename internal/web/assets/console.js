@@ -19,6 +19,8 @@
   var form = document.querySelector("[data-console-form]");
   var input = document.getElementById("console-input");
   var sendButton = document.getElementById("btn-console-send");
+  var limit = input && Number(input.dataset.maxCommand);
+  var limitNotice = document.getElementById("console-limit");
   var feedback = document.querySelector("[data-console-feedback]");
   var quickButtons = document.querySelectorAll("[data-console-command]");
 
@@ -137,8 +139,19 @@
     errorBox.hidden = !message;
   }
   function ready() { return state === "connected" && verified && !accessDenied && running && mode !== "logs"; }
+  // maxlength silently cuts pasted commands short. Each code point Go
+  // counts takes at most two UTF-16 units, so large pastes need no array.
+  function tooLong(command) {
+    if (command.length <= limit) return false;
+    return command.length > 2 * limit || Array.from(command).length > limit;
+  }
   function updateControls() {
-    if (sendButton) sendButton.disabled = !ready() || !input || !input.value.trim();
+    if (sendButton && input) {
+      var command = input.value.trim(), oversized = tooLong(command);
+      input.setAttribute("aria-invalid", String(oversized));
+      limitNotice.hidden = !oversized;
+      sendButton.disabled = !ready() || !command || oversized;
+    }
     quickButtons.forEach(function (button) {
       var needsInput = / $/.test(button.getAttribute("data-console-command"));
       button.disabled = needsInput ? !running || accessDenied : !ready();
@@ -247,7 +260,7 @@
   }
   function sendCommand(text, fromDraft) {
     var command = text.trim();
-    if (!command || !ready()) return;
+    if (!command || !ready() || tooLong(command)) return;
     var ws = socket;
     try {
       if (!ws || ws.readyState !== WebSocket.OPEN) throw new Error("closed");

@@ -3,6 +3,7 @@ package views
 import (
 	"strings"
 
+	"github.com/Crunging/Ludock/internal/console"
 	"github.com/Crunging/Ludock/internal/games"
 )
 
@@ -158,6 +159,10 @@ templ ConsolePage(page Page, c ConsoleView) {
 							}
 						</div>
 					}
+					{{ limit := intText(console.Mode(c.Mode).MaxCommandLength()) }}
+					<div id="console-limit" class="console-recovery console-recovery--error" role="alert" hidden>
+						Shorten the command to { limit } characters or fewer.
+					</div>
 					<form class="console-input" data-console-form>
 						<span class="console-input__prompt" aria-hidden="true">{ ">" }</span>
 						<input
@@ -166,7 +171,8 @@ templ ConsolePage(page Page, c ConsoleView) {
 							id="console-input"
 							aria-label={ map[bool]string{true: "Game command", false: "Shell command"}[c.Mode == "game"] }
 							placeholder={ c.placeholder() }
-							maxlength={ map[bool]string{true: "1024", false: "4096"}[c.Mode == "game"] }
+							aria-errormessage="console-limit"
+							data-max-command={ limit }
 							autocomplete="off"
 							spellcheck="false"
 							disabled?={ !c.allowed() }

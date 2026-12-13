@@ -11,6 +11,13 @@ test("sending game commands, reading logs, and using the shell", async ({ page }
   await expect(status.locator(".marker")).toHaveClass(/marker--ok/);
   await expect(output).toContainText("Connected to the game console");
 
+  const draft = "say " + "a".repeat(1021);
+  await page.getByLabel("Game command").focus();
+  await page.keyboard.insertText(draft);
+  await expect(page.getByLabel("Game command")).toHaveValue(draft);
+  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect(page.getByRole("alert")).toContainText("1024 characters");
+
   await page.getByLabel("Game command").fill("list");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(output).toContainText("There are 0 of a max of 10 players online:");
