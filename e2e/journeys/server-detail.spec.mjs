@@ -1,21 +1,32 @@
-import { test, expect, asAdmin, openServer, expectOperationSucceeded, fake, gameCommand, monitoringSettings } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer, refreshOverview, expectOperationSucceeded, fake, gameCommand, monitoringSettings } from "./fixtures.mjs";
 
 asAdmin();
-// Each journey here passes on its own, so they spread across workers.
+// Each worker has its own Survival server, so a restart can't interrupt another worker.
 test.describe.configure({ mode: "parallel" });
 
-test("the overview leads with what a server is doing and who is on, with Docker's facts folded away", async ({ page }) => {
+test("the overview shows players below the server facts and keeps Details open on refresh", async ({ page }) => {
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
   await openServer(page, "Survival");
   const facts = page.locator(".overview-facts").first();
-  await expect(facts.locator("dt")).toHaveText(["State", "Game", "Connect", "Last backup", "Next scheduled"]);
-  // Who is on, and the lists that go with them, have a section of their own.
   const players = page.getByRole("region", { name: "Players" });
+  const details = page.locator("#overview-details");
+
+  // A live answer can change both positions between separate measurements.
+  const gap = await players.getByRole("heading", { level: 2, name: "Players" }).evaluate(heading =>
+    heading.getBoundingClientRect().top - document.querySelector(".overview-facts").getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThan(0);
+  expect(gap).toBeLessThan(80);
+  await expect(details).not.toHaveAttribute("open");
+  await expect(players.getByText(/of 10 online/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
+  await page.setViewportSize(desktop);
+  await expect(facts.locator("dt")).toHaveText(["State", "Game", "Connect", "Last backup", "Next scheduled"]);
   await expect(players.locator(".overview-players")).toContainText(/of 10 online/);
   await expect(players.getByText("Allowlist and bans", { exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Resources" }).locator("dt")).toHaveText(["CPU", "Memory", "Disk"]);
 
-  // Docker's facts wait behind Details, which a refresh leaves open.
-  const details = page.locator("#overview-details");
   await expect(details.getByText("itzg/minecraft-server:java21")).toBeHidden();
   await details.getByText("Details", { exact: true }).click();
   await expect(details.getByText("itzg/minecraft-server:java21")).toBeVisible();
@@ -24,34 +35,13 @@ test("the overview leads with what a server is doing and who is on, with Docker'
   await expect(details).toContainText("Health check");
   await expect(details.getByText("Edit name in Ludock")).toBeVisible();
   await expect(details).toContainText("Container minecraft");
-  const refreshed = page.waitForResponse(/\/fragments\/servers\/[^/]+\/overview$/);
-  await page.evaluate(() => document.body.dispatchEvent(new Event("availability-changed")));
-  await refreshed;
+  await refreshOverview(page);
   await expect(details.getByText("itzg/minecraft-server:java21")).toBeVisible();
   for (const docker of ["Ports", "Image", "Health check", "one core"]) await expect(facts).not.toContainText(docker);
 
-  // Monitoring says how it is, keeps automatic restart in sight, and folds
-  // its settings away while it's on.
   await expect(page.locator("#availability-title + p")).toBeVisible();
   await expect(page.getByLabel("Restart it if the game stops answering")).toBeVisible();
   await expect(page.getByLabel("Monitor this server")).toBeHidden();
-});
-
-test("on a phone, a server's players come right after its main facts", async ({ session }) => {
-  const page = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE, viewport: { width: 390, height: 844 } });
-  await openServer(page, "Survival");
-  const players = page.getByRole("heading", { level: 2, name: "Players" });
-  // The game's first answer can shorten the facts between separate measurements.
-  const gap = await players.evaluate((heading) => {
-    const facts = document.querySelector(".overview-facts");
-    return heading.getBoundingClientRect().top - facts.getBoundingClientRect().bottom;
-  });
-  expect(gap).toBeGreaterThan(0);
-  expect(gap).toBeLessThan(80);
-  await expect(page.locator("#overview-details")).not.toHaveAttribute("open");
-  await expect(page.locator(".overview-players")).toContainText(/of 10 online/);
-  // Nothing on the page scrolls sideways.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("tuning a server's monitoring and following a restart", async ({ page, ownServer }) => {
@@ -151,9 +141,7 @@ test("reading a server's resource history over an hour and a day", async ({ page
   expect(await page.evaluate(() => window.stayedOnPage)).toBe(true);
 
   // The overview's own refresh keeps the chosen range.
-  const refreshed = page.waitForResponse(/\/fragments\/servers\/[^/]+\/overview$/);
-  await page.evaluate(() => document.body.dispatchEvent(new Event("availability-changed")));
-  await refreshed;
+  await refreshOverview(page);
   await expect(history.getByRole("img", { name: /^CPU over the last day: / })).toBeVisible();
 
   await page.reload();
