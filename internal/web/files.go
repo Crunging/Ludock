@@ -238,7 +238,7 @@ func (s *Server) fileDialog(w http.ResponseWriter, r *http.Request, request *Req
 		return
 	}
 	d := views.FileDialog{ServerID: view.ID, ServerName: view.DisplayName, Action: query.Get("action"), Path: path,
-		Type: query.Get("type")}
+		Type: query.Get("type"), BindingRevision: fileRevision(query.Get("bindingRevision"))}
 	if d.Action == "delete-selection" {
 		if err := files.CheckSelection(d.Path, query["name"]); err != nil {
 			s.fail(w, r, request, err)
@@ -279,6 +279,44 @@ func unconfirmed(err error) bool {
 	return !ok || public.Status >= 500
 }
 
+func fileRevision(value string) int64 {
+	revision, err := strconv.ParseInt(value, 10, 64)
+	if err != nil {
+		return -1
+	}
+	return revision
+}
+
+var errFileListChanged = apperr.New("SERVER_BINDING_CHANGED", http.StatusConflict, "The server changed in Docker or this page is out of date. Reload Files and check the folder before trying again.")
+
+// A replacement can keep the same folder ID. Check the revision before
+// taking locks that could interrupt work on the replacement.
+func (s *Server) startFileWrite(r *http.Request, request *Request, revision int64) (*serverAction, error) {
+	id := r.PathValue("id")
+	// Negative revisions skip the binding check. Old pages must reload instead.
+	if revision < 0 {
+		if _, err := s.App.Authz.Assert(r.Context(), request.User(), id, authz.FilesWrite); err != nil {
+			return nil, err
+		}
+		return nil, errFileListChanged
+	}
+	action, err := s.startActionAtRevision(r, request, id, authz.FilesWrite, revision)
+	if apperr.Is(err, errFileListChanged.Code) {
+		return nil, errFileListChanged
+	}
+	return action, err
+}
+
+func (s *Server) startFileChange(w http.ResponseWriter, r *http.Request, request *Request, revision int64) *serverAction {
+	action, err := s.startFileWrite(r, request, revision)
+	if err == errFileListChanged {
+		render(w, r, errFileListChanged.Status, views.FileChangeExpired(errFileListChanged.Message))
+	} else if err != nil {
+		s.fail(w, r, request, err)
+	}
+	return action
+}
+
 // fileChange runs a folder creation, rename, deletion, or unpack and reports
 // the result over the dialog: client errors keep it open with the draft.
 func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request, *Request) {
@@ -290,9 +328,9 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 		} else if kind != "create" {
 			d.Name = path[strings.LastIndex(path, "/")+1:]
 		}
-		action, err := s.startAction(r, request, d.ServerID, authz.FilesWrite)
-		if err != nil {
-			s.fail(w, r, request, err)
+		d.BindingRevision = fileRevision(r.PostFormValue("bindingRevision"))
+		action := s.startFileChange(w, r, request, d.BindingRevision)
+		if action == nil {
 			return
 		}
 		defer action.Done()
@@ -301,6 +339,7 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 			d.Root = action.Container.FileRoots[index]
 		}
 		target := fileTarget(action)
+		var err error
 		var message string
 		details := map[string]any{"root": root, "path": canonicalPath(path)}
 		switch kind {
@@ -420,7 +459,7 @@ func (s *Server) filePreview(w http.ResponseWriter, r *http.Request, request *Re
 }
 
 func (s *Server) previewView(action *serverAction, id, root, path string) views.FilePreview {
-	p := views.FilePreview{ServerID: id, Root: root, File: path, Name: path[strings.LastIndex(path, "/")+1:],
+	p := views.FilePreview{ServerID: id, BindingRevision: action.Logical.BindingRevision, Root: root, File: path, Name: path[strings.LastIndex(path, "/")+1:],
 		Limit: datasize.Format(files.PreviewLimit), Download: "/files/" + id + "/download?" + url.Values{"root": {root}, "path": {path}}.Encode()}
 	if index := slices.IndexFunc(action.Container.FileRoots, func(item files.Root) bool { return item.ID == root }); index >= 0 {
 		p.Path = strings.TrimSuffix(action.Container.FileRoots[index].Path, "/") + "/" + path
@@ -472,7 +511,7 @@ func (s *Server) fileSave(w http.ResponseWriter, r *http.Request, request *Reque
 		s.fail(w, r, request, tooLarge)
 		return
 	}
-	action, err := s.startAction(r, request, id, authz.FilesWrite)
+	action, err := s.startFileWrite(r, request, fileRevision(query.Get("bindingRevision")))
 	if err != nil {
 		s.fail(w, r, request, err)
 		return

@@ -132,7 +132,7 @@ func (s *Server) fileUpload(w http.ResponseWriter, r *http.Request, request *Req
 		fail(invalid)
 		return
 	}
-	action, err := s.startAction(r, request, r.PathValue("id"), authz.FilesWrite)
+	action, err := s.startFileWrite(r, request, fileRevision(query.Get("bindingRevision")))
 	if err != nil {
 		fail(err)
 		return
@@ -270,6 +270,11 @@ func (b *progressBody) Read(p []byte) (int, error) {
 func (b *progressBody) close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// After the reply, Go may be reading the next request on this connection.
+	// Setting the deadline again from the deferred close would cancel it.
+	if b.closed {
+		return
+	}
 	b.closed = true
 	if !b.ended {
 		b.controller.SetReadDeadline(time.Now())

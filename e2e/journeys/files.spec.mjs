@@ -368,6 +368,15 @@ test("a save is refused when the file changed after the editor opened", async ({
   await expect(editor).toHaveValue("motd=Mine\n");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog.locator("pre")).toContainText("motd=Written by the game");
+
+  // The replacement has the same text, so checking the file contents alone would allow the save.
+  await dialog.getByRole("button", { name: "Edit" }).click();
+  await editor.fill("motd=Mine\n");
+  await fake("/fake/recreate", { container: ownServer.container });
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("The server changed in Docker");
+  await expect(editor).toHaveValue("motd=Mine\n");
+  expect(readFileSync(properties, "utf8")).toBe("motd=Written by the game\n");
 });
 
 test("a save or upload whose result is lost is reported as unconfirmed, not failed", async ({ page, ownServer }) => {
@@ -631,6 +640,17 @@ test("a change's notice arrives with the folder it changed, so no old row is lef
   await dialog.getByRole("button", { name: "Delete file" }).click();
   await expect(feedback).toHaveText("Deleted “a.txt”.");
   expect(await shown()).toEqual(["world", "server.properties"]);
+
+  // Docker points the same game at other data while the confirmation is open.
+  await rowAction(page, "server.properties", "Delete");
+  await expect(dialog).toBeVisible();
+  const moved = join(ownServer.data, "replacement");
+  mkdirSync(moved);
+  writeFileSync(join(moved, "server.properties"), "motd=New");
+  await fake("/fake/recreate", { container: ownServer.container, mount: `${ownServer.data}=${moved}` });
+  await dialog.getByRole("button", { name: "Delete file" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("The server changed in Docker");
+  expect(readFileSync(join(moved, "server.properties"), "utf8")).toBe("motd=New");
 });
 
 test("selecting several entries and deleting them", async ({ page, ownServer }) => {

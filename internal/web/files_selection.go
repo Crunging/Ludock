@@ -38,7 +38,7 @@ func (s *Server) moveView(action *serverAction, m *views.FileMove) {
 func (s *Server) fileMoveDialog(w http.ResponseWriter, r *http.Request, request *Request) {
 	query := r.URL.Query()
 	m := views.FileMove{ServerID: r.PathValue("id"), Root: files.Root{ID: query.Get("root")}, Path: query.Get("path"),
-		To: query.Get("to"), Names: query["name"]}
+		To: query.Get("to"), Names: query["name"], BindingRevision: fileRevision(query.Get("bindingRevision"))}
 	if !query.Has("to") {
 		m.To = m.Path
 	}
@@ -76,14 +76,13 @@ func (s *Server) fileMoveDialog(w http.ResponseWriter, r *http.Request, request 
 
 func (s *Server) fileMove(w http.ResponseWriter, r *http.Request, request *Request) {
 	m := views.FileMove{ServerID: r.PathValue("id"), Root: files.Root{ID: r.PostFormValue("root")}, Path: r.PostFormValue("path"),
-		To: r.PostFormValue("to"), Names: r.PostForm["name"]}
-	action, err := s.startAction(r, request, m.ServerID, authz.FilesWrite)
-	if err != nil {
-		s.fail(w, r, request, err)
+		To: r.PostFormValue("to"), Names: r.PostForm["name"], BindingRevision: fileRevision(r.PostFormValue("bindingRevision"))}
+	action := s.startFileChange(w, r, request, m.BindingRevision)
+	if action == nil {
 		return
 	}
 	defer action.Done()
-	err = s.App.Files.Move(action.Ctx, fileTarget(action), m.Root.ID, m.Path, m.Names, m.To, action.Assert)
+	err := s.App.Files.Move(action.Ctx, fileTarget(action), m.Root.ID, m.Path, m.Names, m.To, action.Assert)
 	destination := m.To
 	if destination == "" {
 		destination = "the top folder"

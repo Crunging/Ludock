@@ -84,7 +84,7 @@ func TestUploadChecks(t *testing.T) {
 	p := newPages(t)
 	server := p.server
 	upload := func(headers map[string]string, body string) *httptest.ResponseRecorder {
-		request, _ := http.NewRequest("PUT", "http://panel.example/files/"+server+"/upload?root=0", strings.NewReader(body))
+		request, _ := http.NewRequest("PUT", "http://panel.example/files/"+server+"/upload?root=0&bindingRevision=1", strings.NewReader(body))
 		request.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: p.admin.Token})
 		for name, value := range headers {
 			request.Header.Set(name, value)
@@ -267,7 +267,7 @@ func TestUploadFollowsGrant(t *testing.T) {
 	defer server.Close()
 	folder, extra := ".//.", ""
 	send := func(body io.Reader, length int64) (int, string) {
-		request, _ := http.NewRequest("PUT", server.URL+"/files/"+p.server+"/upload?root="+url.QueryEscape(root)+"&path="+url.QueryEscape(folder)+extra, body)
+		request, _ := http.NewRequest("PUT", server.URL+"/files/"+p.server+"/upload?bindingRevision=1&root="+url.QueryEscape(root)+"&path="+url.QueryEscape(folder)+extra, body)
 		request.ContentLength = length
 		request.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: member.Token})
 		request.Header.Set("Content-Type", "application/octet-stream")
@@ -354,6 +354,12 @@ func TestUploadFollowsGrant(t *testing.T) {
 	if code, answer := send(strings.NewReader(body), int64(len(body))); code != http.StatusBadRequest || !strings.Contains(answer, "Reload Files") {
 		t.Fatal(code, answer)
 	}
+	// A new container with the same files still needs a new choice to upload.
+	p.engine.Recreate(p.docker, nil)
+	extra = ""
+	if code, answer := send(strings.NewReader(body), int64(len(body))); code != http.StatusConflict || !strings.Contains(answer, "Reload Files") {
+		t.Fatal("upload to a replacement", code)
+	}
 	if entries, _ := os.ReadDir(data); len(entries) != 21 {
 		t.Fatal(len(entries), "files")
 	}
@@ -388,7 +394,7 @@ func TestUploadStallReleasesEverything(t *testing.T) {
 			t.Fatal(err)
 		}
 		head := `{"files":[` + test.files + "]}\n"
-		fmt.Fprintf(conn, "PUT /files/%s/upload?root=%s HTTP/1.1\r\nHost: panel.example\r\nCookie: %s=%s\r\nX-CSRF-Token: %s\r\n"+
+		fmt.Fprintf(conn, "PUT /files/%s/upload?bindingRevision=1&root=%s HTTP/1.1\r\nHost: panel.example\r\nCookie: %s=%s\r\nX-CSRF-Token: %s\r\n"+
 			"Content-Type: application/octet-stream\r\nContent-Length: %d\r\n\r\n%sstart",
 			p.server, url.QueryEscape(root), auth.SessionCookie, member.Token, CSRFToken(member.Token), int64(len(head))+test.size, head)
 		started := time.Now()
