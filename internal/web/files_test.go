@@ -193,23 +193,23 @@ func TestFileSort(t *testing.T) {
 	}
 }
 
-// Opening Files picks up a replacement even within the discovery window.
-// An old filter sees that its folder went away. Filtering and reading
-// files don't discover the fleet again.
+// Opening Files sees a replacement and Refresh sees its removal within
+// one discovery window. Filtering and reading reuse the last discovery.
 func TestFilesRefreshOnOpen(t *testing.T) {
 	t.Parallel()
 	p := newDataPages(t)
 	now := time.Now()
 	p.app.Servers.Now = func() time.Time { return now }
 	p.engine.Update(p.docker, func(c *fakedocker.Container) { c.State.Running, c.State.Status = true, "running" })
-	p.engine.Recreate(p.docker, url.Values{"label": {"ludock.name=New world", "ludock.files="}})
+	replacement := p.engine.Recreate(p.docker, url.Values{"label": {"ludock.name=New world", "ludock.files="}})
 	page := p.do("GET", "/files/"+p.server, p.admin, nil, nil).Body.String()
 	if !strings.Contains(page, "New world") || !strings.Contains(page, "Running") {
 		t.Fatal("Files missed a container replacement")
 	}
 	before := len(p.engine.Requests)
 	fragment := "/fragments/files/" + p.server + "?q=world&root=" + files.RootID("/config")
-	list := p.do("GET", fragment, p.admin, nil, map[string]string{"HX-Request": "true"})
+	headers := map[string]string{"HX-Request": "true"}
+	list := p.do("GET", fragment, p.admin, nil, headers)
 	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), "This data folder is no longer available") {
 		t.Fatal(list.Code, list.Body.String())
 	}
@@ -223,6 +223,13 @@ func TestFilesRefreshOnOpen(t *testing.T) {
 		if strings.HasSuffix(call, "/containers/json") {
 			t.Fatal("discovered the fleet", call)
 		}
+	}
+	p.engine.RemoveContainer(replacement)
+	headers["HX-Source"] = "button#files-refresh"
+	page = p.do("GET", fragment, p.admin, nil, headers).Body.String()
+	if !strings.Contains(page, "Missing") || !strings.Contains(page, "can’t find this server’s container") ||
+		!strings.Contains(page, "Try again") {
+		t.Fatal("Files did not explain the missing container")
 	}
 }
 

@@ -34,11 +34,11 @@ type FilesView struct {
 	Matched, Limit int
 	ListError      string
 	// Error replaces the browser when the server or access is unavailable.
-	Error string
+	Error            string
+	ReviewContainers bool
 	// Refused: Error is a refusal, which trying again can't change.
 	Refused      bool
 	CanManage    bool
-	Blocked      bool
 	MaxUpload    string
 	MaxUploadRaw int64
 }
@@ -48,7 +48,7 @@ var fileSorts = []struct{ Value, Label string }{{"name-asc", "Name: A to Z"}, {"
 	{"modified-desc", "Modified: newest first"}, {"modified-asc", "Modified: oldest first"}}
 
 func (f FilesView) writable() bool {
-	return f.CanManage && !f.Blocked && f.ListError == ""
+	return f.CanManage && f.ListError == ""
 }
 
 func (f FilesView) query(path string) string {
@@ -151,6 +151,13 @@ templ FilesRefresh(f FilesView) {
 	}
 }
 
+templ fileProblem(message string, reviewContainers bool) {
+	{ message }
+	if reviewContainers {
+		<a class="text-link" href="/?add=1#missing-server">Review containers</a>
+	}
+}
+
 templ FilesPage(page Page, f FilesView) {
 	@Shell(page) {
 		<div class="page files-page" data-files={ f.ServerID } data-files-root={ f.Root.ID } data-files-path={ f.Path } data-max-upload={ int64Text(f.MaxUploadRaw) } data-max-upload-text={ f.MaxUpload }>
@@ -158,9 +165,9 @@ templ FilesPage(page Page, f FilesView) {
 			<div id="file-feedback" aria-live="polite"></div>
 			if f.Error != "" {
 				<div class="alert alert--error" role="alert">
-					<span>{ f.Error }</span>
+					<span>@fileProblem(f.Error, f.ReviewContainers)</span>
 					if !f.Refused {
-						<a class="text-link" href={ templ.SafeURL("/files/" + f.ServerID) }>Try again</a>
+						<a class="text-link" href="">Try again</a>
 					}
 				</div>
 			} else if f.Root.ID == "" {
@@ -271,8 +278,6 @@ templ FileList(f FilesView) {
 		<input type="hidden" id="file-list-revision" name="bindingRevision" value={ int64Text(f.BindingRevision) }/>
 		if !f.CanManage && f.ListError == "" {
 			<p class="file-manager__note">You can browse and download files, but not change them.</p>
-		} else if f.Blocked && f.CanManage {
-			<p class="file-manager__note">File changes are paused until Ludock finds exactly one copy of this server in Docker.</p>
 		}
 		<div class="file-filter-summary">
 			<p id="file-filter-help">This folder only, folders first</p>
@@ -292,7 +297,7 @@ templ FileList(f FilesView) {
 			</div>
 			if f.ListError != "" {
 				<div class="file-list__error">
-					<p role="alert">Unable to load this folder: { f.ListError }</p>
+					<p role="alert">Unable to load this folder: @fileProblem(f.ListError, f.ReviewContainers)</p>
 					<button id="files-retry" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID + "?" + f.listQuery() } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last">Try again</button>
 				</div>
 			} else if f.Total == 0 {
@@ -341,13 +346,13 @@ templ FileList(f FilesView) {
 									<a class="action-menu__action" href={ templ.SafeURL("/files/" + f.ServerID + "/download?" + f.entryQuery(entry.Name)) } download>Download</a>
 								}
 								if f.CanManage && entry.Type == "file" && ArchiveName(entry.Name) {
-									<button type="button" class="action-menu__action" disabled?={ f.Blocked } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=unpack&type=file&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Unpack</button>
+									<button type="button" class="action-menu__action" hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=unpack&type=file&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Unpack</button>
 								}
 								if f.CanManage && entry.Type != "symlink" {
-									<button type="button" class="action-menu__action" disabled?={ f.Blocked } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=rename&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Rename</button>
+									<button type="button" class="action-menu__action" hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=rename&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Rename</button>
 								}
 								if f.CanManage {
-									<button type="button" class="action-menu__action action-menu__action--danger" disabled?={ f.Blocked } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=delete&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Delete</button>
+									<button type="button" class="action-menu__action action-menu__action--danger" hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=delete&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Delete</button>
 								}
 							</div>
 						</div>
