@@ -4,13 +4,12 @@ import (
 	"strings"
 
 	"github.com/Crunging/Ludock/internal/games"
-	"github.com/Crunging/Ludock/internal/servers"
 )
 
 type ConsoleView struct {
 	ServerID, ServerName string
-	State, Health        string
-	Exit                 *servers.Exit
+	State                string
+	Status               Status
 	// Mode is logs, game, or shell; Modes are those the viewer may open.
 	Mode  string
 	Modes []string
@@ -66,7 +65,7 @@ templ ConsolePage(page Page, c ConsoleView) {
 					<div>
 						<div class="console-header__name">
 							<h1>{ c.ServerName }</h1>
-							@ServerState(c.State, c.Health, c.Exit)
+							@StatusLabel(c.Status)
 						</div>
 						if c.allowed() {
 							<div class="console-header__status">{ c.statusText() }</div>

@@ -30,6 +30,17 @@ import (
 	"github.com/Crunging/Ludock/internal/web/views"
 )
 
+func (s *Server) serverPageStatus(ctx context.Context, snapshot *servers.Snapshot) (status views.Status, problem string, reviewContainers bool) {
+	view := snapshot.Server
+	if view.BindingStatus == identity.StatusMissing {
+		if removed, _ := s.App.Identity.Removed(ctx, view.ID); removed {
+			return views.RemovedStatus(), "This server was removed from Ludock.", !snapshot.DiscoveryUnavailable
+		}
+	}
+	status = views.ServerStatus(view.State, view.Health, view.Exit)
+	return status, views.BindingNote(view.BindingStatus, view.UnrecognizedImage), view.UnrecognizedImage
+}
+
 // detail reads one server for its detail page. Tabs follow the viewer's
 // capabilities; an unknown or hidden tab shows the overview. Only the
 // overview shows resource statistics, which take a Docker sample to read.

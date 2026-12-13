@@ -8,7 +8,6 @@ import (
 
 	"github.com/Crunging/Ludock/internal/files"
 	"github.com/Crunging/Ludock/internal/helper"
-	"github.com/Crunging/Ludock/internal/servers"
 )
 
 // FilesView is the file browser for one folder.
@@ -17,8 +16,7 @@ type FilesView struct {
 	Hidden               error
 	ServerID, ServerName string
 	BindingRevision      int64
-	State, Health        string
-	Exit                 *servers.Exit
+	Status               Status
 	Roots                []files.Root
 	Root                 files.Root
 	Path                 string
@@ -124,8 +122,8 @@ templ filesHeading(f FilesView) {
 				<div>
 					<div class="files-header__name">
 						<h1 class="page__title" id="files-page-title" tabindex="-1">Files</h1>
-						if f.State != "" {
-							@ServerState(f.State, f.Health, f.Exit)
+						if f.Status.Label != "" {
+							@StatusLabel(f.Status)
 						}
 					</div>
 					<p class="page__subtitle">Worlds, configuration, and mods</p>
