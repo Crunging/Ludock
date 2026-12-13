@@ -89,7 +89,7 @@ templ ConsolePage(page Page, c ConsoleView) {
 					if c.Mode == "logs" && c.allowed() {
 						<button class="console-pause" type="button" aria-pressed="false" data-console-pause>Pause</button>
 					}
-					<a class="console-retry" href={ templ.SafeURL("/console/" + c.ServerID + "?mode=" + c.Mode) }>Reload</a>
+					<a class="console-retry" href="">Reload</a>
 					<button class="console-retry" type="button" data-console-retry hidden>Retry connection</button>
 					<div class="connection-status connection-status--disconnected" role="status" data-console-status>
 						@Pip("attention")
