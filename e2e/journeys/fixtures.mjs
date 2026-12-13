@@ -160,6 +160,20 @@ export async function expectOperationSucceeded(page) {
   await expect(page.locator("#selected-operation")).toContainText("Succeeded", { timeout: 45_000 });
 }
 
+export async function confirmLudockUpdate(page, timeout) {
+  // A poll can show the outcome before Settings reloads. If the new page
+  // still says Ludock is updating, it will reload again.
+  const updating = page.locator("#ludock-notice [data-await-restart]");
+  await Promise.all([
+    page.waitForEvent("domcontentloaded", {
+      predicate: async () => (await updating.count()) === 0,
+      timeout,
+    }),
+    page.getByRole("dialog", { name: "Update Ludock?" }).getByRole("button", { name: "Update Ludock" }).click(),
+    expect(updating).toContainText("Ludock is updating."),
+  ]);
+}
+
 /** Changes a container behind Ludock's back, as another manager would. */
 export function dockerAction(container, action) {
   return new Promise((resolve, reject) => {
