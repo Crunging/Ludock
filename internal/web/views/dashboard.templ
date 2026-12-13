@@ -644,9 +644,6 @@ func DisconnectNote(running bool) string {
 	return ""
 }
 
-// lifecycleConfirm asks in the page's confirmation dialog before a stop or
-// restart. It can offer to warn players first, and a restart to take a
-// backup first.
 func (row ServerRow) lifecycleConfirm(action string) templ.Attributes {
 	label := map[string]string{"stop": "Stop", "restart": "Restart"}[action]
 	detail := OnlineNote(row.Online)
@@ -662,8 +659,13 @@ func (row ServerRow) lifecycleConfirm(action string) templ.Attributes {
 	if action == "restart" && row.BackupsTab && row.Server.BackupProblem != nil {
 		detail += " A backup can’t run first. See Backups for details."
 	}
-	attributes := templ.Attributes{"hx-confirm": label + " " + row.Server.DisplayName + "?", "data-confirm-detail": detail,
-		"data-confirm-action": label + " server", "data-confirm-danger": true}
+	attributes := templ.Attributes{
+		"hx-vals":             `{"bindingRevision":"` + strconv.FormatInt(row.Server.BindingRevision, 10) + `"}`,
+		"hx-confirm":          label + " " + row.Server.DisplayName + "?",
+		"data-confirm-detail": detail,
+		"data-confirm-action": label + " server",
+		"data-confirm-danger": true,
+	}
 	var options []ConfirmOption
 	if row.Warn {
 		options = append(options, WarnOption)

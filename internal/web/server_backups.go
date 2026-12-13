@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -237,8 +236,7 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *
 		return
 	}
 	// The confirmation holds only for the storage the page showed.
-	if fit.Moved && (r.PostFormValue(jobs.MovedInput) != "true" ||
-		r.PostFormValue("bindingRevision") != strconv.FormatInt(resolved.Logical.BindingRevision, 10)) {
+	if fit.Moved && (r.PostFormValue(jobs.MovedInput) != "true" || bindingChanged(r, resolved)) {
 		s.fail(w, r, request, apperr.New("CONFIRMATION_REQUIRED", http.StatusBadRequest,
 			"This backup was taken when the server’s data lived somewhere else. Reload the page and confirm the restore again."))
 		return

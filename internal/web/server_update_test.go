@@ -82,7 +82,8 @@ func TestUpdatesNeedAdminAndConfirmation(t *testing.T) {
 	if _, err := p.app.Servers.RefreshNow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if response := p.action("/servers/"+p.server+"/updates", p.admin, updateForm()); response.StatusCode != http.StatusConflict ||
+	values = updateForm()
+	if response := p.action("/servers/"+p.server+"/updates", p.admin, values); response.StatusCode != http.StatusConflict ||
 		!strings.Contains(readBody(t, response), "no data folder it can back up") {
 		t.Fatal("update without data folders", response.StatusCode)
 	}
@@ -104,7 +105,13 @@ func TestUpdatesNeedAdminAndConfirmation(t *testing.T) {
 	if response := p.action("/servers/"+p.server+"/schedules/"+paused.ID+"/toggle", p.admin, resume); response.StatusCode != http.StatusConflict {
 		t.Fatal("resuming:", response.StatusCode)
 	}
-	if response := p.action("/servers/"+p.server+"/restart", p.admin, url.Values{"createBackup": {"true"}}); response.StatusCode != http.StatusConflict {
+	restart := "/servers/" + p.server + "/restart"
+	if response := p.action(restart, p.admin, nil); response.StatusCode != http.StatusConflict ||
+		!strings.Contains(readBody(t, response), "out of date") {
+		t.Fatal("restart from an old page", response.StatusCode)
+	}
+	if response := p.action(restart, p.admin, values); response.StatusCode != http.StatusConflict ||
+		!strings.Contains(readBody(t, response), "no data folder it can back up") {
 		t.Fatal("restart with a backup first:", response.StatusCode)
 	}
 	if response := p.action("/servers/"+p.server+"/backups", p.admin, nil); response.StatusCode != http.StatusConflict {

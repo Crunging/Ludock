@@ -355,12 +355,6 @@ func TestDeletedOnStopServerOffersNoStop(t *testing.T) {
 		strings.Contains(response.Body.String(), "create-backup") {
 		t.Fatal(response.Code, response.Body.String())
 	}
-	// A stale Create backup form hears the reason that matters, not that
-	// the server has no data folders.
-	if response := p.action("/servers/"+p.server+"/backups", p.admin, nil); response.StatusCode != http.StatusConflict ||
-		!strings.Contains(readBody(t, response), "--rm") {
-		t.Fatal(response.StatusCode)
-	}
 	for _, action := range []string{"stop", "restart", "backup"} {
 		form := url.Values{"kind": {"recurring"}, "action": {action}, "time": {"09:00"}, "timezone": {"UTC"}, "days": {"1"}}
 		if response := p.action("/servers/"+p.server+"/schedules", p.admin, form); response.StatusCode != http.StatusConflict {
@@ -377,8 +371,10 @@ func TestDeletedOnStopServerOffersNoStop(t *testing.T) {
 	if body := p.do("GET", "/fragments/checklist", p.admin, nil, map[string]string{"HX-Request": "true"}).Body.String(); strings.Contains(body, "/checklist/recovery") {
 		t.Fatal(body)
 	}
+	// Docker's deletion policy takes precedence over stale forms and missing data folders.
 	for _, path := range []string{"/stop", "/restart", "/backups"} {
-		if response := p.action("/servers/"+p.server+path, p.admin, nil); response.StatusCode != http.StatusConflict {
+		if response := p.action("/servers/"+p.server+path, p.admin, nil); response.StatusCode != http.StatusConflict ||
+			!strings.Contains(readBody(t, response), "started with --rm") {
 			t.Fatal(path, response.StatusCode)
 		}
 	}

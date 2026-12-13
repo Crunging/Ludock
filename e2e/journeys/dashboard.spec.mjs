@@ -96,11 +96,12 @@ test("a stop answered after a refresh still reaches the page", async ({ page }) 
   await signIn;
 });
 
-test("cancelling a restart from the More menu keeps the keyboard in place", async ({ page, ownServer }) => {
+test("cancelling a restart keeps focus and a stop confirmation stays with its container", async ({ page, ownServer }) => {
   // Two servers share a name. The confirmation should say which one would restart.
   await fake("/fake/recreate", { container: ownServer.container, label: "ludock.name=Survival" });
   await page.goto("/");
-  await expect(serverRow(page, `Survival (${ownServer.container})`)).toBeVisible();
+  const other = serverRow(page, `Survival (${ownServer.container})`);
+  await expect(other).toBeVisible();
   const survival = serverRow(page, "Survival (minecraft)");
   const more = survival.getByRole("button", { name: /More actions/ });
   await more.click();
@@ -109,6 +110,14 @@ test("cancelling a restart from the More menu keeps the keyboard in place", asyn
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(more).toBeFocused();
+
+  await other.getByRole("button", { name: "Stop" }).click();
+  const stop = page.getByRole("dialog", { name: `Stop Survival (${ownServer.container})?` });
+  await expect(stop).toBeVisible();
+  await fake("/fake/recreate", { container: ownServer.container, label: "ludock.name=" + ownServer.name });
+  await stop.getByRole("button", { name: "Stop server" }).click();
+  await expect(page.locator("#action-error")).toContainText("changed in Docker");
+  await expect(serverRow(page, ownServer.name)).toContainText("Running");
 });
 
 test("the More menu on the last server opens past the end of the list", async ({ page }) => {
