@@ -25,6 +25,8 @@ go test ./internal/jobs -run TestRestore
 (cd e2e && npx playwright test journeys/files.spec.mjs -g 'large folder')
 ```
 
+Run `node scripts/test-go.mjs origin/main` for affected Go packages with
+race detection. This includes uncommitted edits. Omit the base to run them all.
 Run `(cd e2e && npx playwright test)` for all fake journeys and game comparisons.
 [CI](../.github/workflows/ci.yaml) has the complete Go commands.
 [ci-jobs.mjs](../scripts/ci-jobs.mjs) selects which PR jobs run.
