@@ -291,7 +291,7 @@ func writeArchive(t *testing.T, path string, files map[string][]byte) {
 	writer.Close()
 }
 
-// The copy holds alert credentials and must be private before SQLite writes to it.
+// The copy holds alert credentials and must stay private while SQLite writes it.
 func TestCopyBesideOwnerOnly(t *testing.T) {
 	d, path := openTemp(t)
 	defer syscall.Umask(syscall.Umask(0o022))
@@ -321,5 +321,15 @@ func TestCopyBesideOwnerOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 		check("copy")
+
+		// CopyBeside's final chmod would mask a mode change by SQLite.
+		plain := filepath.Join(filepath.Dir(path), "plain")
+		if err := os.WriteFile(plain, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Exec("VACUUM INTO ?", plain); err != nil {
+			t.Fatal(err)
+		}
+		check("plain")
 	})
 }

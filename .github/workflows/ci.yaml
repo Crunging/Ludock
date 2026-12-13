@@ -89,7 +89,8 @@ jobs:
           git diff --exit-code -- internal/web/views
       - run: go vet ./...
       - run: go tool staticcheck ./...
-      # Start the longest suite first. Go runs each package once.
+      # Start the longest suite first. Go deduplicates packages.
+      # -count=1 ignores cached test results from main.
       - id: go-tests
         run: go test -race -count=1 ./internal/jobs ./...
       - name: Compare the disposable Docker engine with the recorded trace
