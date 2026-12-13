@@ -56,9 +56,10 @@ test.describe("a game that hangs while Ludock restarts", () => {
     await page.goto("/");
     const attention = page.locator("#attention");
     await expect(attention).toContainText("Game not answering", { timeout: 90_000 });
-    await expect(serverRow(page, "valheim").locator(".server-row__state")).toContainText("Not answering");
+    const row = serverRow(page, "valheim");
+    await expect(row.locator(".server-row__state")).toContainText("Not answering");
     await expect(page.locator("#fleet")).toContainText("1 not answering");
-    await openServer(page, "valheim");
+    await row.getByRole("link", { name: "valheim", exact: true }).click();
     await expect(page.locator(".detail-header__identity")).toContainText("Not answering");
     await expect(page.locator("#availability-title + p")).toHaveText("The game isn’t answering.");
     await expect(page.getByRole("region", { name: "Monitoring" }).locator(".metadata-list")).toContainText("Running, but the game isn’t answering");
@@ -73,13 +74,10 @@ test.describe("a game that hangs while Ludock restarts", () => {
     await page.locator(".section-tabs").getByRole("link", { name: "Activity" }).click();
     await expect(page.getByText("By Ludock, because the game stopped answering").first()).toBeVisible();
     await page.getByRole("link", { name: "Restart" }).first().click();
-    await expect(page.locator(".metadata-list")).toContainText("Ludock, because the game stopped answering");
-    // Its answer ends the outage.
-    await openServer(page, "valheim");
-    await expect(async () => {
-      await page.reload();
-      await expect(page.locator("#availability-title + p")).toHaveText("No outage detected.", { timeout: 1000 });
-    }).toPass({ timeout: 30_000, intervals: [3_000] });
+    const operation = page.locator(".metadata-list");
+    await expect(operation).toContainText("Ludock, because the game stopped answering");
+    await operation.getByRole("link", { name: "valheim", exact: true }).click();
+    await expect(page.locator("#availability-title + p")).toHaveText("No outage detected.", { timeout: 30_000 });
   });
 });
 
@@ -94,23 +92,19 @@ test("an outage reaches an open server list when its grace period ends, and clea
     const attention = page.locator("#attention");
     await expect(attention).not.toContainText("Server down");
     await dockerAction("valheim", "stop");
-    await expect(serverRow(page, "valheim")).toContainText("Stopped");
+    const row = serverRow(page, "valheim");
+    await expect(row).toContainText("Stopped");
     await expect(attention).toContainText("Server down", { timeout: 60_000 });
-    // The list and its summary call it down, as the alert does, and so
-    // does the server's open page.
-    await expect(serverRow(page, "valheim").locator(".server-row__state")).toContainText("Down");
+    await expect(row.locator(".server-row__state")).toContainText("Down");
     await expect(page.locator("#fleet")).toContainText("1 down");
     await expect(detail.locator(".detail-header__identity")).toContainText("Down", { timeout: 30_000 });
 
-    // Starting it is what the owner came for: Start leads on the row, the
-    // page, and the attention item, which starts it.
-    const row = serverRow(page, "valheim");
+    // Start takes priority over Logs during an outage.
     await expect(row.getByRole("button", { name: "Start" })).toHaveClass(/secondary-btn--accent/);
     await expect(row.getByRole("link", { name: "Logs" })).not.toHaveClass(/secondary-btn--accent/);
-    await detail.reload();
-    // Monitoring says what can be done right here.
-    await expect(detail.getByRole("region", { name: "Monitoring" })).toContainText("Ludock didn’t stop it. Start it here, or read its logs to see why.");
-    await expect(detail.getByRole("region", { name: "Monitoring" }).getByRole("link", { name: "read its logs" })).toHaveAttribute("href", /\?mode=logs$/);
+    const monitoring = detail.getByRole("region", { name: "Monitoring" });
+    await expect(monitoring).toContainText("Ludock didn’t stop it. Start it here, or read its logs to see why.", { timeout: 30_000 });
+    await expect(monitoring.getByRole("link", { name: "read its logs" })).toHaveAttribute("href", /\?mode=logs$/);
     await expect(detail.locator(".detail-actions").getByRole("button", { name: "Start" })).toHaveClass(/primary-btn/);
     await expect(detail.locator(".detail-actions").getByRole("link", { name: "Logs" })).not.toHaveClass(/primary-btn/);
     await attention.getByRole("button", { name: "Start valheim" }).click();
