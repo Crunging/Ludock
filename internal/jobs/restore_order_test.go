@@ -486,7 +486,7 @@ func TestRestoreJournalLeadsEachStep(t *testing.T) {
 			restored := read(t, filepath.Join(f.data, "world", "level.dat")) == "original"
 			if !scenario.item {
 				info, err := os.Stat(filepath.Join(f.data, "world", "large.dat"))
-				restored = err == nil && info.Size() == 4<<20
+				restored = err == nil && info.Size() == rootFileSize
 			}
 			left := f.staged()
 			for _, root := range []string{"world", "config"} {
@@ -700,6 +700,7 @@ func TestRestoreRecoveryFromEachState(t *testing.T) {
 				"stageExists game: rolling_back rolling_back unsafe", "checkReturn game: rolling_back rolling_back unsafe", "rollbackOld game: rolling_back rolling_back unsafe"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			f.mu.Lock()
 			f.failStep = c.failOn

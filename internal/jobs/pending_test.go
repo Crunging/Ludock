@@ -144,6 +144,7 @@ func TestTakeOverFinishesStoppedRestore(t *testing.T) {
 	t.Parallel()
 	for _, stopped := range []bool{true, false} {
 		t.Run(map[bool]string{true: "startup", false: "backup"}[stopped], func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			restore, _ := f.stoppedRestore(t)
 			f.game = f.engine.Recreate(f.game, url.Values{"name": {"mc-world"}})
@@ -230,6 +231,7 @@ func TestNextBackupAfterStaleRestoreJournal(t *testing.T) {
 	t.Parallel()
 	for _, earlier := range []bool{false, true} {
 		t.Run(map[bool]string{false: "none returned", true: "one returned"}[earlier], func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			input := map[string]any{"backupId": twoRootBackup(t, f), "confirmation": "mc"}
 			var restoreID, saved string
@@ -359,6 +361,7 @@ func TestUndoRecoveryEndsAsWhatItDid(t *testing.T) {
 			guidance: "Ludock restarted before the undo finished. Undo the restore again from Needs attention."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			f.runner.Stop()
 			logical, _ := f.jobs.Identity.Get(ctx, f.serverID)

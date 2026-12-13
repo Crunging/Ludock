@@ -110,6 +110,7 @@ func TestRecoveryRestartSkipsUnlessStillWanted(t *testing.T) {
 		"pending record dropped": {forgotten: true, status: ops.Failed},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			policy := monitor.DefaultPolicy()
 			policy.Recover = true
@@ -155,6 +156,7 @@ func TestEmptyStopAfterSaving(t *testing.T) {
 	t.Parallel()
 	for _, outcome := range []string{"empty", "joined", "unavailable", "new run", "stop fails"} {
 		t.Run(outcome, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			if outcome == "stop fails" {
 				f.engine.Intercept = func(r *http.Request) int {
@@ -344,6 +346,7 @@ func TestLifecycleRecoveryAfterItsStop(t *testing.T) {
 			sent: []string{"start mc"}, running: true, done: true, guidance: started},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			logical, _ := f.jobs.Identity.Get(ctx, f.serverID)
 			info := f.engine.Container(f.game)
@@ -453,6 +456,7 @@ func TestRestartRecoveryAfterItStoppedANewerRun(t *testing.T) {
 		{name: "stopped elsewhere first", elsewhere: true, status: ops.Interrupted},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			f.engine.CrashLoop(f.game, false)
 			var stopped docker.ContainerState
@@ -625,6 +629,7 @@ func TestRecoverySaysWhatBecameOfTheServer(t *testing.T) {
 	for _, k := range kinds {
 		for _, s := range states {
 			t.Run(k.name+", "+s.name, func(t *testing.T) {
+				t.Parallel()
 				f := setup(t)
 				f.runner.Stop()
 				logical, _ := f.jobs.Identity.Get(ctx, f.serverID)

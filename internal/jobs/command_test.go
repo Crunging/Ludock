@@ -74,6 +74,7 @@ func (f *fixture) scheduleCommand(t *testing.T, serverID, owner, command string)
 // A scheduled command reaches the game once, and only a redacted, bounded,
 // single-line reply is kept; the operation never stores the command.
 func TestScheduledCommandKeepsRedactedReply(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	serverID, _, received := f.commandServer(t, "Saved the game\nusing db-secret-value "+strings.Repeat("é", 400))
 	job := f.scheduleCommand(t, serverID, "admin", "save-all")

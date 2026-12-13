@@ -399,6 +399,7 @@ func TestRecoversWorkInterruptedOn10(t *testing.T) {
 			}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			i := interrupted10(t, c.name)
 			var restore string
 			if err := i.jobs.DB.QueryRow("SELECT id FROM operations WHERE kind='restore'").Scan(&restore); err != nil && !errors.Is(err, sql.ErrNoRows) {

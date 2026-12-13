@@ -124,6 +124,7 @@ func TestWarningIsRetriedUntilSent(t *testing.T) {
 // A warning that never goes out within its minute of trying lets the work
 // go ahead, and Activity says players weren't warned.
 func TestWarningThatNeverSendsSaysSo(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.jobs.Poll = 20 * time.Millisecond
 	f.jobs.WarningLead = 500 * time.Millisecond
@@ -141,6 +142,7 @@ func TestWarningThatNeverSendsSaysSo(t *testing.T) {
 // Cancelling while the warning is still being retried calls the work off,
 // and players, who never heard a warning, hear no call-off.
 func TestCancelWhileRetryingWarning(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.jobs.Poll = 20 * time.Millisecond
 	f.jobs.WarningLead = time.Minute
@@ -162,6 +164,7 @@ func TestCancelWhileRetryingWarning(t *testing.T) {
 // The restart resumes queued, which doesn't keep that phase, and tries to
 // send the warning again rather than counting down one nobody heard.
 func TestResumedWarningIsSentAgain(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.jobs.Poll = 20 * time.Millisecond
 	f.jobs.WarningLead = 300 * time.Millisecond
@@ -181,6 +184,7 @@ func TestResumedWarningIsSentAgain(t *testing.T) {
 // or data folders, hears only an administrator's own actions: their warned
 // restart warns players, but its call-off, sent on Ludock's authority, isn't.
 func TestCallOffSkipsAServerAwaitingReview(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.jobs.Poll = 20 * time.Millisecond
 	f.jobs.WarningLead = time.Minute

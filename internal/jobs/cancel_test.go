@@ -158,6 +158,7 @@ func TestCancelFindsAScheduledRunsCountdown(t *testing.T) {
 // the binding they heard the warning on; not once the server was rebound,
 // and not when the warning never reached them.
 func TestRefusedScheduledRunCallsOffCountdown(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		name, owner string
 		heard       bool
@@ -170,6 +171,7 @@ func TestRefusedScheduledRunCallsOffCountdown(t *testing.T) {
 		{"warning never heard", "admin", false, false, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			serverID, _, received := f.commandServer(t, "")
 			f.runner.Stop()

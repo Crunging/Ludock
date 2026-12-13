@@ -122,6 +122,7 @@ func TestBackupRestartInterruptedBeforeStop(t *testing.T) {
 // backup is still taken, and the server stays stopped, as its owner left it
 // and as recovery would leave it.
 func TestBackupRestartKeepsServerStoppedElsewhere(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	run := f.engine.Exec
 	var stopped sync.Once

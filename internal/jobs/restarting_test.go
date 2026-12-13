@@ -274,8 +274,10 @@ func (f *fixture) scheduler() *schedules.Service {
 // five minutes of the scheduled time, the check runs again and the update
 // counts down; back later, the run is missed and nothing is updated.
 func TestUpdateCheckInterrupted(t *testing.T) {
+	t.Parallel()
 	for _, late := range []bool{false, true} {
 		t.Run(fmt.Sprint("late ", late), func(t *testing.T) {
+			t.Parallel()
 			f := setup(t)
 			f.withPlayers(1)
 			scheduler := f.scheduler()

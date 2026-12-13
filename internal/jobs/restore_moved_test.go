@@ -31,6 +31,7 @@ func (f *fixture) moveData(t *testing.T) string {
 // only when the job carries the confirmation, with the usual safety backup,
 // and leaves the old folder alone.
 func TestRestoreAfterDataMoved(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	backup := f.run(t, "backup", nil)
 	backupID := backup.Result.BackupID
@@ -59,6 +60,7 @@ func TestRestoreAfterDataMoved(t *testing.T) {
 // A backup whose folder is another path inside the server is refused,
 // with or without the confirmation, before the server stops.
 func TestRestoreRefusesOtherFolders(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	backup := f.run(t, "backup", nil)
 	f.game = f.engine.Recreate(f.game, url.Values{"label": {"ludock.files=" + filepath.Join(f.data, "world")}})

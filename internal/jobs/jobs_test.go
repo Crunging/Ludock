@@ -238,6 +238,7 @@ func TestBackupSettingsNeedAdminSession(t *testing.T) {
 // server first checks them in a write, stops nothing, removes no backup, and
 // leaves outage tracking as it was.
 func TestRevokedOwnerCannotRun(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	dbtest.UpdateUserAccess(ctx, f.jobs.DB, "admin", db.RoleAdmin, true)
 	job := f.run(t, "stop", nil)
@@ -264,6 +265,7 @@ func TestRevokedOwnerCannotRun(t *testing.T) {
 }
 
 func TestFailedRestoreRollsBack(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	backup := f.run(t, "backup", nil)
 	backupID := backup.Result.BackupID
@@ -303,6 +305,7 @@ func TestFailedRestoreRollsBack(t *testing.T) {
 // cleans up through a fresh helper; if that fails too, it says which folder
 // holds the replaced data.
 func TestRestoreCleanupAfterCommit(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	backup := f.run(t, "backup", nil)
 	backupID := backup.Result.BackupID
@@ -337,6 +340,7 @@ func TestRestoreCleanupAfterCommit(t *testing.T) {
 
 // Recovery keeps a backup whose row cannot be read.
 func TestRecoveryWithUnreadableRow(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	backup := f.run(t, "backup", nil)
 	archives := func() []string {
@@ -364,6 +368,7 @@ func TestRecoveryWithUnreadableRow(t *testing.T) {
 
 // Interrupted pruning is never offered and is retried.
 func TestInterruptedPruning(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	// The fourth backup of a day is the first retention removes.
 	old := f.run(t, "backup", nil).Result.BackupID
@@ -440,7 +445,13 @@ func TestUpdateStopsOnLostAuthority(t *testing.T) {
 	}
 }
 
-// twoRootBackup backs up two 4 MiB data roots with a 1 MiB reserve.
+const (
+	rootFileSize = 64 << 10
+	rootReserve  = 1 << 20
+	// Enough for one root, too little for both on the same disk.
+	rootFree = rootReserve + rootFileSize*3/2
+)
+
 func twoRootBackup(t *testing.T, f *fixture) any {
 	t.Helper()
 	world, config := filepath.Join(f.data, "world"), filepath.Join(f.data, "config")
@@ -448,7 +459,7 @@ func twoRootBackup(t *testing.T, f *fixture) any {
 		t.Fatal(err)
 	}
 	for _, root := range []string{world, config} {
-		if err := os.WriteFile(filepath.Join(root, "large.dat"), make([]byte, 4<<20), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "large.dat"), make([]byte, rootFileSize), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -457,7 +468,7 @@ func twoRootBackup(t *testing.T, f *fixture) any {
 		t.Fatal(err)
 	}
 	settings, _, _ := f.jobs.Backups.SavedSettings(ctx)
-	settings.ReserveBytes = 1 << 20
+	settings.ReserveBytes = rootReserve
 	if _, err := f.jobs.Backups.SaveSettings(ctx, *settings, f.admin, f.adminSession); err != nil {
 		t.Fatal(err)
 	}
@@ -468,8 +479,7 @@ func twoRootBackup(t *testing.T, f *fixture) any {
 	return backup.Result.BackupID
 }
 
-// spaceReports answers restore space probes with free(check), counting
-// from 1, on one shared device.
+// Space probes count from one. Roots reporting the same device share its free space.
 func spaceReports(f *fixture, free func(check int) (bytes int, device string)) *int {
 	run, checks := f.engine.Exec, new(int)
 	f.engine.Exec = func(c *fakedocker.Container, cmd []string, stdin *bufio.Reader, stdout, stderr func([]byte)) int {
@@ -512,13 +522,11 @@ func TestAuthorityLostAsCommandEnds(t *testing.T) {
 	}
 }
 
-// Restore needs space for each root not the whole backup at each root.
 func TestRestoreSpacePerRoot(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	backupID := twoRootBackup(t, f)
-	// Each root has its own disk with 6 MiB free: enough for its 4 MiB and
-	// the reserve, though not for both roots.
-	checks := spaceReports(f, func(check int) (int, string) { return 6 << 20, strconv.Itoa(check % 2) })
+	checks := spaceReports(f, func(check int) (int, string) { return rootFree, strconv.Itoa(check % 2) })
 	// Both roots stage from one pass over the archive.
 	for _, root := range []string{"world", "config"} {
 		if err := os.WriteFile(filepath.Join(f.data, root, "large.dat"), []byte("changed"), 0o644); err != nil {
@@ -530,7 +538,7 @@ func TestRestoreSpacePerRoot(t *testing.T) {
 		t.Fatal(restored.Status, restored.Error, *checks)
 	}
 	for _, root := range []string{"world", "config"} {
-		if info, err := os.Stat(filepath.Join(f.data, root, "large.dat")); err != nil || info.Size() != 4<<20 {
+		if info, err := os.Stat(filepath.Join(f.data, root, "large.dat")); err != nil || info.Size() != rootFileSize {
 			t.Fatal(root, "was not restored:", err)
 		}
 	}
@@ -539,11 +547,11 @@ func TestRestoreSpacePerRoot(t *testing.T) {
 // Roots sharing a disk must fit together, or the restore is refused before
 // the server stops.
 func TestRestoreSpacePerDisk(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	backupID := twoRootBackup(t, f)
 	before, _ := f.jobs.Backups.List(ctx, f.serverID)
-	// Each root fits in 9 MiB on its own, but not both and the reserve.
-	checks := spaceReports(f, func(int) (int, string) { return 9 << 20, "1" })
+	checks := spaceReports(f, func(int) (int, string) { return rootFree, "1" })
 	restored := f.run(t, "restore", map[string]any{"backupId": backupID, "confirmation": "mc"})
 	if restored.Status != ops.Failed || !strings.Contains(restored.Error, "doesn’t have room to unpack") || *checks != 2 {
 		t.Fatal(restored.Status, restored.Error, *checks)
@@ -629,6 +637,7 @@ func TestBackupOfReplacedServer(t *testing.T) {
 // Docker fails every request right after a restart stopped the server. The
 // restart fails and the server stays stopped; Ludock keeps running.
 func TestRestartWhenDockerGoesAway(t *testing.T) {
+	t.Parallel()
 	f := setup(t)
 	f.jobs.Docker.OutageLimit = 300 * time.Millisecond
 	f.engine.OnStop = func(c *fakedocker.Container) {
@@ -895,6 +904,44 @@ func TestImpossibleBackupNeverStopsServer(t *testing.T) {
 	}
 }
 
+// Copy one real archive to seed the history. The three oldest are safety backups.
+func (f *fixture) backupsForPruning(t *testing.T) ([]string, int64) {
+	t.Helper()
+	first := f.run(t, "backup", nil)
+	if first.Status != ops.Succeeded {
+		t.Fatal(first)
+	}
+	backup, err := f.jobs.Backups.Get(ctx, f.serverID, first.Result.BackupID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logical, err := f.jobs.Identity.Get(ctx, f.serverID)
+	if err != nil || logical == nil {
+		t.Fatal(logical, err)
+	}
+	archive, err := os.ReadFile(filepath.Join(f.backupTo, backup.ID+".tar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, 6)
+	ids[5] = backup.ID
+	for i := 4; i >= 0; i-- {
+		backup.ID = identity.NewUUID()
+		backup.CreatedAt--
+		if i < 3 {
+			backup.Reason = "restore"
+		}
+		if err := os.WriteFile(filepath.Join(f.backupTo, backup.ID+".tar"), archive, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.jobs.Backups.Record(ctx, *backup, logical.BindingFingerprint, f.backupTo); err != nil {
+			t.Fatal(err)
+		}
+		ids[i] = backup.ID
+	}
+	return ids, backup.Size
+}
+
 // A server has three safety backups, then three of its own, and less room
 // under the total limit than its next backup: the limit was lowered, its
 // data grew, or another server's backup took the room. Before the server
@@ -935,19 +982,12 @@ func TestBackupMakesRoomBeforeTheStop(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			f := setup(t)
-			var ids []string
-			for index := range 6 {
-				ids = append(ids, f.run(t, "backup", nil).Result.BackupID)
-				if index < 3 {
-					f.jobs.DB.Exec("UPDATE backups SET reason='restore' WHERE id=?", ids[index])
-				}
-			}
+			ids, size := f.backupsForPruning(t)
 			if c.keep {
 				f.jobs.DB.Exec("UPDATE backups SET kept_at=1 WHERE id IN (?,?,?)", ids[0], ids[1], ids[2])
 			}
-			newest, _ := f.jobs.Backups.Get(ctx, f.serverID, ids[5])
 			used, _, _ := f.jobs.Backups.FoundBytes(ctx)
-			limit := used + int64(c.room*float64(newest.Size))
+			limit := used + int64(c.room*float64(size))
 			if _, err := f.jobs.Backups.SaveSettings(ctx, backups.Settings{Destination: f.backupTo, MaxBytes: limit}, f.admin, f.adminSession); err != nil {
 				t.Fatal(err)
 			}
