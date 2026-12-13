@@ -37,7 +37,8 @@ jobs:
       journeys: ${{ steps.select.outputs.journeys }}
       container: ${{ steps.select.outputs.container }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &compare
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: ${{ github.event_name == 'push' && 1 || 0 }}
           persist-credentials: false
@@ -53,10 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *compare
       # These need no Go, so they run alongside the rest.
       - name: Start linting workflows and checking vendored browser libraries
         run: |
@@ -97,15 +95,10 @@ jobs:
         run: scripts/background.sh start parity go test -count=1 -timeout=3m -run '^TestMatchesRealDocker$/^real$' ./internal/docker/fakedocker
       - run: go vet ./...
       - run: go tool staticcheck ./...
-      # Start the longest packages first. Go deduplicates the list.
-      # -count=1 ignores cached test results from main.
-      - name: Run the remaining packages with race detection
-        shell: bash
-        run: |
-          jobs=$(go list -race ./internal/jobs)
-          packages=$(go list -race ./internal/web ./internal/selfupdate ./internal/backups ./... | grep -Fxv "$jobs")
-          mapfile -t targets <<< "$packages"
-          go test -race -count=1 -p=6 "${targets[@]}"
+      - name: Test affected packages with race detection
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/test-go.mjs "$BASE" --skip-jobs
       - name: Check the Docker trace
         id: parity
         if: ${{ !cancelled() && steps.start-parity.outcome == 'success' }}
@@ -146,7 +139,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - *checkout
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - *go-version
       - *go-cache
       - *setup-go
