@@ -17,6 +17,7 @@ async function checkTag(check, text, previousUpdate) {
   await expect(button).toBeVisible();
   await expect(async () => {
     await button.click();
+    await expect(button).toBeEnabled();
     await expect(check).toContainText(text, { timeout: 1_000 });
     if (previousUpdate) await expect(previousUpdate).toBeEmpty({ timeout: 1_000 });
   }).toPass({ timeout: 45_000, intervals: [2_500] });

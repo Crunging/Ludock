@@ -186,7 +186,7 @@ func (c *Checks) Status(ctx context.Context, serverID, containerID string) *Chec
 	return status
 }
 
-// A container already seen without a comparable image stays hidden.
+// unseen means there is no saved observation of this container yet.
 func (c *Checks) cachedStatus(ctx context.Context, serverID, containerID string) (status *CheckStatus, unseen bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
