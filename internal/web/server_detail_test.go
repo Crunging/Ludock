@@ -238,45 +238,41 @@ func TestOperationLinkFallsBackToActivity(t *testing.T) {
 	}
 }
 
-// The live header sends back the operation it showed and whether an undo
-// was blocked; once that work has ended or the undo's state changed, its
-// refresh tells paused tabs such as Backups to catch up, whatever operation
-// the page links to. While work runs, the header says why its controls are
-// greyed out.
 func TestLiveHeaderAnnouncesFinishedWork(t *testing.T) {
 	t.Parallel()
 	p := newDataPages(t)
-	live := func(query string) string {
+	live := func(query, trigger string) string {
+		t.Helper()
 		response := p.do("GET", "/fragments/servers/"+p.server+"/live?"+query, p.admin, nil, map[string]string{"HX-Request": "true"})
-		if response.Code != http.StatusOK {
-			t.Fatal(query, response.Code)
+		if got := response.Header().Get("HX-Trigger"); response.Code != http.StatusOK || got != trigger {
+			t.Fatal(query, response.Code, got)
 		}
-		return response.Header().Get("HX-Trigger")
+		return response.Body.String()
 	}
-	if trigger := live("tab=backups"); trigger != "" {
-		t.Fatal("no work seen:", trigger)
-	}
-	if trigger := live("tab=backups&active=11111111-1111-4111-8111-111111111111"); trigger != "operation-finished" {
-		t.Fatal("ended work:", trigger)
-	}
-	if trigger := live("tab=backups&blocked=false"); trigger != "" {
-		t.Fatal("undo unchanged:", trigger)
-	}
-	if trigger := live("tab=backups&blocked=true"); trigger != "operation-finished" {
-		t.Fatal("undo no longer blocked:", trigger)
-	}
+	live("tab=backups", "")
+	live("tab=backups&blocked=false", "")
+	live("tab=backups&blocked=true", "operation-finished")
 	if response := p.action("/servers/"+p.server+"/backups", p.admin, nil); response.StatusCode != http.StatusOK {
 		t.Fatal(response.StatusCode)
 	}
 	var running string
-	p.app.DB.QueryRow("SELECT id FROM operations ORDER BY created_at DESC LIMIT 1").Scan(&running)
-	if trigger := live("tab=backups&active=" + running); trigger != "" {
-		t.Fatal("work still running:", trigger)
+	if err := p.app.DB.QueryRow("SELECT id FROM operations ORDER BY created_at DESC LIMIT 1").Scan(&running); err != nil {
+		t.Fatal(err)
 	}
-	// Even on the page that shows the work's progress.
+	query := "tab=backups&active=" + running
+	live(query, "")
 	page := p.do("GET", "/servers/"+p.server+"?tab=backups&operation="+running, p.admin, nil, nil).Body.String()
 	if !strings.Contains(page, "Paused until the backup finishes.") {
 		t.Fatal(page)
+	}
+	if _, err := p.app.DB.Exec("UPDATE operations SET status=? WHERE id=?", ops.Succeeded, running); err != nil {
+		t.Fatal(err)
+	}
+	if body := live(query+"&operation=other", "operation-finished"); strings.Contains(body, "selected-operation") {
+		t.Fatal("replaced unrelated progress", body)
+	}
+	if body := live(query+"&operation="+running, "operation-finished"); !strings.Contains(body, `hx-target="#selected-operation"`) || !strings.Contains(body, "Succeeded") {
+		t.Fatal("missing result", body)
 	}
 }
 

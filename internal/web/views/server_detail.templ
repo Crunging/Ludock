@@ -207,9 +207,14 @@ templ serverTabs(d ServerDetail) {
 	</nav>
 }
 
-templ DetailUpdate(d ServerDetail) {
+templ DetailUpdate(d ServerDetail, finished *ActivityView) {
 	@DetailTitle(d.Row.Server.DisplayName)
 	@DetailLive(d)
+	if finished != nil {
+		@Partial("#selected-operation", "outerHTML") {
+			@SelectedOperation(*finished)
+		}
+	}
 	if !d.Admin {
 		@Partial("#server-tabs", "outerMorph") {
 			@serverTabs(d)
@@ -1137,7 +1142,6 @@ func guidance(result ops.Result) string {
 	return result.Guidance
 }
 
-// SelectedOperation reloads itself while the operation is active.
 templ SelectedOperation(a ActivityView) {
 	<section
 		class="scheduled-operation"
