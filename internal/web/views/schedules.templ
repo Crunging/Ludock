@@ -333,9 +333,10 @@ templ SchedulesTab(v SchedulesView) {
 	}
 }
 
-// ScheduleList reloads after a pause, resume, or deletion.
+// A run can start waiting while the page is open. Refresh only the
+// list so an unsaved schedule keeps its values and revision.
 templ ScheduleList(v SchedulesView) {
-	<div class="table-scroll schedules-table-scroll" id="schedule-list" tabindex="0" role="region" aria-label="Schedule list" hx-get={ "/fragments/servers/" + v.ServerID + "/schedules?" + scheduleListQuery(v) } hx-trigger="schedules-changed from:document" hx-swap="outerHTML">
+	<div class="table-scroll schedules-table-scroll" id="schedule-list" tabindex="0" role="region" aria-label="Schedule list" hx-get={ "/fragments/servers/" + v.ServerID + "/schedules?" + scheduleListQuery(v) } hx-trigger={ liveTrigger(v.ServerID, false) } hx-swap="outerMorph">
 		<table class="data-table schedules-table" aria-label="Schedules">
 			<thead>
 				<tr>
@@ -507,7 +508,7 @@ templ ScheduleList(v SchedulesView) {
 	</div>
 }
 
-// ScheduleOutcome is a change's notice, sent with the refreshed list.
+// Replacing the list detaches the target of any poll still carrying the old rows.
 templ ScheduleOutcome(kind, message string, v SchedulesView) {
 	@Alert(kind, message)
 	@Partial("#schedule-list", "outerHTML") {

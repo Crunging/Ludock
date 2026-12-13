@@ -245,7 +245,7 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 			d.Backups = s.backupsView(r, request, d)
 			d.Operation = d.Backups.Operation.SelectedID
 		case "schedules":
-			d.Schedules = s.schedulesView(r, request, d)
+			d.Schedules = s.schedulesView(r, request, d, true)
 		case "update":
 			d.Recreate = r.URL.Query().Get("recreate") == "1"
 		case "sharing":

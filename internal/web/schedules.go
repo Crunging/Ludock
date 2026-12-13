@@ -16,6 +16,10 @@ import (
 	"github.com/Crunging/Ludock/internal/web/views"
 )
 
+// Tabs opened before the upgrade listen only for schedules-changed.
+// Live lists use servers-changed so a cancellation refreshes them once.
+const refreshSchedules = "servers-changed, schedules-changed"
+
 var scheduleActionCapabilities = map[string]authz.Capability{"start": authz.ServerStart, "stop": authz.ServerStop,
 	"restart": authz.ServerRestart, "update": authz.ServerUpdate, "backup": authz.BackupsCreate, "command": authz.ConsoleExecute}
 
@@ -141,25 +145,32 @@ func (s *Server) backupReady(r *http.Request, view *servers.View) bool {
 	return err == nil && len(current[view.Container.ID].FileRoots) > 0
 }
 
-// schedulesView reads the schedules tab; edit= opens a saved schedule in
-// the form.
-func (s *Server) schedulesView(r *http.Request, request *Request, d *views.ServerDetail) views.SchedulesView {
+func (s *Server) schedulesView(r *http.Request, request *Request, d *views.ServerDetail, withEditor bool) views.SchedulesView {
 	query := r.URL.Query()
 	view := &d.Row.Server
 	v := views.SchedulesView{ServerID: view.ID, Selected: query.Get("schedule"), Editing: query.Get("edit"),
 		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable, Now: db.Now(), CanResume: map[string]bool{}, CanCancelWait: map[string]bool{},
 		Viewer: request.User().ID, Admin: request.User().Role == db.RoleAdmin,
-		ShowReplies: can(view, authz.ConsoleExecute),
-		Form:        s.scheduleForm(r, request, d)}
-	switch query.Get("saved") {
-	case "created":
-		v.Message = "Schedule created."
-	case "saved":
-		v.Message = "Schedule saved."
-	}
+		ShowReplies: can(view, authz.ConsoleExecute)}
 	list, err := s.App.Schedules.List(r.Context(), request.User(), view.ID)
 	if err != nil {
 		v.Error = publicMessage(err)
+	}
+	// If the viewer can't edit this schedule, highlight it and say who can.
+	edit := slices.IndexFunc(list, func(item schedules.Schedule) bool { return item.ID == v.Editing })
+	if edit >= 0 && !v.Editable(list[edit]) {
+		v.Selected, v.Editing, v.NotEditable = v.Editing, "", views.NotEditableText(list[edit])
+	}
+	if withEditor {
+		v.Form = s.scheduleForm(r, request, d)
+	} else if len(list) > 0 && v.Editing == "" && !v.Blocked {
+		// Refreshing the list only needs Docker's update checks for
+		// Resume on a paused update or if Update alone enables Edit.
+		v.Form.Actions = scheduleActions(view, false)
+		pausedUpdate := func(item schedules.Schedule) bool { return !item.Enabled && item.Action == "update" }
+		if len(v.Form.Actions) == 0 || slices.ContainsFunc(list, pausedUpdate) {
+			v.Form = s.scheduleFormBase(r, request, d)
+		}
 	}
 	v.Schedules, v.SameTime = list, map[string]string{}
 	times := &schedules.SameTimes{Now: v.Now}
@@ -167,26 +178,34 @@ func (s *Server) schedulesView(r *http.Request, request *Request, d *views.Serve
 		if item.CompletedAt == 0 && item.NextRunUnavailableReason == "" {
 			v.SameTime[item.ID] = views.SameTimeNote(times, item.Input, item.ID, list)
 		}
-		v.CanResume[item.ID] = slices.Contains(v.Form.Actions, item.Action) && canRunSchedule(view, item.Input)
-		v.CanCancelWait[item.ID] = item.WaitingUntil != 0 && s.App.Schedules.CanCancelWait(r.Context(), request.User(), &item)
+		if !item.Enabled {
+			v.CanResume[item.ID] = slices.Contains(v.Form.Actions, item.Action) && canRunSchedule(view, item.Input)
+		}
+		if item.WaitingUntil != 0 {
+			v.CanCancelWait[item.ID] = s.App.Schedules.CanCancelWait(r.Context(), request.User(), &item)
+		}
 	}
-	// Someone else's schedule opens as the highlighted row, with who can
-	// change it, instead of the form.
-	if index := slices.IndexFunc(list, func(item schedules.Schedule) bool { return item.ID == v.Editing }); index >= 0 && !v.Editable(list[index]) {
-		v.Selected, v.Editing, v.NotEditable = v.Editing, "", views.NotEditableText(list[index])
+	if !withEditor {
+		return v
+	}
+	switch query.Get("saved") {
+	case "created":
+		v.Message = "Schedule created."
+	case "saved":
+		v.Message = "Schedule saved."
 	}
 	if v.Selected != "" && err == nil && !slices.ContainsFunc(list, func(item schedules.Schedule) bool { return item.ID == v.Selected }) {
 		v.SelectedMissing = true
 	}
 	if v.Editing != "" {
 		v.Form.EditID = v.Editing
-		index := slices.IndexFunc(list, func(item schedules.Schedule) bool { return item.ID == v.Editing && v.Editable(item) })
-		if index < 0 {
+		if edit < 0 {
 			v.Form.Missing = true
 		} else {
-			v.Form.Input, v.Form.Revision = list[index].Input, list[index].Revision
-			v.Form.TakesOver = takesOver(request, &list[index])
-			v.Form.Suspended = list[index].NextRunUnavailableReason != ""
+			item := &list[edit]
+			v.Form.Input, v.Form.Revision = item.Input, item.Revision
+			v.Form.TakesOver = takesOver(request, item)
+			v.Form.Suspended = item.NextRunUnavailableReason != ""
 			if v.Form.Input.Announcements != nil {
 				v.Form.LeadText = views.LeadText(v.Form.Input.Announcements.LeadMinutes)
 			}
@@ -204,7 +223,7 @@ func (s *Server) scheduleList(w http.ResponseWriter, r *http.Request, request *R
 		s.fail(w, r, request, err)
 		return
 	}
-	render(w, r, http.StatusOK, views.ScheduleList(s.schedulesView(r, request, d)))
+	render(w, r, http.StatusOK, views.ScheduleList(s.schedulesView(r, request, d, false)))
 }
 
 // parseSchedule reads the form's draft; settings an action can't use are
@@ -366,7 +385,7 @@ func (s *Server) saveSchedule(w http.ResponseWriter, r *http.Request, request *R
 				}
 			}
 		}
-		w.Header().Set("HX-Trigger", "schedules-changed")
+		w.Header().Set("HX-Trigger", refreshSchedules)
 		render(w, r, public.Status, views.ScheduleEditor(form))
 		return
 	}
@@ -395,7 +414,7 @@ func (s *Server) toggleSchedule(w http.ResponseWriter, r *http.Request, request 
 	}
 	_, err = s.App.Schedules.SetEnabled(r.Context(), request.User(), request.Principal.TokenHash, r.PathValue("id"), r.PathValue("schedule"), revision, enabled)
 	// A stale list reloads either way.
-	w.Header().Set("HX-Trigger", "schedules-changed")
+	w.Header().Set("HX-Trigger", refreshSchedules)
 	if err != nil {
 		s.fail(w, r, request, err)
 		return
@@ -433,12 +452,12 @@ func (s *Server) scheduleOutcome(w http.ResponseWriter, r *http.Request, request
 		return
 	}
 	w.Header().Del("HX-Trigger")
-	render(w, r, http.StatusOK, views.ScheduleOutcome("success", message, s.schedulesView(r, request, d)))
+	render(w, r, http.StatusOK, views.ScheduleOutcome("success", message, s.schedulesView(r, request, d, false)))
 }
 
 func (s *Server) deleteSchedule(w http.ResponseWriter, r *http.Request, request *Request) {
 	err := s.App.Schedules.Delete(r.Context(), request.User(), request.Principal.TokenHash, r.PathValue("id"), r.PathValue("schedule"))
-	w.Header().Set("HX-Trigger", "schedules-changed")
+	w.Header().Set("HX-Trigger", refreshSchedules)
 	if err != nil {
 		s.fail(w, r, request, err)
 		return

@@ -35,7 +35,6 @@ test("scheduling, editing, pausing, and deleting a restart", async ({ page, sess
   await form.getByRole("button", { name: "Add schedule" }).click();
 
   await expect(page).toHaveURL(/saved=created/);
-  // Other journeys leave their own schedules on this server.
   const row = page.locator("#schedule-list tbody tr", { hasText: "weekdays" });
   await expect(row).toContainText("05:30, weekdays");
   await expect(row).toContainText("Warns players 5 and 1 minutes before");
@@ -49,11 +48,8 @@ test("scheduling, editing, pausing, and deleting a restart", async ({ page, sess
   await expect(page).toHaveURL(/saved=saved/);
   await expect(row).toContainText("06:45, weekdays");
 
-  // The notice comes with the refreshed list, not ahead of a slower read of it.
-  await page.route(/\/fragments\/servers\/[^/]+\/schedules(\?|$)/, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    await route.continue();
-  });
+  // The pause itself must return the updated row even if a poll returns nothing.
+  await page.route(/\/fragments\/servers\/[^/]+\/schedules(\?|$)/, route => route.fulfill({ status: 204 }));
   await row.getByRole("button", { name: "Pause" }).click();
   await expect(page.locator("#detail-status")).toHaveText("Schedule paused.");
   expect(await row.locator("td").nth(2).textContent()).toBe("Paused");
@@ -64,21 +60,25 @@ test("scheduling, editing, pausing, and deleting a restart", async ({ page, sess
   await page.locator(".section-tabs").getByRole("link", { name: "Overview" }).click();
   await expect(page.locator(".overview-facts").first()).toContainText("Restart");
 
-  // Someone else pauses the schedule while it is being edited: saving shows
-  // the conflict and keeps the draft, which then saves without resuming it.
+  // A live refresh can show someone else's pause without changing the draft
+  // or the revision it was based on.
   await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
   await row.getByRole("link", { name: "Edit" }).click();
+  const editor = page.locator("#schedule-form");
+  const time = editor.getByLabel("Time", { exact: true });
+  await time.fill("07:15");
   const other = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
   await openServer(other, ownServer.name);
   await other.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
   await other.locator("#schedule-list tbody tr", { hasText: "weekdays" }).getByRole("button", { name: "Pause" }).click();
   await expect(other.locator("#detail-status")).toHaveText("Schedule paused.");
+  await page.evaluate(() => document.dispatchEvent(new Event("refresh")));
+  await expect(row.locator("td").nth(2)).toHaveText("Paused");
+  await expect(time).toHaveValue("07:15");
 
-  const editor = page.locator("#schedule-form");
-  await editor.getByLabel("Time", { exact: true }).fill("07:15");
   await editor.getByRole("button", { name: "Save changes" }).click();
   await expect(editor.locator(".schedule-conflict")).toContainText("This schedule changed elsewhere. Your draft is still here");
-  await expect(editor.getByLabel("Time", { exact: true })).toHaveValue("07:15");
+  await expect(time).toHaveValue("07:15");
   await editor.getByRole("button", { name: "Keep my draft" }).click();
   await expect(editor.getByText("This schedule stays paused when saved.")).toBeVisible();
   await editor.getByRole("button", { name: "Save changes" }).click();
@@ -192,9 +192,7 @@ test("a new schedule starts on an action its owner can use", async ({ page, sess
   await expect(command).toHaveValue(draft);
 });
 
-// A member who manages schedules sees the administrator's schedule, and who
-// set it up, but can only read it.
-test("a member sees the owner's schedules read-only", async ({ page, session, ownServer }) => {
+test("an administrator can resume an update schedule that a member can only read", async ({ page, session, ownServer }) => {
   const planner = "planner-" + ownServer.container;
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
@@ -205,7 +203,12 @@ test("a member sees the owner's schedules read-only", async ({ page, session, ow
   await form.getByLabel("Time", { exact: true }).fill("03:10");
   await form.getByRole("button", { name: "Add schedule" }).click();
   await expect(page).toHaveURL(/saved=created/);
+  const update = page.locator("#schedule-list tbody tr", { hasText: "03:10, every day" });
   try {
+    await update.getByRole("button", { name: "Pause" }).click();
+    await update.getByRole("button", { name: "Resume" }).click({ timeout: 10_000 });
+    await expect(page.locator("#detail-status")).toHaveText("Schedule resumed.");
+
     await createUser(page, planner, "planner password one");
     await shareServer(page, ownServer.name, planner, ["Restart", "Set up their own schedules"]);
     const member = await session({ storageState: { cookies: [], origins: [] } });
@@ -224,12 +227,10 @@ test("a member sees the owner's schedules read-only", async ({ page, session, ow
     await expect(row.getByRole("button")).toHaveCount(0);
     await expect(row.getByRole("link", { name: "Edit" })).toHaveCount(0);
   } finally {
-    await page.goto("/servers");
     await openServer(page, ownServer.name);
     await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
-    const row = page.locator("#schedule-list tbody tr", { hasText: "03:10, every day" });
-    await row.getByRole("button", { name: "Delete" }).click();
+    await update.getByRole("button", { name: "Delete" }).click();
     await page.getByRole("dialog", { name: "Delete this schedule?" }).getByRole("button", { name: "Delete schedule" }).click();
-    await expect(row).toHaveCount(0);
+    await expect(update).toHaveCount(0);
   }
 });

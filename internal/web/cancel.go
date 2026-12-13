@@ -33,8 +33,7 @@ func (s *Server) cancelWait(w http.ResponseWriter, r *http.Request, request *Req
 		err = authz.AdminMutationError(s.App.Schedules.CancelWait(r.Context(), &current.User, current.TokenHash, r.PathValue("id"),
 			r.PathValue("schedule"), r.PostFormValue("slot")))
 	}
-	// The schedules table refreshes on its own event.
-	w.Header().Set("HX-Trigger", "servers-changed, schedules-changed")
+	w.Header().Set("HX-Trigger", refreshSchedules)
 	if err != nil {
 		s.fail(w, r, request, err)
 		return
