@@ -210,19 +210,9 @@ func (s *Server) filesList(w http.ResponseWriter, r *http.Request, request *Requ
 	if f.Error != "" {
 		f.ListError = f.Error
 	}
-	// Keep the address bar on the page, so reloads keep the filter.
+	// Keep the open folder and its view across reloads.
 	if source != "file-list" && f.Root.ID != "" && f.ListError == "" {
-		values := url.Values{"root": {f.Root.ID}}
-		if f.Path != "" {
-			values.Set("path", f.Path)
-		}
-		if f.Filter != "" {
-			values.Set("q", f.Filter)
-		}
-		if f.Sort != "name-asc" {
-			values.Set("sort", f.Sort)
-		}
-		w.Header().Set("HX-Replace-Url", "/files/"+f.ServerID+"?"+values.Encode())
+		w.Header().Set("HX-Replace-Url", "/files/"+f.ServerID+"?"+f.ListQuery())
 	}
 	status := http.StatusOK
 	if public, ok := apperr.As(f.Hidden); ok {
