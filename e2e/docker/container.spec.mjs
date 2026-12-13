@@ -3,7 +3,7 @@
 // rest.
 import { chmodSync, readlinkSync, symlinkSync, unlinkSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, openServer, expectOperationSucceeded } from "../journeys/fixtures.mjs";
+import { test, expect, openServer, createBackup, expectOperationSucceeded } from "../journeys/fixtures.mjs";
 import { asContainerAdmin, docker, ludock, stack, gameContainer } from "../docker-setup.mjs";
 
 asContainerAdmin();
@@ -66,9 +66,7 @@ test("a backup restores the server's data and running state", async ({ page }) =
   await openServer(page, "Test Game");
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   await expect(page.locator("#create-backup")).toBeEnabled();
-  await page.getByRole("button", { name: "Create backup" }).click();
-  await page.getByRole("dialog", { name: "Back up Test Game?" }).getByRole("button", { name: "Create backup" }).click();
-  await expectOperationSucceeded(page);
+  await createBackup(page, "Test Game");
 
   writeFileSync(properties, "motd=changed after the backup\n");
   unlinkSync(link);

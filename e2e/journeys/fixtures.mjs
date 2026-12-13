@@ -63,6 +63,10 @@ export const test = base.extend({
     expect(problems, "browser errors").toEqual([]);
   },
   ownServer: serverFixture(),
+  stoppedServer: async ({ ownServer }, use) => {
+    await dockerAction(ownServer.container, "stop");
+    await use(ownServer);
+  },
   composeServer: serverFixture({ compose: true }),
   otherServer: serverFixture(),
   // session(options) opens another browser profile, such as a second user or
@@ -167,6 +171,12 @@ export async function expectOperationSucceeded(page) {
   await expect(page.locator("#selected-operation")).toContainText("Succeeded", { timeout: 45_000 });
 }
 
+export async function createBackup(page, name) {
+  await page.getByRole("button", { name: "Create backup" }).click();
+  await page.getByRole("dialog", { name: `Back up ${name}?` }).getByRole("button", { name: "Create backup" }).click();
+  await expectOperationSucceeded(page);
+}
+
 export async function confirmLudockUpdate(page, timeout) {
   // A poll can show the outcome before Settings reloads. If the new page
   // still says Ludock is updating, it will reload again.
@@ -183,26 +193,17 @@ export async function confirmLudockUpdate(page, timeout) {
 
 /** Changes a container behind Ludock's back, as another manager would. */
 export function dockerAction(container, action) {
-  return new Promise((resolve, reject) => {
-    const call = request({ socketPath: join(process.env.LUDOCK_E2E_DIR, "docker", "docker.sock"), method: "POST",
-      path: `/v1.41/containers/${container}/${action}` }, (response) => {
-      response.resume();
-      response.on("end", resolve);
-    });
-    call.on("error", reject);
-    call.end();
-  });
+  return fake(`/v1.41/containers/${container}/${action}`);
 }
 
-/**
- * Calls one of the fake daemon's journey controls, such as /fake/disk, on
- * the worker's stack or the one whose folder is dir.
- */
-export function fake(path, query = {}, dir = process.env.LUDOCK_E2E_DIR) {
+export function fake(path, query, dir = process.env.LUDOCK_E2E_DIR) {
   return new Promise((resolve, reject) => {
     const call = request({ socketPath: join(dir, "docker", "docker.sock"), method: "POST",
-      path: path + "?" + new URLSearchParams(query) }, (response) => {
+      path: query ? path + "?" + new URLSearchParams(query) : path }, (response) => {
+      response.on("error", reject);
       response.resume();
+      // Docker returns 304 when a game is already started or stopped.
+      if (response.statusCode >= 400) return reject(new Error(`Fake Docker returned ${response.statusCode} for ${path}`));
       response.on("end", resolve);
     });
     call.on("error", reject);

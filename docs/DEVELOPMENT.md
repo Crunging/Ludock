@@ -38,7 +38,8 @@ files. Retries start a fresh worker and stack. Use
 the next file.
 
 - Prefer `ownServer` for mutations. Derive new account names from its
-  container. Use `restoreServer` when changing a shared server. First-run
+  container. Use `stoppedServer` when only backup contents matter.
+  Use `restoreServer` when changing a shared server. First-run
   cases can use `freshStack` from [setup.mjs](../e2e/setup.mjs).
 - Enable parallel mode only for independent journeys. Use `--workers=1`
   to reproduce shared state. A flaky retry still fails CI.

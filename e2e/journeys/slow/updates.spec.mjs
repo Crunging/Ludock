@@ -182,7 +182,7 @@ test("receiving a newer image alert and updating the server", async ({ page, own
 // though Docker then lists the container by its image's ID.
 test("pulling a newer image outside Ludock keeps the server", async ({ page, ownServer }) => {
   await fake("/fake/registry", { image: ownServer.image, id: "sha256:" + "5".repeat(64) });
-  await fake("/images/create", { fromImage: ownServer.image });
+  await fake("/v1.41/images/create", { fromImage: ownServer.image });
   await page.goto("/");
   await expect(serverRow(page, ownServer.name)).toContainText("Running");
   await expect(page.getByText("Server missing in Docker")).toHaveCount(0);
