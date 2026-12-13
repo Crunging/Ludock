@@ -64,6 +64,7 @@ func TestExecWithinCases(t *testing.T) {
 		}
 	})
 	t.Run("output over the limit waits for the command", func(t *testing.T) {
+		t.Parallel()
 		h := newCommandHelper(t)
 		h.releaseAfter(300 * time.Millisecond)
 		started := time.Now()
@@ -88,6 +89,7 @@ func TestExecWithinCases(t *testing.T) {
 		}
 	})
 	t.Run("caller cancelled while running is ignored", func(t *testing.T) {
+		t.Parallel()
 		h := newCommandHelper(t)
 		cancelled, cancel := context.WithCancel(ctx)
 		go func() { <-h.Started; cancel(); time.Sleep(300 * time.Millisecond); h.FinishOne() }()
@@ -96,6 +98,7 @@ func TestExecWithinCases(t *testing.T) {
 		}
 	})
 	t.Run("time limit passes while running stops the helper", func(t *testing.T) {
+		t.Parallel()
 		h := newCommandHelper(t)
 		if _, err := h.exec(ctx, []string{"block"}, nil, 300*time.Millisecond); !apperr.Is(err, "BACKUP_TIMEOUT") {
 			t.Fatal(err)
@@ -132,6 +135,7 @@ func TestExecWithinCases(t *testing.T) {
 		}
 	})
 	t.Run("start sent and never answered", func(t *testing.T) {
+		t.Parallel()
 		h := newCommandHelper(t)
 		h.engine.HangExecStarts = 1
 		if _, err := h.exec(ctx, []string{"ok"}, nil, 300*time.Millisecond); !apperr.Is(err, "BACKUP_TIMEOUT") {
@@ -147,6 +151,7 @@ func TestExecWithinCases(t *testing.T) {
 		}
 	})
 	t.Run("start answer lost waits for Docker", func(t *testing.T) {
+		t.Parallel()
 		h := newCommandHelper(t)
 		arrived := h.engine.HangRequests(fakedocker.ExecStart)
 		var back atomic.Int64
@@ -165,6 +170,7 @@ func TestExecWithinCases(t *testing.T) {
 		}
 	})
 	t.Run("stream cut by Docker restarting", func(t *testing.T) {
+		t.Parallel()
 		h := newCommandHelper(t)
 		// The fake forgets the exec as it cuts the stream, so the first
 		// inspection may already find it unknown.

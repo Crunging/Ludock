@@ -113,6 +113,7 @@ func (f *sessionFixture) validate(user *db.SessionUser) func(context.Context) *d
 }
 
 func TestLogsAreRedactedAndStopOnRevocation(t *testing.T) {
+	t.Parallel()
 	f := sessionSetup(t)
 	channel := &fakeChannel{}
 	streamCtx, cancel := context.WithCancel(ctx)
@@ -162,6 +163,7 @@ func TestLogAccessChecksAreBounded(t *testing.T) {
 
 // Console runs commands and rejects without access.
 func TestConsoleAccess(t *testing.T) {
+	t.Parallel()
 	f := sessionSetup(t)
 	f.respond = func(string) string { return "There are 0 players (password hunter2-secret)" }
 	channel := &fakeChannel{}
@@ -228,6 +230,7 @@ func TestCommandsRunOnlyOnceAudited(t *testing.T) {
 // still running, as when someone sends a command and opens another page.
 // They still need the sender's access when they run.
 func TestCommandsFinishAfterTheBrowserLeaves(t *testing.T) {
+	t.Parallel()
 	for _, revoked := range []bool{false, true} {
 		f := sessionSetup(t)
 		channel := &fakeChannel{}
