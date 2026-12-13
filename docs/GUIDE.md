@@ -280,6 +280,9 @@ To move to a newer image now:
    image** for a game Ludock doesn't know). To skip the backup, untick it and
    type the server's name.
 
+If Docker replaces the container while the form is open, Ludock asks you to
+choose **Review update** and check the new container's image before continuing.
+
 Ludock pulls the image and replaces the container with one that keeps the same
 settings, ports, networks, and volumes. If the new one fails to start cleanly,
 Ludock puts the old one back and leaves it stopped, since the new version may

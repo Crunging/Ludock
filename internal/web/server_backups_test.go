@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -369,12 +370,32 @@ func TestUpdatesNeedAdminAndConfirmation(t *testing.T) {
 	p := newDataPages(t)
 	operator := p.user("u-operator", "operator", db.RoleMember)
 	p.grant(operator, authz.ServerView, authz.ServerRestart)
-	values := url.Values{"createBackup": {"true"}}
+	updateForm := func() url.Values {
+		t.Helper()
+		page := p.do("GET", "/fragments/servers/"+p.server+"/update", p.admin, nil, map[string]string{"HX-Request": "true"})
+		revision := regexp.MustCompile(`name="bindingRevision" value="([0-9]+)"`).FindStringSubmatch(page.Body.String())
+		if revision == nil {
+			t.Fatal("missing update form revision")
+		}
+		return url.Values{"bindingRevision": {revision[1]}, "createBackup": {"true"}}
+	}
+	values := updateForm()
 	if response := p.action("/servers/"+p.server+"/updates", operator, values); response.StatusCode != http.StatusForbidden {
 		t.Fatal(response.StatusCode)
 	}
+	// Compose changes the image tag while the administrator is confirming the update.
+	p.docker = p.engine.Recreate(p.docker, url.Values{"image": {"lloesche/valheim-server:testing"}})
+	if response := p.action("/servers/"+p.server+"/updates", p.admin, values); response.StatusCode != http.StatusConflict ||
+		!strings.Contains(readBody(t, response), "changed in Docker") {
+		t.Fatal("outdated update", response.StatusCode)
+	}
+	if kind, _ := p.queued(t); kind != "" {
+		t.Fatal("queued", kind)
+	}
 	// Skipping the backup needs the server's name typed.
-	if response := p.action("/servers/"+p.server+"/updates", p.admin, url.Values{"createBackup": {"false"}}); response.StatusCode != http.StatusBadRequest {
+	values = updateForm()
+	values.Set("createBackup", "false")
+	if response := p.action("/servers/"+p.server+"/updates", p.admin, values); response.StatusCode != http.StatusBadRequest {
 		t.Fatal(response.StatusCode)
 	}
 	// A member who can restart isn't offered the Update tab at all.
@@ -388,7 +409,6 @@ func TestUpdatesNeedAdminAndConfirmation(t *testing.T) {
 	// a forged request is refused.
 	p.engine.Update(p.docker, func(c *fakedocker.Container) { c.HostConfig = map[string]any{"AutoRemove": true} })
 	values.Set("skipBackupConfirmation", "valheim")
-	values.Set("createBackup", "false")
 	if response := p.action("/servers/"+p.server+"/updates", p.admin, values); response.StatusCode != http.StatusConflict {
 		t.Fatal(response.StatusCode)
 	}
@@ -409,7 +429,7 @@ func TestUpdatesNeedAdminAndConfirmation(t *testing.T) {
 	if _, err := p.app.Servers.RefreshNow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if response := p.action("/servers/"+p.server+"/updates", p.admin, url.Values{"createBackup": {"true"}}); response.StatusCode != http.StatusConflict {
+	if response := p.action("/servers/"+p.server+"/updates", p.admin, updateForm()); response.StatusCode != http.StatusConflict {
 		t.Fatal(response.StatusCode)
 	}
 	p.engine.Update(p.docker, func(*fakedocker.Container) {

@@ -998,7 +998,7 @@ type UpdateView struct {
 	UnrecognizedImage    bool
 	Recreate             bool
 	Capability           *update.Capability
-	Error                string
+	BindingRevision      int64
 	// Check is the newest-image check, nil before it applies; ChecksOff
 	// means an administrator turned the checks off.
 	Check     *update.CheckStatus
@@ -1134,6 +1134,11 @@ templ ImageCheck(u UpdateView) {
 	</div>
 }
 
+templ UpdateChanged(serverID string) {
+	@Alert("error", "The server changed in Docker or this page is out of date. Check the image again before updating.")
+	@reloadUpdate(serverID, "Review update")
+}
+
 templ reloadUpdate(serverID, label string) {
 	<button class="secondary-btn" type="button" hx-get={ "/fragments/servers/" + serverID + "/update" } hx-target="#update-panel" hx-swap="outerHTML" data-busy-label="Checking…">{ label }</button>
 }
@@ -1157,6 +1162,7 @@ templ UpdateForm(u UpdateView) {
 		data-confirm-action={ capability.ActionLabel }
 		data-confirm-danger
 	>
+		<input type="hidden" name="bindingRevision" value={ strconv.FormatInt(u.BindingRevision, 10) }/>
 		<p class="section-lede">
 			Download the newest version of this server’s image, including its system packages and startup scripts, and replace the server with it. Its settings and mounted data stay.
 		</p>
