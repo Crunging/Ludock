@@ -27,13 +27,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # A pull request skips the journeys and container jobs its changes can't
-  # alter the result of. A push to main runs them all.
+  # Go and repository checks always run. A push to main runs every job.
   changes:
     name: Jobs this change needs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      test_jobs: ${{ steps.select.outputs.test_jobs }}
       journeys: ${{ steps.select.outputs.journeys }}
       container: ${{ steps.select.outputs.container }}
     steps:
@@ -141,6 +141,8 @@ jobs:
   # This package takes about as long as all the others together.
   go-jobs:
     name: Go tests for internal/jobs
+    needs: changes
+    if: needs.changes.outputs.test_jobs != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
