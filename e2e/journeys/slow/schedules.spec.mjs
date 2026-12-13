@@ -74,17 +74,19 @@ test("a scheduled restart waits for players to leave, and a waiting run can be c
   const console = await page.context().newPage();
   await gameCommand(console, "fake-join Mara", ownServer.name);
   await gameCommand(console, "fake-join Iris", otherServer.name);
+  // Use the idle console tab for the other server so both schedules can start on the same tick.
   try {
-    const cancelled = await addWaitingRestart(page, otherServer.name, 30, "Skip this run");
-    await expectWaiting(page, cancelled);
+    const [cancelled, row] = await Promise.all([
+      addWaitingRestart(console, otherServer.name, 30, "Skip this run"),
+      addWaitingRestart(page, ownServer.name, 30, "Skip this run"),
+    ]);
+    await Promise.all([expectWaiting(console, cancelled), expectWaiting(page, row)]);
     await cancelled.getByRole("button", { name: "Cancel this run" }).click();
-    await expect(page.locator("#detail-status")).toHaveText("Cancelled. The schedule’s next run is unchanged.");
+    await expect(console.locator("#detail-status")).toHaveText("Cancelled. The schedule’s next run is unchanged.");
     await expect(cancelled.getByRole("button", { name: "Cancel this run" })).toHaveCount(0);
     await expect(cancelled.locator(".schedule-result")).toContainText("Cancelled by admin while it waited for players to leave");
     await expect(cancelled.locator(".schedule-next-run")).not.toContainText("When the server is empty");
 
-    const row = await addWaitingRestart(page, ownServer.name, 30, "Skip this run");
-    await expectWaiting(page, row);
     await expect(row.locator(".schedule-next-run")).toContainText("then skipping");
     await expect(row.locator(".schedule-result")).toContainText("Waiting for players to leave");
     await page.locator(".section-tabs").getByRole("link", { name: "Activity" }).click();

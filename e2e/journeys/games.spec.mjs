@@ -1,6 +1,7 @@
 import { test, expect, asAdmin, serverRow, openServer, gameCommand, expectOperationSucceeded, restoreServer, withGame } from "./fixtures.mjs";
 
 asAdmin();
+test.describe.configure({ mode: "parallel" });
 
 test("a server on a supported game image appears by itself, with its game and address", async ({ page }) => {
   await page.goto("/");

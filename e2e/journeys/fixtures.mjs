@@ -5,15 +5,9 @@ import { rmSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { test as base, expect, request as playwrightRequest } from "@playwright/test";
+import { admin, freshStack } from "../setup.mjs";
 
-export { expect };
-
-// Each worker has its own Ludock and fake daemon (setup.mjs); this sets
-// LUDOCK_E2E_URL, LUDOCK_E2E_ADMIN_STATE, and LUDOCK_E2E_DIR to its stack.
-if (process.env.LUDOCK_E2E_STACKS) {
-  Object.assign(process.env, JSON.parse(process.env.LUDOCK_E2E_STACKS)[Number(process.env.TEST_PARALLEL_INDEX)]);
-}
-export const admin = { username: "admin", password: "correct horse battery staple" };
+export { admin, expect };
 
 const offline = new WeakSet();
 
@@ -38,44 +32,39 @@ function watch(page, problems) {
   return page;
 }
 
+function serverFixture(options) {
+  return async ({}, use) => {
+    const server = await addServer(options);
+    try {
+      await use(server);
+    } finally {
+      await server.remove();
+    }
+  };
+}
+
 export const test = base.extend({
+  // The dashboard adds servers in beforeAll. Container journeys supply their own URL.
+  _stack: [async ({}, use, info) => {
+    if (!process.env.LUDOCK_E2E_BIN) return use();
+    const stack = await freshStack(info.parallelIndex, { worker: true });
+    Object.assign(process.env, stack.env);
+    try {
+      await use();
+    } finally {
+      await stack.stop();
+    }
+  }, { scope: "worker", auto: true, timeout: 60_000 }],
   baseURL: async ({ baseURL }, use) => use(process.env.LUDOCK_E2E_URL || baseURL),
   page: async ({ page }, use) => {
     const problems = [];
+    page.context().on("page", (tab) => watch(tab, problems));
     await use(watch(page, problems));
     expect(problems, "browser errors").toEqual([]);
   },
-  // ownServer is a running Minecraft server like Survival that only this
-  // journey sees, with its own console and data folder, for a journey that
-  // changes a server. It is gone from Ludock and Docker afterwards.
-  ownServer: async ({}, use) => {
-    const server = await addServer();
-    try {
-      await use(server);
-    } finally {
-      await server.remove();
-    }
-  },
-  // composeServer is an ownServer that Compose made, with no name of its
-  // own, as most are.
-  composeServer: async ({}, use) => {
-    const server = await addServer({ compose: true });
-    try {
-      await use(server);
-    } finally {
-      await server.remove();
-    }
-  },
-  // otherServer is a second server like ownServer, so a journey can let two
-  // servers' timers run side by side instead of one after another.
-  otherServer: async ({}, use) => {
-    const server = await addServer();
-    try {
-      await use(server);
-    } finally {
-      await server.remove();
-    }
-  },
+  ownServer: serverFixture(),
+  composeServer: serverFixture({ compose: true }),
+  otherServer: serverFixture(),
   // session(options) opens another browser profile, such as a second user or
   // device, with the same checks as page.
   session: async ({ browser }, use) => {
@@ -93,7 +82,7 @@ export const test = base.extend({
 
 /** Journeys in a file run as the setup administrator. */
 export function asAdmin() {
-  test.use({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
+  test.use({ storageState: async ({}, use) => use(process.env.LUDOCK_E2E_ADMIN_STATE) });
 }
 
 export async function signIn(page, username, password) {

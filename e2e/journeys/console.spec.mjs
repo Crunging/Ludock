@@ -1,6 +1,7 @@
 import { test, expect, asAdmin, serverRow, fake, dockerAction, restoreServer } from "./fixtures.mjs";
 
 asAdmin();
+test.describe.configure({ mode: "parallel" });
 
 test("sending game commands, reading logs, and using the shell", async ({ page }) => {
   await page.goto("/");

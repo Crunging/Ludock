@@ -2,6 +2,8 @@ import { request } from "node:http";
 import { join } from "node:path";
 import { test, expect, signIn, createUser, serverRow, openServer, shareServer, expectOperationSucceeded, fake } from "./fixtures.mjs";
 
+test.describe.configure({ mode: "parallel" });
+
 /** Recreates a container with changed environment variables and labels, or a new name, as Portainer or Compose would; a bare KEY removes it. */
 function recreate(container, { env = [], label = [], name }) {
   const query = new URLSearchParams({ container });
