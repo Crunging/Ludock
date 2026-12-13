@@ -500,11 +500,15 @@ test("file controls follow a member’s access", async ({ page, session, ownServ
   expect(body).toContain("Contents of server.properties");
   expect(body).not.toContain("data-file-editor");
 
-  // Selecting offers downloading only, and archives offer no unpacking.
+  // Readers can download files, but have no actions for symbolic links.
+  symlinkSync("server.properties", join(ownServer.data, "linked.properties"));
   writeFileSync(join(ownServer.data, "viewer-pack.zip"), zip([{ name: "a.txt", body: "a" }]));
   await viewer.reload();
   await viewer.getByRole("button", { name: "Select" }).click();
   const bar = viewer.locator("[data-selection-bar]");
+  await expect(row(viewer, "linked.properties").getByRole("button")).toHaveCount(0);
+  const link = viewer.getByRole("checkbox", { name: "Select linked.properties" });
+  await expect(link).toHaveCount(0);
   await expect(bar.getByRole("button", { name: "Download" })).toBeVisible();
   await expect(bar.getByRole("button", { name: /Move|Delete/ })).toHaveCount(0);
   await viewer.getByRole("button", { name: "Actions for viewer-pack.zip" }).click();
@@ -520,9 +524,14 @@ test("file controls follow a member’s access", async ({ page, session, ownServ
   await expect(viewer.getByRole("button", { name: "Choose files" })).toBeEnabled();
   await expect(bar.getByRole("button", { name: "Move…" })).toBeEnabled();
   await expect(readOnly).toHaveCount(0);
+  await link.check();
+  await expect(bar.getByRole("button", { name: "Move…" })).toBeDisabled();
+  await expect(bar.getByRole("button", { name: "Download" })).toBeDisabled();
+  await expect(bar.getByRole("button", { name: "Delete…" })).toBeEnabled();
   await shareServer(page, ownServer.name, username, ["Read and download files"]);
   await viewer.getByRole("button", { name: "Refresh" }).click();
   await expect(readOnly).toBeVisible();
+  await expect(link).toHaveCount(0);
   await expect(bar.getByRole("button", { name: /Move|Delete/ })).toHaveCount(0);
   await expect(bar.getByRole("button", { name: "Download" })).toBeEnabled();
 });

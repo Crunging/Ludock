@@ -568,13 +568,18 @@ document.addEventListener("click", function (event) {
     var all = rows();
     var writable = manager.querySelector("#file-list[data-writable]");
     select.disabled = all.length === 0;
-    var names = all.filter(function (box) { return box.checked; }).map(function (box) { return box.value; });
+    var picked = all.filter(function (box) { return box.checked; });
+    var names = picked.map(function (box) { return box.value; });
+    var hasLink = picked.some(function (box) { return box.dataset.fileSelect === "symlink"; });
     var checked = names.length, problem = "";
     if (checked > maxEntries) problem = "Choose up to " + maxEntries + " at a time.";
     else if (checked && new TextEncoder().encode(names.join("")).length > maxNameBytes) problem = "Choose fewer entries. These names are too long to send together.";
-    count.textContent = checked + " selected" + (problem ? ". " + problem : "");
+    var note = problem || (hasLink ? "Symbolic links can only be deleted." : "");
+    count.textContent = checked + " selected" + (note ? ". " + note : "");
     bar.querySelectorAll("[data-selection-action]").forEach(function (button) {
-      button.disabled = checked === 0 || problem !== "" || (!writable && button.hasAttribute("data-file-write"));
+      button.disabled = checked === 0 || problem !== "" ||
+        (hasLink && !button.hasAttribute("data-delete-selection")) ||
+        (!writable && button.hasAttribute("data-file-write"));
     });
     every.disabled = all.length === 0;
     every.checked = all.length > 0 && checked === all.length;
@@ -608,6 +613,7 @@ document.addEventListener("click", function (event) {
     }
     if (event.target.matches("[data-file-select], [data-file-select-all]")) update();
   });
+  update();
   document.addEventListener("htmx:after:swap", update);
   ["files-changed", "files-updated"].forEach(function (name) {
     document.addEventListener(name, function () {

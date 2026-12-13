@@ -549,6 +549,8 @@ check the folder before making changes. Copy any unsaved text first.
   and `.mrpack`) into a new folder beside it. It never replaces anything.
 - **Select** picks several entries to download as one tar, move, or delete.
   When you sort or filter the list, only the entries still shown stay selected.
+  Uncheck symbolic links to download or move the other entries. Deleting a
+  symbolic link leaves its target alone.
   If a file becomes a folder while **Delete** is open, Ludock asks you to
   refresh the list and choose again.
 - New files and folders, uploaded or unpacked, belong to the folder's owner
