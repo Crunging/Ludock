@@ -1,11 +1,11 @@
 // Prints, as step outputs, the CI jobs whose result a pull request's changes
 // can alter. Without a base (a push to main) every job runs.
 import { execFileSync } from "node:child_process";
+import { dirname } from "node:path/posix";
 
 const base = process.argv[2];
 const everything = ["journeys", "amd64", "arm64", "scan"];
-// The first rule that names a file decides. The Go job always runs, so a
-// rule with no jobs leaves a file to it.
+// The first match decides the journey and container jobs for each file.
 const rules = [
   [/^\.github\/workflows\/ci\.yaml$|^scripts\/ci-jobs\.mjs$/, everything],
   // The rootless journey runs behind the nginx configuration documented here.
@@ -33,6 +33,15 @@ const files = base ? execFileSync("git", ["diff", "--name-only", "--no-renames",
   { encoding: "utf8" }).split("\0").filter(Boolean) : [];
 const run = new Set(base ? files.flatMap(file => rules.find(([pattern]) => pattern.test(file))[1]) : everything);
 
+// These packages import jobs, so its in-package tests can't import them back.
+const importers = new Set(["internal/app", "internal/web", "internal/web/views"]);
+const testJobs = !base || files.some(file => {
+  if (file.startsWith("internal/jobs/")) return true;
+  if (file.endsWith("_test.go") || file.endsWith(".md") || file === "LICENSE") return false;
+  if (file.startsWith("e2e/") || file.startsWith("internal/web/assets/")) return file.endsWith(".go");
+  return !importers.has(dirname(file));
+});
+
 // Slow journeys mostly wait on Ludock's clocks, so they can use more workers.
 const journeys = [
   { part: "quick 1/2", project: "quick", shard: "1/2", workers: 4 },
@@ -53,5 +62,6 @@ const container = [
   ["arm64", "linux/arm64", "ubuntu-24.04-arm", "lifecycle"],
   ["scan", "linux/amd64", "ubuntu-latest", "scan"],
 ].filter(([job]) => run.has(job)).map(([, platform, runner, part]) => ({ platform, runner, part }));
+console.log("test_jobs=" + testJobs);
 console.log("journeys=" + JSON.stringify(journeys));
 console.log("container=" + JSON.stringify(container));

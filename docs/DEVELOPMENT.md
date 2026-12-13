@@ -27,7 +27,7 @@ go test ./internal/jobs -run TestRestore
 
 Run `(cd e2e && npx playwright test)` for all fake journeys and game comparisons.
 [CI](../.github/workflows/ci.yaml) has the complete Go commands.
-[ci-jobs.mjs](../scripts/ci-jobs.mjs) selects the other PR jobs.
+[ci-jobs.mjs](../scripts/ci-jobs.mjs) selects which PR jobs run.
 
 ### Journey isolation
 
