@@ -59,9 +59,12 @@ func (h *fileHelper) selection(root fd, operation string) error {
 	case "delete-paths":
 		// Removing a folder can fail after removing some of it.
 		var inUse error
-		for _, item := range items {
+		for index, item := range items {
 			if err := h.removeEntry(parent, item.name, 0); errors.Is(err, errFolderInUse) {
 				inUse = err
+			} else if index == 0 && errors.Is(err, errTypeChanged) {
+				// The type check comes before removing any part of this entry.
+				return err
 			} else if err != nil {
 				return errPartial
 			}

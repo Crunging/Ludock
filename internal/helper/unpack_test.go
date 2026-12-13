@@ -373,8 +373,9 @@ func TestUnpackStagingCleanup(t *testing.T) {
 	}
 }
 
-// Selections act on entries of one folder; a move never replaces a name,
-// moves a link or a mount, or puts a folder inside itself.
+// Selections act on entries of one folder. A move never replaces a name,
+// moves a link or a mount, or puts a folder inside itself. Deleting a file
+// leaves a folder that took its place intact.
 func TestSelectionDeleteAndMove(t *testing.T) {
 	root, _ := dataRoot(t)
 	os.MkdirAll(filepath.Join(root, "logs", "old"), 0o755)
@@ -409,6 +410,9 @@ func TestSelectionDeleteAndMove(t *testing.T) {
 	os.Remove(filepath.Join(root, "logs", "old", "b.log"))
 	if code := move("logs", []string{"a.log", "b.log"}, "logs/old"); code != 0 {
 		t.Fatal(code)
+	}
+	if _, code := runFile(t, FileRequest{Operation: "delete", Root: root, Path: "logs/old", DeleteTypes: []string{"file"}}, nil); code != FileTypeChanged {
+		t.Fatal("delete file on a folder:", code)
 	}
 	if got := listTree(t, filepath.Join(root, "logs")); !reflect.DeepEqual(got, []string{"c.log", "old", "old/a.log", "old/b.log"}) {
 		t.Fatal(got)

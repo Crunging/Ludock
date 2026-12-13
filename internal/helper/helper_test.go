@@ -1770,7 +1770,7 @@ func TestExclusionsHoldByIdentity(t *testing.T) {
 		{Operation: "download", Path: "B/missing/hidden.txt"},
 		{Operation: "upload", Path: "B/missing/new.txt", Size: &size, UploadID: id},
 		{Operation: "mkdir", Path: "B/missing/new"},
-		{Operation: "delete", Path: "B/missing", DeleteTypes: []string{"file"}},
+		{Operation: "delete", Path: "B/missing", DeleteTypes: []string{"directory"}},
 		{Operation: "rename", Path: "B/missing", Destination: "B/other"},
 	} {
 		os.Rename(filepath.Join(root, "B", "missing"), filepath.Join(root, "parked"))
