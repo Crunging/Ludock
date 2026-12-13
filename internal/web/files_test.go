@@ -193,7 +193,7 @@ func TestFileSort(t *testing.T) {
 	}
 }
 
-// Opening Files picks up a replacement even within the discovery window.
+// Opening Files picks up a replacement or removal even within the discovery window.
 // An old filter sees that its folder went away. Filtering and reading
 // files don't discover the fleet again.
 func TestFilesRefreshOnOpen(t *testing.T) {
@@ -202,7 +202,7 @@ func TestFilesRefreshOnOpen(t *testing.T) {
 	now := time.Now()
 	p.app.Servers.Now = func() time.Time { return now }
 	p.engine.Update(p.docker, func(c *fakedocker.Container) { c.State.Running, c.State.Status = true, "running" })
-	p.engine.Recreate(p.docker, url.Values{"label": {"ludock.name=New world", "ludock.files="}})
+	replacement := p.engine.Recreate(p.docker, url.Values{"label": {"ludock.name=New world", "ludock.files="}})
 	page := p.do("GET", "/files/"+p.server, p.admin, nil, nil).Body.String()
 	if !strings.Contains(page, "New world") || !strings.Contains(page, "Running") {
 		t.Fatal("Files missed a container replacement")
@@ -223,6 +223,11 @@ func TestFilesRefreshOnOpen(t *testing.T) {
 		if strings.HasSuffix(call, "/containers/json") {
 			t.Fatal("discovered the fleet", call)
 		}
+	}
+	p.engine.RemoveContainer(replacement)
+	page = p.do("GET", "/files/"+p.server, p.admin, nil, nil).Body.String()
+	if !strings.Contains(page, "can’t find this server’s container") || !strings.Contains(page, "Try again") {
+		t.Fatal("Files did not explain the missing container")
 	}
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/Crunging/Ludock/internal/datasize"
 	"github.com/Crunging/Ludock/internal/files"
 	"github.com/Crunging/Ludock/internal/helper"
+	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/textutil"
 	"github.com/Crunging/Ludock/internal/web/views"
@@ -120,11 +121,22 @@ func (s *Server) filesView(r *http.Request, request *Request, options servers.Sn
 		f.Error = "Ludock can’t reach Docker to show the files. Try again once it can."
 		return f
 	}
+	if view.BindingStatus != identity.StatusActive {
+		f.Error = views.BindingNote(view.BindingStatus, view.UnrecognizedImage)
+		f.ReviewContainers = view.UnrecognizedImage
+		if view.BindingStatus == identity.StatusMissing && !view.UnrecognizedImage {
+			if removed, _ := s.App.Identity.Removed(r.Context(), view.ID); removed {
+				f.Error = "This server was removed from Ludock."
+				f.ReviewContainers = true
+			}
+		}
+		return f
+	}
 	if !can(view, authz.FilesRead) {
 		f.Error, f.Refused = "You can’t open this server’s files. Ask an administrator for access to them.", true
 		return f
 	}
-	f.CanManage, f.Blocked = can(view, authz.FilesWrite), view.BindingStatus != "active"
+	f.CanManage = can(view, authz.FilesWrite)
 	f.Roots = view.FileRoots
 	requested := query.Get("root")
 	if index := slices.IndexFunc(f.Roots, func(root files.Root) bool { return root.ID == requested }); index >= 0 {
