@@ -281,7 +281,7 @@ func TestMinecraftConsolePassword(t *testing.T) {
 		}
 	}
 	var sent string
-	rcon, err := fakedocker.ServeRCON("generated-secret", func(command string) string {
+	rcon, err := engine.ServeRCON("generated-secret", func(command string) string {
 		sent = command
 		return "rcon password is generated-secret"
 	})

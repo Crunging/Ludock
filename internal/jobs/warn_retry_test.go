@@ -21,7 +21,7 @@ func (f *fixture) flakyConsole(t *testing.T, dropped int32) (string, func() []st
 	t.Helper()
 	var mu sync.Mutex
 	var received []string
-	port, err := fakedocker.ServeRCON("rcon-secret", func(command string) string {
+	port, err := f.engine.ServeRCON("rcon-secret", func(command string) string {
 		mu.Lock()
 		defer mu.Unlock()
 		received = append(received, command)

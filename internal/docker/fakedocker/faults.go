@@ -3,7 +3,6 @@ package fakedocker
 import (
 	"net"
 	"net/http"
-	"os"
 	"regexp"
 	"slices"
 	"time"
@@ -78,24 +77,17 @@ func (e *Engine) Outage(duration time.Duration) error {
 // duration while the daemon keeps its containers and execs, as when a proxy
 // in front of the socket restarts.
 func (e *Engine) Disconnect(duration time.Duration) error {
-	e.mu.Lock()
-	for _, events := range e.events {
-		close(events)
+	e.stopDaemon()
+	return e.resume(duration)
+}
+
+func (e *Engine) resume(delay time.Duration) error {
+	select {
+	case <-e.done:
+		return net.ErrClosed
+	case <-time.After(delay):
+		return e.listen()
 	}
-	e.events = nil
-	server := e.server
-	e.mu.Unlock()
-	// Refuse requests before cutting streams, so a client that sees its
-	// stream end can't reach the daemon in between.
-	server.Close()
-	os.Remove(e.Socket)
-	e.mu.Lock()
-	for conn := range e.streams {
-		conn.Close()
-	}
-	e.mu.Unlock()
-	time.Sleep(duration)
-	return e.listen()
 }
 
 // Refuse stops accepting connections for duration, as a daemon going down
@@ -108,19 +100,15 @@ func (e *Engine) Refuse(duration time.Duration) {
 	// which the server doesn't count as idle; it closes too.
 	var waiting []net.Conn
 	for conn, state := range e.conns {
-		if state != http.StateActive {
+		if state == http.StateNew || state == http.StateIdle {
 			waiting = append(waiting, conn)
 		}
 	}
 	e.mu.Unlock()
 	server.SetKeepAlivesEnabled(false)
 	listener.Close()
-	os.Remove(e.Socket)
 	for _, conn := range waiting {
 		conn.Close()
 	}
-	go func() {
-		time.Sleep(duration)
-		e.listen()
-	}()
+	go e.resume(duration)
 }

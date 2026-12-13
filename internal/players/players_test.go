@@ -35,7 +35,7 @@ func TestCheckDuringReadingReadsAgain(t *testing.T) {
 	t.Cleanup(func() { engine.Close() })
 	answered, release := make(chan struct{}), make(chan struct{})
 	online := "Mara"
-	port, err := fakedocker.ServeRCON("secret", func(string) string {
+	port, err := engine.ServeRCON("secret", func(string) string {
 		name := online
 		if name == "Mara" {
 			answered <- struct{}{}
@@ -82,7 +82,7 @@ func TestBusyServerReadsOnRelease(t *testing.T) {
 	}
 	t.Cleanup(func() { engine.Close() })
 	read := make(chan struct{}, 8)
-	port, err := fakedocker.ServeRCON("secret", func(string) string {
+	port, err := engine.ServeRCON("secret", func(string) string {
 		read <- struct{}{}
 		return "There are 0 of a max of 10 players online:"
 	})
@@ -164,7 +164,7 @@ func TestSecretInsidePlayerID(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { engine.Close() })
-	port, err := fakedocker.ServeRCON("4242", func(string) string {
+	port, err := engine.ServeRCON("4242", func(string) string {
 		return "name,playeruid,steamid\nAda,1234567890,76561198042420001\nx4242y,1234567891,76561198000000002\n" +
 			strings.Repeat("a", 63) + "4242,1234567892,76561198000000003\n"
 	})
@@ -200,7 +200,7 @@ func TestSecretInsideAccountName(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { engine.Close() })
-	port, err := fakedocker.ServeRCON("4242", func(string) string {
+	port, err := engine.ServeRCON("4242", func(string) string {
 		return "There are 2 of a max of 10 players online: Ada, x4242y"
 	})
 	if err != nil {
@@ -475,13 +475,13 @@ func TestStatusQueryStandsInForTheList(t *testing.T) {
 	engine.Attach = fakedocker.AttachConsole
 	var mu sync.Mutex
 	online, sampled, commands := []string{}, true, 0
-	rcon, _ := fakedocker.ServeRCON("secret", func(string) string {
+	rcon, _ := engine.ServeRCON("secret", func(string) string {
 		mu.Lock()
 		defer mu.Unlock()
 		commands++
 		return fmt.Sprintf("There are %d of a max of 10 players online: %s", len(online), strings.Join(online, ", "))
 	})
-	query, _ := fakedocker.ServeMinecraftPlayers(func() ([]string, int, int, bool) {
+	query, _ := engine.ServeMinecraftPlayers(func() ([]string, int, int, bool) {
 		mu.Lock()
 		defer mu.Unlock()
 		if !sampled {

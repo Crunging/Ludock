@@ -72,7 +72,7 @@ func sessionSetup(t *testing.T, configure ...func(*fakedocker.GameOptions)) *ses
 	}
 	t.Cleanup(func() { engine.Close() })
 	f := &sessionFixture{respond: func(string) string { return "" }}
-	port, err := fakedocker.ServeRCON("hunter2-secret", func(command string) string { return f.respond(command) })
+	port, err := engine.ServeRCON("hunter2-secret", func(command string) string { return f.respond(command) })
 	if err != nil {
 		t.Fatal(err)
 	}

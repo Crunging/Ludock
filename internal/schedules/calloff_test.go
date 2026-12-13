@@ -278,7 +278,7 @@ func (f *fixture) withConsole(t *testing.T, labels map[string]string) func(text 
 	t.Cleanup(func() { engine.Close() })
 	var mu sync.Mutex
 	var received []string
-	port, err := fakedocker.ServeRCON("rcon-secret", func(command string) string {
+	port, err := engine.ServeRCON("rcon-secret", func(command string) string {
 		mu.Lock()
 		received = append(received, command)
 		mu.Unlock()

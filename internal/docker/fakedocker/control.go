@@ -51,7 +51,7 @@ func (e *Engine) control(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/fake/rcon":
 		// Counts the connections the fake game consoles have taken.
-		fmt.Fprint(w, rconConnections.Load())
+		fmt.Fprint(w, e.rconConnections.Load())
 		return
 	case "/fake/registry":
 		// Lets journeys publish a new version of a tag or break its registry:

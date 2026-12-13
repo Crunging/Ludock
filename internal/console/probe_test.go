@@ -14,7 +14,7 @@ import (
 func minecraftProbe(t *testing.T, list func(string) string) (*fakedocker.Engine, *Runtime, Target) {
 	t.Helper()
 	engine, runtime, id := setupNetworkHelper(t)
-	rcon, err := fakedocker.ServeRCON("secret", list)
+	rcon, err := engine.ServeRCON("secret", list)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func minecraftProbe(t *testing.T, list func(string) string) (*fakedocker.Engine,
 func TestProbeUsesOneHelper(t *testing.T) {
 	t.Parallel()
 	engine, runtime, target := minecraftProbe(t, func(string) string { return "There are 0 of a max of 5 players online:" })
-	query, err := fakedocker.ServeMinecraftStatus(func() (int, int, bool) { return 3, 5, true })
+	query, err := engine.ServeMinecraftStatus(func() (int, int, bool) { return 3, 5, true })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestProbeUsesOneHelper(t *testing.T) {
 func TestProbeSkipsTheListTheQueryVouchesFor(t *testing.T) {
 	t.Parallel()
 	commands := make(chan string, 1)
-	_, runtime, target := minecraftProbe(t, func(command string) string {
+	engine, runtime, target := minecraftProbe(t, func(command string) string {
 		select {
 		case commands <- command:
 		default:
@@ -67,7 +67,7 @@ func TestProbeSkipsTheListTheQueryVouchesFor(t *testing.T) {
 		}
 		return "There are 1 of a max of 5 players online: Mara"
 	})
-	query, err := fakedocker.ServeMinecraftPlayers(func() ([]string, int, int, bool) { return []string{"Mara"}, 1, 5, true })
+	query, err := engine.ServeMinecraftPlayers(func() ([]string, int, int, bool) { return []string{"Mara"}, 1, 5, true })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestProbeSkipsTheListTheQueryVouchesFor(t *testing.T) {
 	}
 
 	// A matching sample that arrives after the command cannot replace its reply.
-	slow, err := fakedocker.ServeMinecraftPlayers(func() ([]string, int, int, bool) {
+	slow, err := engine.ServeMinecraftPlayers(func() ([]string, int, int, bool) {
 		select {
 		case sent := <-commands:
 			return []string{"Mara"}, 1, 5, sent == "list"

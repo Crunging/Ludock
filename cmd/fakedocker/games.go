@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -50,11 +49,11 @@ func (g *fakeGame) sample() ([]string, int, int, bool) {
 
 // rcon serves an RCON console that answers the game's list command with
 // format, and the game's own commands with commands, and returns its port.
-func (g *fakeGame) rcon(password, list string, format func(online []string) string,
+func (g *fakeGame) rcon(engine *fakedocker.Engine, password, list string, format func(online []string) string,
 	commands func(verb, argument string) (string, bool)) string {
-	serve := fakedocker.ServeRCON
+	serve := engine.ServeRCON
 	if g.zeroIDs {
-		serve = fakedocker.ServePalworldRCON
+		serve = engine.ServePalworldRCON
 	}
 	port, err := serve(password, func(command string) string {
 		g.mu.Lock()
@@ -111,7 +110,7 @@ func minecraftGame(engine *fakedocker.Engine, server, password string, maxPlayer
 	remove := func(list []string, name string) []string {
 		return slices.DeleteFunc(list, func(listed string) bool { return listed == name })
 	}
-	rcon := game.rcon(password, "list", func(online []string) string {
+	rcon := game.rcon(engine, password, "list", func(online []string) string {
 		return fmt.Sprintf("There are %d of a max of %d players online: %s", len(online), maxPlayers, strings.Join(online, ", "))
 	}, func(verb, name string) (string, bool) {
 		switch verb {
@@ -174,7 +173,7 @@ func minecraftGame(engine *fakedocker.Engine, server, password string, maxPlayer
 		return map[string]string{"ban": "Banned " + name + ": Banned by an operator", "pardon": "Unbanned " + name}[verb], true
 	})
 	game.onRCONStop(engine, rcon, "[Server thread/INFO]: Stopping server", "[Server thread/INFO]: Saving worlds")
-	query, err := fakedocker.ServeMinecraftPlayers(game.sample)
+	query, err := engine.ServeMinecraftPlayers(game.sample)
 	if err != nil {
 		panic(err)
 	}
@@ -203,14 +202,10 @@ func (g *fakeGame) publishLists() {
 // ports. Each player keeps the Steam ID they first joined with. Like
 // Palworld, RCON's Broadcast sends only the first word, and the REST API's
 // announce the whole message; fake-said lists both.
-func palworldGame(password string) (string, string) {
+func palworldGame(engine *fakedocker.Engine, password string) (string, string) {
 	// Like Palworld 1.0, it answers with ID 0 and takes IDs only as steam_<ID>.
 	game := &fakeGame{zeroIDs: true}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		panic(err)
-	}
-	go http.Serve(listener, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	rest, err := engine.ServeGameHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, given, ok := r.BasicAuth()
 		var body struct{ Message string }
 		switch {
@@ -225,6 +220,9 @@ func palworldGame(password string) (string, string) {
 			w.Write([]byte("OK"))
 		}
 	}))
+	if err != nil {
+		panic(err)
+	}
 	steamID := func(name string) string {
 		index := slices.Index(game.seen, name)
 		if index < 0 {
@@ -232,7 +230,7 @@ func palworldGame(password string) (string, string) {
 		}
 		return fmt.Sprintf("7656119800000%04d", index)
 	}
-	return game.rcon(password, "ShowPlayers", func(online []string) string {
+	return game.rcon(engine, password, "ShowPlayers", func(online []string) string {
 		list := "name,playeruid,steamid\n"
 		for index, name := range online {
 			list += fmt.Sprintf("%s,%d,%s\n", name, 1000000+index, steamID(name))
@@ -258,7 +256,7 @@ func palworldGame(password string) (string, string) {
 			}
 		}
 		return map[string]string{"KickPlayer": "Failed to Kick: ", "BanPlayer": "Failed to Ban: "}[verb] + id, true
-	}), fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)
+	}), fmt.Sprint(rest)
 }
 
 // terrariaGame adds a running Terraria server like hexlo/terraria-server-docker's,
@@ -350,7 +348,7 @@ func factorioGame(engine *fakedocker.Engine, options fakedocker.GameOptions) {
 	member := func(list []string, name string) bool {
 		return slices.ContainsFunc(list, func(listed string) bool { return strings.EqualFold(listed, name) })
 	}
-	rcon := game.rcon("dev-factorio-secret", "/players", func(online []string) string {
+	rcon := game.rcon(engine, "dev-factorio-secret", "/players", func(online []string) string {
 		return fmt.Sprintf("Players (%d):\n", len(online))
 	}, func(verb, argument string) (string, bool) {
 		name, _, _ := strings.Cut(argument, " ")

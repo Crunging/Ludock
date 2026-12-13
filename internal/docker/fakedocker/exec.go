@@ -76,15 +76,9 @@ func (e *Engine) hijack(w http.ResponseWriter, r *http.Request, run func(net.Con
 	if err != nil {
 		return
 	}
-	e.mu.Lock()
-	if e.streams == nil {
-		e.streams = map[net.Conn]bool{}
-	}
-	e.streams[conn] = true
-	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
-		delete(e.streams, conn)
+		delete(e.conns, conn)
 		e.mu.Unlock()
 		conn.Close()
 	}()
