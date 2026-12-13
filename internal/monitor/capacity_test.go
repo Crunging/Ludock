@@ -120,11 +120,13 @@ func TestDiskAlertOncePerEpisode(t *testing.T) {
 	fail = true
 	check(61_000)
 	percent, fail = 80, false
-	check(90_000)
+	const next = 121_000
+	check(next - 1_001)
 	if measured != 2 || len(events.events) != 1 {
 		t.Fatal("measured again too soon", measured, events.events)
 	}
-	check(121_000)
+	// Discovery finished 3 ms faster on the fourth tick.
+	check(next - 3)
 	if measured != 3 || len(events.events) != 2 || events.events[1] != "Minecraft: the disk under /data has space again (80% full)." {
 		t.Fatal(measured, events.events)
 	}

@@ -80,6 +80,24 @@ func (d DiskState) alerting() bool {
 	return false
 }
 
+func (d DiskState) due(now int64, watched bool) bool {
+	if d.CheckedAt == 0 {
+		return true
+	}
+	interval := int64(DiskIdleInterval)
+	switch alerting := d.alerting(); {
+	case alerting && watched:
+		interval = diskAlertingInterval
+	case alerting:
+		interval = diskIdleAlertingInterval
+	case watched:
+		interval = DiskInterval
+	}
+	// Allow a second of variation in Docker discovery so a faster pass
+	// doesn't push a measurement back a whole 15-second tick.
+	return now-d.CheckedAt >= interval-1_000
+}
+
 type MemoryState struct {
 	AlertSince int64 `json:"alertSince,omitempty"`
 	Notified   bool  `json:"notified,omitempty"`
@@ -300,31 +318,22 @@ func (s *Service) CheckDisk(ctx context.Context, current map[string]servers.Cont
 		if err := decode(policy.row.disk, &previous); err != nil {
 			return err
 		}
-		shown := previous.alertingPaths()
-		// An accepted replacement may bring another disk: its folders start
-		// without the old binding's alerts and are measured at once.
-		if previous.Revision != server.BindingRevision {
-			previous.CheckedAt = 0
-			for index := range previous.Folders {
-				previous.Folders[index].AlertSince, previous.Folders[index].Notified = 0, false
-			}
-		}
-		interval := int64(DiskIdleInterval)
-		switch alerting := previous.alerting(); {
-		case alerting && watched:
-			interval = diskAlertingInterval
-		case alerting:
-			interval = diskIdleAlertingInterval
-		case watched:
-			interval = DiskInterval
-		}
-		if previous.CheckedAt != 0 && now-previous.CheckedAt < interval {
+		// A replacement may use a different disk. Check it immediately
+		// and judge it independently of the old disk's alerts.
+		replaced := previous.Revision != server.BindingRevision
+		if !replaced && !previous.due(now, watched) {
 			continue
 		}
 		spaces, err := s.MeasureDisk(ctx, server)
 		if err != nil {
 			// Skipped, such as for other work on the server: try next tick.
 			continue
+		}
+		shown := previous.alertingPaths()
+		if replaced {
+			for index := range previous.Folders {
+				previous.Folders[index].AlertSince, previous.Folders[index].Notified = 0, false
+			}
 		}
 		next, ended := evaluateDisk(previous, spaces, policy.DiskPercent, now)
 		next.Revision = server.BindingRevision
