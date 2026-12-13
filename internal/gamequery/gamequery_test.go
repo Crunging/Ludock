@@ -7,11 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -241,8 +243,6 @@ func serveA2S(t *testing.T, respond func(request []byte) [][]byte) (int, func() 
 	}
 }
 
-// A server that asks for a challenge gets the request again with it, and
-// one that keeps asking, sends a split reply, or stays silent is no answer.
 func TestA2SQuery(t *testing.T) {
 	t.Parallel()
 	challenge := []byte{0xff, 0xff, 0xff, 0xff, 'A', 9, 8, 7, 6}
@@ -264,26 +264,19 @@ func TestA2SQuery(t *testing.T) {
 	split, _ := serveA2S(t, func([]byte) [][]byte {
 		return [][]byte{append([]byte{0xfe, 0xff, 0xff, 0xff, 1, 0, 0, 0, 2, 0}, a2sInfoPacket(1, 2, 0)...)}
 	})
-	silent, _ := serveA2S(t, func([]byte) [][]byte { return nil })
-	for name, port := range map[string]int{"endless challenges": endless, "split": split, "silent": silent} {
+	for name, port := range map[string]int{"endless challenges": endless, "split": split} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			started := time.Now()
 			if _, err := Query(context.Background(), ValveA2S, "127.0.0.1", port, nil); !errors.Is(err, ErrNoAnswer) {
 				t.Error(err)
-			}
-			if time.Since(started) > Timeout+time.Second {
-				t.Errorf("took %s", time.Since(started))
 			}
 		})
 	}
 }
 
-// A Minecraft server gets a status handshake and request, and a reply cut
-// short, oversized, or never sent is no answer.
 func TestMinecraftQuery(t *testing.T) {
 	t.Parallel()
-	serve := func(t *testing.T, reply []byte, keepOpen bool) (int, chan []byte) {
+	serve := func(t *testing.T, reply []byte) (int, chan []byte) {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			t.Fatal(err)
@@ -300,13 +293,11 @@ func TestMinecraftQuery(t *testing.T) {
 			n, _ := conn.Read(request)
 			received <- request[:n]
 			conn.Write(reply)
-			if keepOpen {
-				time.Sleep(Timeout + time.Second)
-			}
 		}()
 		return listener.Addr().(*net.TCPAddr).Port, received
 	}
-	port, received := serve(t, MinecraftPacket(minecraftStatus(`{"players":{"max":10,"online":4}}`)), false)
+	full := MinecraftPacket(minecraftStatus(`{"players":{"max":10,"online":4}}`))
+	port, received := serve(t, full)
 	status, err := Query(context.Background(), MinecraftPing, "127.0.0.1", port, nil)
 	if err != nil || status.Online != 4 || status.Max != 10 {
 		t.Fatalf("query: %+v, %v", status, err)
@@ -315,13 +306,12 @@ func TestMinecraftQuery(t *testing.T) {
 		t.Fatalf("request: %x", request)
 	}
 
-	full := MinecraftPacket(minecraftStatus(`{"players":{"max":10,"online":4}}`))
 	huge := appendVarInt(nil, maxMinecraftPacket+1)
-	for name, reply := range map[string][]byte{"truncated": full[:len(full)-3], "oversized": huge, "nothing": nil,
+	for name, reply := range map[string][]byte{"truncated": full[:len(full)-3], "oversized": huge,
 		"garbage": []byte(strings.Repeat("\xff", 8))} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			port, _ := serve(t, reply, name == "nothing")
+			port, _ := serve(t, reply)
 			if _, err := Query(context.Background(), MinecraftPing, "127.0.0.1", port, nil); !errors.Is(err, ErrNoAnswer) {
 				t.Error(err)
 			}
@@ -333,4 +323,39 @@ func TestMinecraftQuery(t *testing.T) {
 	if _, err := Query(context.Background(), MinecraftPing, "127.0.0.1", unused, nil); !errors.Is(err, ErrNoAnswer) {
 		t.Errorf("closed port: %v", err)
 	}
+}
+
+// The socket deadline has arrived but the caller's timer hasn't run yet.
+type pendingCancellation struct {
+	context.Context
+	at time.Time
+}
+
+func (c pendingCancellation) Deadline() (time.Time, bool) { return c.at, true }
+
+func TestSilentGame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		check := func(ctx context.Context, protocol Protocol, request []byte, attempts int, wait time.Duration) {
+			t.Helper()
+			// A read on a real socket prevents synctest's clock from advancing.
+			client, game := net.Pipe()
+			defer game.Close()
+			var sent bytes.Buffer
+			go io.Copy(&sent, game)
+			dial := func(context.Context, string, string) (net.Conn, error) { return client, nil }
+			checks := 0
+			authorize := func() error { checks++; return nil }
+			start := time.Now()
+			_, err := query(ctx, protocol, "game", 1234, authorize, dial)
+			synctest.Wait()
+			if elapsed := time.Since(start); !errors.Is(err, ErrNoAnswer) || elapsed != wait ||
+				checks != attempts || !bytes.Equal(sent.Bytes(), bytes.Repeat(request, attempts)) {
+				t.Errorf("%s: %d checks, sent %x in %v, got %v", protocol, checks, sent.Bytes(), elapsed, err)
+			}
+		}
+		check(t.Context(), MinecraftPing, MinecraftRequest("game", 1234), 1, 5*time.Second)
+		check(t.Context(), ValveA2S, A2SRequest(nil), 2, 4*time.Second)
+		early := pendingCancellation{t.Context(), time.Now().Add(time.Second)}
+		check(early, ValveA2S, A2SRequest(nil), 1, time.Second)
+	})
 }
