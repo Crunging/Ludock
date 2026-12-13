@@ -153,20 +153,13 @@ jobs:
   journeys:
     name: Journeys (${{ matrix.part }})
     needs: changes
-    if: needs.changes.outputs.journeys == 'true'
+    if: needs.changes.outputs.journeys != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # The slow journeys mostly wait on Ludock's clocks, so each gets a
-        # worker of its own.
-        include:
-          - { part: quick 1/2, project: quick, shard: 1/2, workers: 4 }
-          - { part: quick 2/2, project: quick, shard: 2/2, workers: 4 }
-          - { part: slow 1/2, project: slow, shard: 1/2, workers: 10 }
-          - { part: slow 2/2, project: slow, shard: 2/2, workers: 10 }
-          - { part: fake games, project: game-parity, shard: 1/1, workers: 3 }
+        include: ${{ fromJSON(needs.changes.outputs.journeys) }}
     defaults:
       run:
         working-directory: e2e
