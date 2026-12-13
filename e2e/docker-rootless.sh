@@ -25,14 +25,20 @@ fi
 
 [[ ${1:-} == --prepare ]]
 engine=$(dpkg-query -W -f='${Version}' docker-ce)
-# The runner has Docker's engine but not the repository its other packages come from.
+# The runner has Docker's engine but needs its repository for matching rootless tools.
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+
+# An outage at an unrelated runner repository can fail the entire apt update.
+sources=$(mktemp -d "$RUNNER_TEMP/apt-XXXXXX")
+for file in /etc/apt/sources.list.d/ubuntu.{list,sources}; do
+  if [[ -f $file ]]; then ln -s "$file" "$sources/"; fi
+done
 # shellcheck source=/dev/null
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" |
-  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends "docker-ce-rootless-extras=$engine" uidmap slirp4netns nginx libnss3-tools
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > "$sources/docker.list"
+apt=(sudo apt-get -o "Dir::Etc::sourceparts=$sources")
+"${apt[@]}" update -qq
+"${apt[@]}" install -y --no-install-recommends "docker-ce-rootless-extras=$engine" uidmap slirp4netns nginx libnss3-tools
 sudo modprobe ip_tables
 sudo loginctl enable-linger "$(id -un)"
 sudo systemctl start "user@$uid.service"
