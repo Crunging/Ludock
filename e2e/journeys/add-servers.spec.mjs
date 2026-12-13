@@ -180,7 +180,7 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   await expect(panel.getByRole("status")).toContainText("Added satisfactory.");
   await expect(serverRow(friend, "satisfactory")).toBeVisible();
 
-  await saved.getByRole("link", { name: "Reload" }).click();
+  await saved.getByRole("link", { name: "Reload", exact: true }).click();
   await expect(saved.getByRole("link", { name: "Logs", exact: true })).toHaveAttribute("aria-current", "page");
   await saved.close();
 
