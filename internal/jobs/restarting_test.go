@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Crunging/Ludock/internal/console"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 	"github.com/Crunging/Ludock/internal/ops"
 	"github.com/Crunging/Ludock/internal/schedules"
@@ -267,7 +266,7 @@ func TestWorkOnARestartingServer(t *testing.T) {
 
 func (f *fixture) scheduler() *schedules.Service {
 	return &schedules.Service{DB: f.jobs.DB, Authz: f.jobs.Authz, Identity: f.jobs.Identity, Servers: f.jobs.Servers,
-		Runner: f.runner, Locks: f.jobs.Locks, Console: console.Broadcaster{Runtime: f.jobs.Console}, Players: schedules.ServerPlayers{Servers: f.jobs.Servers, Players: f.jobs.Players}}
+		Runner: f.runner, Locks: f.jobs.Locks, Console: f.jobs.Console, Players: schedules.ServerPlayers{Servers: f.jobs.Servers, Players: f.jobs.Players}}
 }
 
 // Ludock restarts while a scheduled update downloads its image. Back within

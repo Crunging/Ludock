@@ -2,9 +2,8 @@ package jobs
 
 import (
 	"fmt"
-	"io"
 	"net"
-	"strings"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,77 +13,57 @@ import (
 	"github.com/Crunging/Ludock/internal/ops"
 )
 
-// flakyConsole adds a Minecraft server whose RCON console drops the first
-// dropped connections, as a console briefly unreachable does, and records
-// the commands it receives after that.
-func (f *fixture) flakyConsole(t *testing.T, dropped int32) (string, func() []string, *atomic.Int32) {
+type warningConsole struct {
+	drop           int32
+	connect, reply func()
+	attempts       atomic.Int32
+
+	mu       sync.Mutex
+	commands []string
+}
+
+func (c *warningConsole) received() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.commands)
+}
+
+func (f *fixture) warnedRestart(t *testing.T, c *warningConsole) *ops.Job {
 	t.Helper()
-	var mu sync.Mutex
-	var received []string
-	port, err := f.engine.ServeRCON("rcon-secret", func(command string) string {
-		mu.Lock()
-		defer mu.Unlock()
-		received = append(received, command)
+	f.withPlayers(1)
+	handle := f.engine.RCONHandler("rcon-secret", func(command string) string {
+		c.mu.Lock()
+		c.commands = append(c.commands, command)
+		c.mu.Unlock()
+		if c.reply != nil {
+			c.reply()
+		}
 		return ""
+	}, false)
+	port, err := f.engine.ServeGameTCP(func(conn net.Conn) {
+		if c.attempts.Add(1) <= c.drop {
+			return
+		}
+		if c.connect != nil {
+			c.connect()
+		}
+		handle(conn)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	attempts := &atomic.Int32{}
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			if attempts.Add(1) <= dropped {
-				conn.Close()
-				continue
-			}
-			go func() {
-				defer conn.Close()
-				upstream, err := net.Dial("tcp", fmt.Sprint("127.0.0.1:", port))
-				if err != nil {
-					return
-				}
-				defer upstream.Close()
-				go io.Copy(upstream, conn)
-				io.Copy(conn, upstream)
-			}()
-		}
-	}()
-	f.engine.AddContainer(fakedocker.GameOptions{Name: "console", Image: "itzg/minecraft-server", Running: true,
-		Labels: map[string]string{"ludock.console.host": "127.0.0.1", "ludock.console.port": fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)},
-		Env:    []string{"RCON_PASSWORD=rcon-secret"}})
+	f.engine.Update(f.game, func(game *fakedocker.Container) {
+		game.Config.Labels["ludock.console.host"], game.Config.Labels["ludock.console.port"] = "127.0.0.1", fmt.Sprint(port)
+		game.Config.Env = append(game.Config.Env, "RCON_PASSWORD=rcon-secret")
+	})
 	if _, err := f.jobs.Servers.RefreshNow(ctx); err != nil {
 		t.Fatal(err)
 	}
-	views, err := f.jobs.Servers.List(ctx, f.admin)
+	server, err := f.jobs.Identity.ResolveBinding(ctx, f.serverID, -1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, view := range views {
-		if view.Name == "console" {
-			return view.ID, func() []string {
-				mu.Lock()
-				defer mu.Unlock()
-				return append([]string(nil), received...)
-			}, attempts
-		}
-	}
-	t.Fatal("console server not discovered")
-	return "", nil, nil
-}
-
-func (f *fixture) warnedRestart(t *testing.T, serverID string) *ops.Job {
-	t.Helper()
-	server, _ := f.jobs.Identity.Get(ctx, serverID)
-	job, err := f.runner.Enqueue(ctx, nil, ops.EnqueueOptions{ServerID: serverID, ActorID: "admin", Kind: "restart",
+	job, err := f.runner.Enqueue(ctx, nil, ops.EnqueueOptions{ServerID: f.serverID, ActorID: "admin", Kind: ops.KindRestart,
 		BindingRevision: server.BindingRevision, Input: map[string]any{WarnInput: true}})
 	if err != nil {
 		t.Fatal(err)
@@ -92,71 +71,85 @@ func (f *fixture) warnedRestart(t *testing.T, serverID string) *ops.Job {
 	return job
 }
 
-// A warning the console couldn't take at first is sent again until it
-// goes out, and players get their whole minute from then; until it is sent
-// the operation is still warning players, not counting down.
 func TestWarningIsRetriedUntilSent(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
-	f.jobs.Poll = 20 * time.Millisecond
-	f.jobs.WarningLead = 2 * time.Second
-	f.withPlayers(1)
-	serverID, received, attempts := f.flakyConsole(t, 3)
-	job := f.warnedRestart(t, serverID)
-	waitFor(t, f.runner, job.ID, func(current *ops.Job) bool { return current.Phase == ops.PhaseWarningPlayers })
-	var sentAt time.Time
-	waitFor(t, f.runner, job.ID, func(current *ops.Job) bool {
-		if current.Recovery.WarnSent && sentAt.IsZero() {
-			sentAt = time.Now()
-		}
-		return current.Recovery.WarnSent || current.Phase != ops.PhaseWarningPlayers
-	})
-	done := finished(t, f.runner, job.ID)
+	f.jobs.WarningLead = 1500 * time.Millisecond
+	var heardAt atomic.Int64
+	c := &warningConsole{drop: 3, reply: func() { heardAt.CompareAndSwap(0, time.Now().UnixMilli()) }}
+	done := finished(t, f.runner, f.warnedRestart(t, c).ID)
+	commands := c.received()
 	if done.Status != ops.Succeeded || !done.Recovery.WarnSent || done.Recovery.WarnFailed || done.Result.WarnFailedNote != "" ||
-		time.Since(sentAt) < 1500*time.Millisecond || attempts.Load() < 4 {
-		t.Fatalf("%+v, %d attempts", done, attempts.Load())
+		c.attempts.Load() < 4 || len(commands) == 0 || commands[0] != "say Server restart in 1 minute." {
+		t.Fatalf("%+v, %d attempts, commands %q", done, c.attempts.Load(), commands)
 	}
-	if got := strings.Join(received(), "\n"); !strings.Contains(got, "Server restart in 1 minute.") {
-		t.Fatal(got)
+	// The full countdown starts when players hear the warning, even after retries.
+	if until := done.Recovery.WarnUntil; heardAt.Load() == 0 || until < heardAt.Load()+f.jobs.WarningLead.Milliseconds() || done.UpdatedAt < until {
+		t.Fatalf("heard at %d, due at %d, finished at %d", heardAt.Load(), until, done.UpdatedAt)
 	}
 }
 
-// A warning that never goes out within its minute of trying lets the work
-// go ahead, and Activity says players weren't warned.
 func TestWarningThatNeverSendsSaysSo(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
-	f.jobs.Poll = 20 * time.Millisecond
 	f.jobs.WarningLead = 500 * time.Millisecond
-	f.withPlayers(1)
-	serverID, received, _ := f.flakyConsole(t, 1<<30)
-	done := finished(t, f.runner, f.warnedRestart(t, serverID).ID)
+	c := &warningConsole{drop: 1 << 30}
+	done := finished(t, f.runner, f.warnedRestart(t, c).ID)
 	if done.Status != ops.Succeeded || done.Recovery.WarnSent || done.Result.WarnFailedNote != "Couldn’t warn players before the restart." {
-		t.Fatalf("%+v", done)
+		t.Fatal(done)
 	}
-	if got := received(); len(got) != 0 {
+	if got := c.received(); len(got) != 0 {
 		t.Fatal(got)
 	}
 }
 
-// Cancelling while the warning is still being retried calls the work off,
-// and players, who never heard a warning, hear no call-off.
 func TestCancelWhileRetryingWarning(t *testing.T) {
 	t.Parallel()
-	f := setup(t)
-	f.jobs.Poll = 20 * time.Millisecond
-	f.jobs.WarningLead = time.Minute
-	f.withPlayers(1)
-	serverID, received, attempts := f.flakyConsole(t, 1<<30)
-	job := f.warnedRestart(t, serverID)
-	waitFor(t, f.runner, job.ID, func(current *ops.Job) bool { return current.Phase == ops.PhaseWarningPlayers && attempts.Load() >= 2 })
-	if err := f.jobs.Cancel(ctx, f.admin, f.adminSession, serverID, job.ID); err != nil {
-		t.Fatal(err)
-	}
-	done := finished(t, f.runner, job.ID)
-	time.Sleep(100 * time.Millisecond)
-	if done.Status != ops.Cancelled || len(received()) != 0 {
-		t.Fatalf("%+v, %q", done, received())
+	for _, tc := range []struct {
+		name     string
+		replying bool
+		want     []string
+	}{
+		{"connecting", false, nil},
+		{"awaiting reply", true, []string{"say Server restart in 1 minute.", "say Server restart cancelled."}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := setup(t)
+			arrived, resume := make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(resume) })
+			defer unblock()
+			hold := sync.OnceFunc(func() {
+				close(arrived)
+				<-resume
+			})
+			c := &warningConsole{drop: 1}
+			if tc.replying {
+				c.reply = hold
+			} else {
+				c.connect = hold
+			}
+			before := f.startedAt()
+			job := f.warnedRestart(t, c)
+			select {
+			case <-arrived:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the warning never reached the console")
+			}
+			if current, err := f.runner.Get(ctx, job.ID); err != nil || current == nil || current.Phase != ops.PhaseWarningPlayers {
+				t.Fatalf("expected the warning to be in progress, got %+v, %v", current, err)
+			}
+			if err := f.jobs.Cancel(ctx, f.admin, f.adminSession, f.serverID, job.ID); err != nil {
+				t.Fatal(err)
+			}
+			unblock()
+			// Cancel commits before the handler finishes sending or calling off the warning.
+			f.runner.Stop()
+			done := finished(t, f.runner, job.ID)
+			if done.Status != ops.Cancelled || f.startedAt() != before || !f.running() || !slices.Equal(c.received(), tc.want) {
+				t.Fatalf("status %s, running %t, restarted %t, commands %q", done.Status, f.running(), f.startedAt() != before, c.received())
+			}
+		})
 	}
 }
 
@@ -186,21 +179,17 @@ func TestResumedWarningIsSentAgain(t *testing.T) {
 func TestCallOffSkipsAServerAwaitingReview(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
-	f.jobs.Poll = 20 * time.Millisecond
-	f.jobs.WarningLead = time.Minute
-	f.withPlayers(1)
-	serverID, received, _ := f.flakyConsole(t, 0)
-	if _, err := f.jobs.DB.Exec("UPDATE logical_servers SET sharing_paused=1 WHERE id=?", serverID); err != nil {
+	if _, err := f.jobs.DB.Exec("UPDATE logical_servers SET sharing_paused=1 WHERE id=?", f.serverID); err != nil {
 		t.Fatal(err)
 	}
-	job := f.warnedRestart(t, serverID)
+	c := &warningConsole{}
+	job := f.warnedRestart(t, c)
 	waitFor(t, f.runner, job.ID, func(current *ops.Job) bool { return current.Recovery.WarnSent })
-	if err := f.jobs.Cancel(ctx, f.admin, f.adminSession, serverID, job.ID); err != nil {
+	if err := f.jobs.Cancel(ctx, f.admin, f.adminSession, f.serverID, job.ID); err != nil {
 		t.Fatal(err)
 	}
 	finished(t, f.runner, job.ID)
-	got := strings.Join(received(), "\n")
-	if !strings.Contains(got, "Server restart in 1 minute.") || strings.Contains(got, "cancelled") {
+	if got := c.received(); !slices.Equal(got, []string{"say Server restart in 1 minute."}) {
 		t.Fatal(got)
 	}
 }

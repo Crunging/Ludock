@@ -134,7 +134,7 @@ func New(cfg config.Config, database *db.DB, setup *auth.Setup) *App {
 	jobService.Pulled = checks.Forget
 	jobService.Register(runner)
 	scheduleService := &schedules.Service{DB: database, Authz: authorization, Identity: store, Runner: runner, Servers: serverService,
-		Locks: table, Queue: notifications.QueueIn, Alerted: notifications.Poke, Console: console.Broadcaster{Runtime: runtime}}
+		Locks: table, Queue: notifications.QueueIn, Alerted: notifications.Poke, Console: runtime}
 	a := &App{Config: cfg, DB: database, Docker: client, Locks: table, Identity: store, Authz: authorization,
 		Auth: auth.NewService(database, authorization, setup), ClientIP: clientIP, Advanced: settings, Observer: observer, Servers: serverService,
 		Images: images, Files: &files.Service{DB: database, Docker: client, Images: images, Own: own, Managed: observer.Managed}, Backups: backupService, Runner: runner, Jobs: jobService,

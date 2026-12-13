@@ -8,20 +8,20 @@ import (
 
 // ServeRCON calls respond only after the client authenticates.
 func (e *Engine) ServeRCON(password string, respond func(command string) string) (int, error) {
-	return e.rcon(password, respond, false)
+	return e.ServeGameTCP(e.RCONHandler(password, respond, false))
 }
 
 // ServePalworldRCON is ServeRCON answering every command with ID 0, as
 // Palworld does.
 func (e *Engine) ServePalworldRCON(password string, respond func(command string) string) (int, error) {
-	return e.rcon(password, respond, true)
+	return e.ServeGameTCP(e.RCONHandler(password, respond, true))
 }
 
-func (e *Engine) rcon(password string, respond func(string) string, zeroIDs bool) (int, error) {
-	return e.ServeGameTCP(func(conn net.Conn) {
+func (e *Engine) RCONHandler(password string, respond func(string) string, zeroIDs bool) func(net.Conn) {
+	return func(conn net.Conn) {
 		e.rconConnections.Add(1)
 		serveRCON(conn, password, respond, zeroIDs)
-	})
+	}
 }
 
 func serveRCON(conn net.Conn, password string, respond func(string) string, zeroIDs bool) {

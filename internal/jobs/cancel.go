@@ -7,7 +7,6 @@ import (
 
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
-	"github.com/Crunging/Ludock/internal/console"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/ops"
 	"github.com/Crunging/Ludock/internal/schedules"
@@ -192,7 +191,7 @@ func (j *Jobs) sayCalledOff(ctx context.Context, job *ops.Job, binding int64, he
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	err := schedules.TellCalledOff(ctx, j.Servers, j.Locks, console.Broadcaster{Runtime: j.Console}, job.ServerID, job.Kind, binding, held)
+	err := schedules.TellCalledOff(ctx, j.Servers, j.Locks, j.Console, job.ServerID, job.Kind, binding, held)
 	if err != nil {
 		log.Debug("Could not tell players a warned operation was cancelled")
 	}

@@ -282,7 +282,7 @@ func (f *fixture) withConsole(t *testing.T, labels map[string]string, onCommand 
 	image := "ghcr.io/crunging/ludock@sha256:" + strings.Repeat("ab", 32)
 	f.engine.AddImage(image)
 	f.engine.Attach = fakedocker.AttachConsole
-	f.s.Console = console.Broadcaster{Runtime: &console.Runtime{Docker: client, Images: &launch.Images{Configured: image}}}
+	f.s.Console = &console.Runtime{Docker: client, Images: &launch.Images{Configured: image}}
 	return func(text string) int {
 		mu.Lock()
 		defer mu.Unlock()

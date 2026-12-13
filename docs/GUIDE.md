@@ -491,14 +491,13 @@ work still goes ahead, and **Activity** says what players were told; see
 
 Until the minute is up, the server's page, its row on the server list, and its
 rows in **Activity** show **Cancel restart** (or stop, backup, restore, or
-update) to anyone who may start it. Cancelling changes nothing on the server
-and tells the players in the game that it's off. Work queued behind other work
-on the same server can be cancelled the same way while it waits. Cancel is
-there only while the work is queued or waiting out the minute: once it saves,
-stops, or replaces anything, the work finishes. An update downloads the new
-image before it warns players, so it can still be cancelled during that
-minute. If the cancel and the end of the wait happen at once, the page says
-which won.
+update) to anyone who may start it. Cancelling leaves the server as it was.
+If Ludock already warned players, it tries to tell them it's off in the game.
+Otherwise it stays quiet. You can also cancel work queued on the same server.
+Once Ludock starts saving, stopping or replacing the server, it finishes
+the work. An update downloads the new image before it warns players, so you
+can still cancel it during that minute. If you cancel just as the wait
+ends, the page says which happened first.
 
 **Back up first** in the Restart dialog checks the backup folder, stops
 the server, backs it up, and starts it once, unless something outside Ludock
