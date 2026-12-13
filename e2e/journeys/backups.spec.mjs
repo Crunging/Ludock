@@ -21,10 +21,21 @@ async function checkBackup(page, row) {
 // Compose made this one, so it is called, and its restore is typed, by its
 // service's name rather than its container's.
 test("backing up, downloading, checking, restoring, and deleting a backup", async ({ page, composeServer: ownServer }) => {
+  // The game recovers before the readiness check, while the header still
+  // shows it restarting. The backup must offer to warn players.
+  await fake("/fake/crashloop", { container: ownServer.container });
   await openServer(page, ownServer.name);
+  const live = "**/fragments/servers/*/live?*";
+  await page.route(live, (route) => route.fulfill({ status: 204 }));
+  await page.route("**/backups/preflight", async (route) => {
+    await dockerAction(ownServer.container, "stop");
+    await dockerAction(ownServer.container, "start");
+    await route.continue();
+  }, { times: 1 });
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   // A server that is ready says nothing about readiness.
   await expect(page.locator("#create-backup")).toBeEnabled();
+  await expect(page.locator("#detail-live .server-state")).toContainText("Keeps restarting");
   await expect(page.locator("#backup-readiness")).toBeEmpty();
   await expect(page.locator("main")).not.toContainText("How backups work");
   // A readiness check that answers while the confirmation is open leaves
@@ -41,7 +52,9 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   });
   await page.getByRole("button", { name: "Create backup" }).click();
   const confirm = page.getByRole("dialog", { name: `Back up ${ownServer.name}?` });
-  await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText("Connected players will be disconnected.");
+  await expect(confirm.getByLabel("Warn players and wait 1 minute")).toBeChecked();
+  await page.unroute(live);
   const preflight = page.waitForResponse("**/backups/preflight");
   release();
   await preflight;

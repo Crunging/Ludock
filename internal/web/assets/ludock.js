@@ -116,12 +116,11 @@
     var detail = elt.getAttribute("data-confirm-detail") || "", options = [];
     try {
       options = JSON.parse(elt.getAttribute("data-confirm-options") || "[]") || [];
-      // The live header and the backup controls can see a game start or
-      // stop in either order. Docker's timestamps tell us which is newer.
+      // Either response can arrive first. Zero means the time is unknown,
+      // as when Docker reports that the game is restarting.
       var backup = elt.closest("[data-backup-disconnect]");
       var live = backup && document.querySelector("#detail-live[data-disconnect]");
-      var since = live && Number(live.dataset.stateSince);
-      if (live && (!since || since >= Number(backup.dataset.stateSince))) {
+      if (live && Number(live.dataset.stateSince) >= Number(backup.dataset.stateSince)) {
         var note = backup.dataset.backupDisconnect;
         if (note && detail.endsWith(note)) detail = detail.slice(0, -note.length).trimEnd();
         if (live.dataset.disconnect) detail += " " + live.dataset.disconnect;
