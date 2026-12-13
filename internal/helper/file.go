@@ -19,6 +19,10 @@ import (
 	"github.com/Crunging/Ludock/internal/tarstream"
 )
 
+// Version goes up when uploads, deletes, backups or restores change in
+// ways that an older helper could silently ignore.
+const Version = 5
+
 type FileRequest struct {
 	Operation   string   `json:"operation"`
 	Root        string   `json:"root"`

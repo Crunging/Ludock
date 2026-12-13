@@ -81,7 +81,7 @@ func (s *Service) DeleteSelection(ctx context.Context, target Target, rootID, fo
 	if err != nil {
 		return err
 	}
-	access, err := s.Acquire(ctx, target, root, false, assertAccess)
+	access, err := s.acquireCurrentHelper(ctx, target, root, assertAccess)
 	if err != nil {
 		return err
 	}

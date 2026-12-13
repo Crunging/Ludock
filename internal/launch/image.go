@@ -38,13 +38,12 @@ type Images struct {
 }
 
 // ErrHelperOutdated is a configured helper image that speaks another
-// helper.Version than this Ludock: an older one could drop what uploads and
-// archives now keep.
+// helper.Version than this Ludock.
 var ErrHelperOutdated = apperr.New("HELPER_IMAGE_OUTDATED", 503,
 	"The helper image set for Ludock in LUDOCK_HELPER_IMAGE doesn’t match this Ludock, so it wasn’t used. Remove LUDOCK_HELPER_IMAGE, or set it to the image of this Ludock version.")
 
 // Speaks confirms that a configured helper image speaks helper.Version
-// before it uploads, backs up, or restores; Ludock's own image always does.
+// before uploads, deletes, backups or restores. Ludock's own image always does.
 // ask runs the helper's version operation, once per image. A helper too old
 // to know it refuses it as an unknown operation.
 func (i *Images) Speaks(ask func() ([]byte, error)) error {

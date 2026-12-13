@@ -276,7 +276,7 @@ var fileAudit = map[string]string{"create": "server.file.directory.created", "re
 // the failure came after the helper could have committed it.
 func unconfirmed(err error) bool {
 	public, ok := apperr.As(err)
-	return !ok || public.Status >= 500
+	return !ok || public.Status >= 500 && public.Code != "HELPER_IMAGE_OUTDATED"
 }
 
 func fileRevision(value string) int64 {
@@ -397,6 +397,9 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 		}
 		s.fileOutcome(w, r, request, action, err, fileAudit[kind], details, message, subject, func(message string) templ.Component {
 			if apperr.Is(err, "FILE_TYPE_CHANGED") {
+				if d.Type == "" {
+					message = errFileListChanged.Message
+				}
 				return views.FileChangeExpired(message)
 			}
 			d.Error = message
