@@ -408,7 +408,7 @@ func TestStalledHelperCreate(t *testing.T) {
 	engine.HangCreates = 1
 	done := make(chan error, 1)
 	go func() {
-		_, err := runtime.networkHelper(ctx, id, helper.NetworkConsoleRequest{Transport: "source-rcon", Port: 1, Command: "c"}, nil)
+		_, err := runtime.networkHelper(ctx, id, helper.NetworkConsoleRequest{Transport: "source-rcon", Port: 1, Command: "c"}, commandAccess{})
 		done <- err
 	}()
 	select {

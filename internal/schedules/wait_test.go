@@ -282,19 +282,14 @@ func TestWaitingWarningsCountDownToTheEnd(t *testing.T) {
 	if _, err := f.s.Create(ctx, admin, adminSession, f.serverID, input); err != nil {
 		t.Fatal(err)
 	}
-	claims := func() int {
-		var count int
-		f.s.DB.QueryRow("SELECT COUNT(*) FROM schedule_announcements").Scan(&count)
-		return count
-	}
 	f.s.Announce(ctx, due-5*minute)
-	if claims() != 0 {
+	if f.claims(t) != 0 {
 		t.Fatal("warned for the scheduled time")
 	}
 	f.s.Run(ctx, due)
 	f.s.Announce(ctx, due+5*minute)
 	f.s.Wait()
-	if claims() != 1 {
+	if f.claims(t) != 1 {
 		t.Fatal("did not warn before the end of the wait")
 	}
 }
@@ -449,11 +444,6 @@ func TestBackupScheduleWaitsAndWarns(t *testing.T) {
 	if _, err := f.s.Create(ctx, admin, adminSession, f.serverID, input); err != nil {
 		t.Fatal(err)
 	}
-	claims := func() int {
-		var count int
-		f.s.DB.QueryRow("SELECT COUNT(*) FROM schedule_announcements").Scan(&count)
-		return count
-	}
 	f.s.Run(ctx, due)
 	if first := f.first(t, admin); first.LastResult != WaitingResult || f.operations(t) != 0 {
 		t.Fatal(first)
@@ -463,8 +453,8 @@ func TestBackupScheduleWaitsAndWarns(t *testing.T) {
 	f.s.Wait()
 	f.s.Announce(ctx, due+29*minute)
 	f.s.Wait()
-	if claims() != 2 {
-		t.Fatal("warnings were not counted down to the end of the wait", claims())
+	if count := f.claims(t); count != 2 {
+		t.Fatal("warnings were not counted down to the end of the wait", count)
 	}
 	players.now.Online = 0
 	f.s.Run(ctx, due+29*minute+30_000)

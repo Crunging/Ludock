@@ -3,7 +3,6 @@ package schedules
 import (
 	"database/sql"
 	"fmt"
-	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -12,11 +11,9 @@ import (
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/console"
 	"github.com/Crunging/Ludock/internal/db"
-	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
+	"github.com/Crunging/Ludock/internal/launch"
 	"github.com/Crunging/Ludock/internal/ops"
-	"github.com/Crunging/Ludock/internal/self"
-	"github.com/Crunging/Ludock/internal/servers"
 )
 
 // warnedRestart creates a daily restart for owner at the fixture's due
@@ -59,14 +56,6 @@ func (f *fixture) delivered(t *testing.T) {
 	if changed, _ := result.RowsAffected(); changed != 1 {
 		t.Fatal("the countdown didn't start")
 	}
-}
-
-func (f *fixture) claims(t *testing.T) int {
-	var count int
-	if err := f.s.DB.QueryRow("SELECT COUNT(*) FROM schedule_announcements").Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	return count
 }
 
 // Pausing a schedule after its warning tells players once; deleting it
@@ -266,49 +255,34 @@ func TestEditEndsADueRunsCountdown(t *testing.T) {
 	}
 }
 
-// withConsole moves the fixture to a running Minecraft server on a fake
-// Docker daemon, with labels added, whose RCON console records what it
-// receives, and sends warnings through it.
-func (f *fixture) withConsole(t *testing.T, labels map[string]string) func(text string) int {
+func (f *fixture) withConsole(t *testing.T, labels map[string]string, onCommand func(string)) func(text string) int {
 	t.Helper()
-	engine, err := fakedocker.Start(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { engine.Close() })
 	var mu sync.Mutex
 	var received []string
-	port, err := engine.ServeRCON("rcon-secret", func(command string) string {
+	port, err := f.engine.ServeRCON("rcon-secret", func(command string) string {
 		mu.Lock()
 		received = append(received, command)
 		mu.Unlock()
-		if f.onCommand != nil {
-			f.onCommand(command)
+		if onCommand != nil {
+			onCommand(command)
 		}
 		return ""
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := map[string]string{"ludock.console.host": "127.0.0.1", "ludock.console.port": fmt.Sprint(port)}
-	maps.Copy(all, labels)
-	engine.AddContainer(fakedocker.GameOptions{Name: "console", Image: "itzg/minecraft-server", Running: true, Labels: all,
-		Env: []string{"RCON_PASSWORD=rcon-secret"}})
-	client := docker.New(engine.Socket)
-	f.s.Servers = &servers.Service{DB: f.s.DB, Identity: f.s.Identity, Authz: f.s.Authz, Observer: &servers.Observer{Docker: client, Own: self.New(nil, "")}}
-	f.s.Console = console.Broadcaster{Runtime: &console.Runtime{Docker: client}}
-	if _, err := f.s.Servers.RefreshNow(ctx); err != nil {
+	f.engine.Update(f.obs.ContainerID, func(c *fakedocker.Container) {
+		c.Config.Labels = labels
+		c.Config.Env = []string{"RCON_PASSWORD=rcon-secret", fmt.Sprintf("RCON_PORT=%d", port)}
+	})
+	client := f.s.Servers.Observer.Docker
+	if err := client.Start(ctx, f.obs.ContainerID); err != nil {
 		t.Fatal(err)
 	}
-	views, err := f.s.Servers.List(ctx, admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, view := range views {
-		if view.Name == "console" {
-			f.serverID = view.ID
-		}
-	}
+	image := "ghcr.io/crunging/ludock@sha256:" + strings.Repeat("ab", 32)
+	f.engine.AddImage(image)
+	f.engine.Attach = fakedocker.AttachConsole
+	f.s.Console = console.Broadcaster{Runtime: &console.Runtime{Docker: client, Images: &launch.Images{Configured: image}}}
 	return func(text string) int {
 		mu.Lock()
 		defer mu.Unlock()
@@ -316,26 +290,24 @@ func (f *fixture) withConsole(t *testing.T, labels map[string]string) func(text 
 	}
 }
 
-// soonRestart creates a daily restart warned 5 minutes ahead, at a time at
-// least five minutes away in real time, so its warning can still go out,
-// and counts players down to it. It returns the schedule and its run time.
+// The warning deadline runs on the real clock, even with injected ticks.
 func (f *fixture) soonRestart(t *testing.T) (*Schedule, int64) {
 	t.Helper()
-	runAt := time.Now().Add(6 * time.Minute).Truncate(time.Minute)
+	runAt := time.Now().UTC().Add(6 * time.Minute).Truncate(time.Minute)
 	input := base
-	input.Action, input.Timezone, input.Time = "restart", "UTC", runAt.UTC().Format("15:04")
-	input.Announcements = &Announcements{LeadMinutes: []int{5}}
+	input.Action, input.Timezone, input.Time = "restart", "UTC", runAt.Format("15:04")
+	input.Announcements = &Announcements{LeadMinutes: []int{5, 1}}
 	schedule, err := f.s.Create(ctx, admin, adminSession, f.serverID, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.s.Announce(ctx, runAt.UnixMilli()-5*minute)
-	f.s.Wait()
-	if f.claims(t) != 1 {
-		t.Fatal("the countdown didn't start")
-	}
-	db.Now = func() int64 { return runAt.UnixMilli() - 4*minute }
 	return schedule, runAt.UnixMilli()
+}
+
+func (f *fixture) announceAt(now int64) {
+	db.Now = func() int64 { return now }
+	f.s.Announce(ctx, now)
+	f.s.Wait()
 }
 
 func (f *fixture) heardOn(t *testing.T) sql.NullInt64 {
@@ -354,8 +326,9 @@ func TestCallOffGoesOnlyToTheWarnedBinding(t *testing.T) {
 	for _, rebound := range []bool{false, true} {
 		t.Run(map[bool]string{false: "same binding", true: "rebound"}[rebound], func(t *testing.T) {
 			f := setup(t)
-			said := f.withConsole(t, nil)
-			schedule, _ := f.soonRestart(t)
+			said := f.withConsole(t, map[string]string{"ludock.console.host": "127.0.0.1"}, nil)
+			schedule, runAt := f.soonRestart(t)
+			f.announceAt(runAt - 5*minute)
 			server, _ := f.s.Identity.Get(ctx, f.serverID)
 			if said("Server restart in 5 minutes.") != 1 || f.heardOn(t).Int64 != server.BindingRevision {
 				t.Fatal("the warning wasn't recorded as heard", f.heardOn(t))
@@ -374,49 +347,33 @@ func TestCallOffGoesOnlyToTheWarnedBinding(t *testing.T) {
 	}
 }
 
-// A run called off while its warning is on its way to players spends a
-// claim nobody is recorded as having heard, so it says nothing. The warning
-// then finds its claim gone and tells them itself, once.
-func TestWarningCalledOffWhileItGoesOutIsTakenBack(t *testing.T) {
-	f := setup(t)
-	said := f.withConsole(t, nil)
-	f.onCommand = func(command string) {
-		if strings.Contains(command, "Server restart in 5 minutes.") {
-			if binding, err := callOff(ctx, f.s.DB, f.scheduleID(t), f.slot(t)); err != nil || binding != 0 {
-				t.Error("the call-off saw a warning recorded before it arrived", binding, err)
+// Pause once the game has received the warning, before RCON replies.
+// An earlier warning for this run must not cause a second cancellation.
+func TestPauseDuringWarning(t *testing.T) {
+	for _, lead := range []int{5, 1} {
+		t.Run(WarningMessage("restart", lead), func(t *testing.T) {
+			f := setup(t)
+			schedule, runAt := f.soonRestart(t)
+			warning := WarningMessage("restart", lead)
+			said := f.withConsole(t, nil, func(command string) {
+				if strings.Contains(command, warning) {
+					if _, err := f.s.SetEnabled(ctx, admin, adminSession, f.serverID, schedule.ID, schedule.Revision, false); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+			if lead == 1 {
+				f.announceAt(runAt - 5*minute)
+				if !f.heardOn(t).Valid {
+					t.Fatal("the first warning never went out")
+				}
 			}
-		}
+			f.announceAt(runAt - int64(lead)*minute)
+			if warned, off := said(warning), said("Server restart cancelled."); warned != 1 || off != 1 || f.claims(t) != 0 {
+				t.Fatalf("warned %d times, called off %d times", warned, off)
+			}
+		})
 	}
-	runAt := time.Now().Add(6 * time.Minute).Truncate(time.Minute)
-	input := base
-	input.Action, input.Timezone, input.Time = "restart", "UTC", runAt.UTC().Format("15:04")
-	input.Announcements = &Announcements{LeadMinutes: []int{5}}
-	if _, err := f.s.Create(ctx, admin, adminSession, f.serverID, input); err != nil {
-		t.Fatal(err)
-	}
-	f.s.Announce(ctx, runAt.UnixMilli()-5*minute)
-	f.s.Wait()
-	if warned, off := said("Server restart in 5 minutes."), said("Server restart cancelled."); warned != 1 || off != 1 || f.claims(t) != 0 {
-		t.Fatalf("warned %d times, called off %d times", warned, off)
-	}
-}
-
-func (f *fixture) scheduleID(t *testing.T) string {
-	t.Helper()
-	var id string
-	if err := f.s.DB.QueryRow("SELECT schedule_id FROM schedule_announcements").Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
-
-func (f *fixture) slot(t *testing.T) string {
-	t.Helper()
-	var slot string
-	if err := f.s.DB.QueryRow("SELECT slot FROM schedule_announcements").Scan(&slot); err != nil {
-		t.Fatal(err)
-	}
-	return slot
 }
 
 // A countdown nobody heard is never called off: the warning was claimed but
@@ -433,8 +390,9 @@ func TestUnheardWarningIsNotCalledOff(t *testing.T) {
 	})
 	t.Run("no broadcast", func(t *testing.T) {
 		f := setup(t)
-		said := f.withConsole(t, map[string]string{"ludock.console": "source-rcon"})
-		schedule, _ := f.soonRestart(t)
+		said := f.withConsole(t, map[string]string{"ludock.console": "source-rcon"}, nil)
+		schedule, runAt := f.soonRestart(t)
+		f.announceAt(runAt - 5*minute)
 		if f.heardOn(t).Valid || said("Server restart") != 0 {
 			t.Fatal("a game that can't message players heard the warning")
 		}
