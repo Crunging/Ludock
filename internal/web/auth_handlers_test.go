@@ -58,6 +58,45 @@ func TestLogoutClearsSecureCookie(t *testing.T) {
 	}
 }
 
+func TestFailedSignOutKeepsTheCookie(t *testing.T) {
+	t.Parallel()
+	p := newPages(t)
+	admin, err := p.app.Auth.Login(context.Background(), "admin", "password-u-admin", auth.Client{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The audit entry commits with the deletion, so its failure keeps the
+	// session too.
+	if _, err := p.app.DB.Exec(`CREATE TRIGGER no_logout_audit BEFORE INSERT ON audit_log WHEN NEW.action = 'auth.logout'
+		BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`); err != nil {
+		t.Fatal(err)
+	}
+	logout := func() *httptest.ResponseRecorder {
+		return p.do("POST", "/logout", admin, strings.NewReader(url.Values{"_csrf": {CSRFToken(admin.Token)}}.Encode()), nil)
+	}
+	response := logout()
+	if response.Code != http.StatusServiceUnavailable || strings.Contains(response.Header().Get("Set-Cookie"), auth.SessionCookie) {
+		t.Fatal(response.Code, response.Header())
+	}
+	if principal, _ := p.app.Auth.Session(context.Background(), admin.Token); principal == nil {
+		t.Fatal("failed sign-out ended the session")
+	}
+	// While Ludock updates itself, a sign-out is refused and says why,
+	// since putting the old version back would revive the session.
+	p.app.DB.Exec("DROP TRIGGER no_logout_audit")
+	p.app.DB.SetSetting(context.Background(), nil, "ludock.update", map[string]string{"id": "update", "state": "updating"})
+	response = logout()
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `<h1 class="page__title">Ludock is updating</h1>`) ||
+		!strings.Contains(response.Body.String(), "<title>Ludock is updating") ||
+		!strings.Contains(response.Body.String(), "Ludock is updating itself") ||
+		strings.Contains(response.Header().Get("Set-Cookie"), auth.SessionCookie) {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	if principal, _ := p.app.Auth.Session(context.Background(), admin.Token); principal == nil {
+		t.Fatal("refused sign-out ended the session")
+	}
+}
+
 // totp computes the authenticator code for a base32 secret at a time in Unix
 // milliseconds.
 func totp(t *testing.T, secret string, nowMs int64) string {

@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"net/http"
 	"slices"
 	"strconv"
@@ -20,15 +19,6 @@ import (
 	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/web/views"
 )
-
-func (s *Server) playerWarning(ctx context.Context, id string, c servers.Container) views.PlayerWarning {
-	// Docker reports running between crashes. The first exit dates the
-	// loop, so an older form yields to it and a later recovery wins.
-	if s.App.Servers.Restarting(ctx, id, c) {
-		return views.PlayerWarning{StateSince: c.DownSince}
-	}
-	return views.PlayerWarning{Running: c.State == "running", Warn: warnOffer(c), StateSince: c.StateSince}
-}
 
 // backupsView reads the backups tab. Archive history is local metadata and
 // stays available during a Docker outage.
@@ -170,23 +160,6 @@ func (s *Server) backupList(w http.ResponseWriter, r *http.Request, request *Req
 	render(w, r, http.StatusOK, views.BackupList(b))
 }
 
-// resolveFresh confirms the binding and then the session's current
-// capability, like every action that queues work.
-func (s *Server) resolveFresh(r *http.Request, request *Request, id string, capability authz.Capability) (*servers.Context, *db.SessionUser, error) {
-	resolved, err := s.App.Servers.ResolveAuthorized(r.Context(), request.User(), id, capability, -1)
-	if err != nil {
-		return nil, nil, err
-	}
-	current, err := s.App.Auth.Recheck(r.Context(), request.Principal)
-	if err != nil {
-		return nil, nil, err
-	}
-	if _, err := s.App.Authz.Assert(r.Context(), &current.User, id, capability); err != nil {
-		return nil, nil, err
-	}
-	return resolved, &current.User, nil
-}
-
 func (s *Server) backupPreflight(w http.ResponseWriter, r *http.Request, request *Request) {
 	id := r.PathValue("id")
 	resolved, user, err := s.resolveFresh(r, request, id, authz.BackupsCreate)
@@ -217,92 +190,6 @@ func (s *Server) backupPreflight(w http.ResponseWriter, r *http.Request, request
 		view.Error = publicMessage(err)
 	}
 	render(w, r, http.StatusOK, views.BackupReadiness(view))
-}
-
-// enqueue queues work for a confirmed server and follows it in the
-// server's activity.
-func (s *Server) enqueue(w http.ResponseWriter, r *http.Request, request *Request, resolved *servers.Context, user *db.SessionUser,
-	kind string, input map[string]any) {
-	job, err := s.queue(r, request, resolved, user, kind, input)
-	if err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	followOperation(w, resolved.Logical.ID, job)
-	changed(w)
-}
-
-func (s *Server) queue(r *http.Request, request *Request, resolved *servers.Context, user *db.SessionUser,
-	kind string, input map[string]any) (*ops.Job, error) {
-	if err := resolved.Container.Refusal(kind); err != nil {
-		return nil, err
-	}
-	options := ops.EnqueueOptions{ServerID: resolved.Logical.ID, ActorID: user.ID, Kind: kind,
-		BindingRevision: resolved.Logical.BindingRevision, Input: input, IdempotencyKey: requestKey(r)}
-	// The work is queued only while the requesting session still holds what
-	// starting it takes: the runner later checks the account, not the
-	// session.
-	capabilities := jobs.StartCapabilities(&ops.Job{Kind: kind, Input: input})
-	var job *ops.Job
-	write := func(tx *sql.Tx) error {
-		err := s.App.Authz.AssertIn(r.Context(), tx, user.ID, request.Principal.TokenHash, resolved.Logical.ID, capabilities...)
-		if err == nil {
-			job, err = s.App.Runner.Enqueue(r.Context(), tx, options)
-		}
-		return err
-	}
-	var err error
-	if kind == ops.KindBackupCheck || kind == ops.KindRestore || kind == ops.KindUpdate || kind == ops.KindUndoRestore {
-		err = s.App.DB.AdminMutation(r.Context(), user.ID, request.Principal.TokenHash, db.Now(), write)
-	} else {
-		err = s.App.DB.Tx(r.Context(), write)
-	}
-	if err != nil {
-		return nil, authz.AdminMutationError(err)
-	}
-	s.App.DB.PruneAuditIfNeeded(r.Context())
-	s.App.Runner.Wake()
-	return job, nil
-}
-
-// followOperation shows queued work on the server's page.
-func followOperation(w http.ResponseWriter, serverID string, job *ops.Job) {
-	showInPage(w, views.OperationPath(serverID, job.Kind, job.ID))
-}
-
-// showInPage moves to another view of a server, swapping the page body in
-// place like its tabs do.
-func showInPage(w http.ResponseWriter, path string) {
-	var location strings.Builder
-	encoder := json.NewEncoder(&location)
-	encoder.SetEscapeHTML(false)
-	encoder.Encode(map[string]string{"path": path, "target": "#detail-body", "select": "#detail-body", "swap": "outerHTML"})
-	w.Header().Set("HX-Location", strings.TrimSpace(location.String()))
-}
-
-func (s *Server) confirmedServer(w http.ResponseWriter, r *http.Request, request *Request, capability authz.Capability) (*servers.Context, *db.SessionUser) {
-	id := r.PathValue("id")
-	resolved, user, err := s.resolveFresh(r, request, id, capability)
-	if err != nil {
-		s.fail(w, r, request, err)
-		return nil, nil
-	}
-	// If the replacement is running, confirming the old form again can't help.
-	updating := capability == authz.ServerUpdate || capability == authz.ServerRecreate
-	if updating && r.PostFormValue("bindingRevision") != strconv.FormatInt(resolved.Logical.BindingRevision, 10) {
-		// A newer panel may already be open when this response arrives.
-		w.Header().Set("HX-Retarget", "closest #update-panel")
-		w.Header().Set("HX-Reswap", "innerHTML")
-		render(w, r, http.StatusConflict, views.UpdateChanged(id))
-		return nil, nil
-	}
-	// A confirmation shown while the game was stopped didn't mention disconnecting players.
-	if r.PostFormValue("expectedStopped") == "true" && s.playerWarning(r.Context(), id, resolved.Container).Running {
-		w.Header().Set("HX-Trigger", "servers-changed")
-		s.fail(w, r, request, apperr.New("SERVER_STARTED", http.StatusConflict, "The server is running now. Confirm again if you’re ready to disconnect anyone playing."))
-		return nil, nil
-	}
-	return resolved, user
 }
 
 func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *Request) {
@@ -380,13 +267,6 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *
 		input[jobs.MovedInput] = true
 	}
 	s.enqueue(w, r, request, resolved, user, ops.KindRestore, input)
-}
-
-// renamed reports a confirmation typed as the page asked, under a name the
-// server has lost since.
-func renamed(r *http.Request, typed, name string) bool {
-	shown := r.PostFormValue("shownName")
-	return isHTMX(r) && typed != "" && typed == shown && shown != name
 }
 
 func (s *Server) checkBackup(w http.ResponseWriter, r *http.Request, request *Request) {
