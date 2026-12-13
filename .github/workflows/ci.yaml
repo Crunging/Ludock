@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'push' && 1 || 0 }}
           persist-credentials: false
       - id: select
         env:
@@ -53,7 +53,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # These need no Go, so they run alongside the rest.
@@ -63,12 +64,12 @@ jobs:
           scripts/background.sh start vendor scripts/check-vendor.sh
       - name: Check action and image pins
         run: scripts/check-pins.sh
-      - id: go
+      - &go-version
+        id: go
         run: echo "version=$(sed -n 's/^go //p' go.mod)" >> "$GITHUB_OUTPUT"
-      # Runs start from the build cache of main's latest run, so only changed
-      # packages compile; main saves a new one after each merge. It holds the
-      # Go toolchain too, so setup-go finds it instead of downloading it.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Both runners reuse main's toolchain and builds. Only this one saves them.
+      - &go-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/go-build
@@ -77,7 +78,8 @@ jobs:
             /opt/hostedtoolcache/go/${{ steps.go.outputs.version }}
           key: go-test-${{ github.sha }}
           restore-keys: go-test-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - &setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: false
@@ -87,19 +89,27 @@ jobs:
         run: |
           go tool templ generate -path internal/web/views
           git diff --exit-code -- internal/web/views
-      - run: go vet ./...
-      - run: go tool staticcheck ./...
-      # Start the longest suites first. Go deduplicates packages.
-      # -count=1 ignores cached test results from main.
-      - id: go-tests
-        run: go test -race -count=1 ./internal/jobs ./internal/web ./internal/selfupdate ./...
-      - name: Compare the disposable Docker engine with the recorded trace
-        id: parity
-        if: ${{ !cancelled() && steps.go-tests.outcome != 'skipped' }}
+      - name: Start comparing Docker with the recorded trace
+        id: start-parity
         env:
           LUDOCK_DOCKER_E2E: disposable-daemon
           LUDOCK_DOCKER_TRACE: ${{ runner.temp }}/docker.trace
-        run: go test -count=1 -timeout=3m -run '^TestMatchesRealDocker$/^real$' ./internal/docker/fakedocker
+        run: scripts/background.sh start parity go test -count=1 -timeout=3m -run '^TestMatchesRealDocker$/^real$' ./internal/docker/fakedocker
+      - run: go vet ./...
+      - run: go tool staticcheck ./...
+      # Start the longest packages first. Go deduplicates the list.
+      # -count=1 ignores cached test results from main.
+      - name: Run the remaining packages with race detection
+        shell: bash
+        run: |
+          jobs=$(go list -race ./internal/jobs)
+          packages=$(go list -race ./internal/web ./internal/selfupdate ./internal/backups ./... | grep -Fxv "$jobs")
+          mapfile -t targets <<< "$packages"
+          go test -race -count=1 -p=6 "${targets[@]}"
+      - name: Check the Docker trace
+        id: parity
+        if: ${{ !cancelled() && steps.start-parity.outcome == 'success' }}
+        run: scripts/background.sh wait parity
       - name: Upload the observed Docker trace
         if: failure() && steps.parity.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -126,6 +136,18 @@ jobs:
             /opt/hostedtoolcache/go/${{ steps.go.outputs.version }}
           key: go-test-${{ github.sha }}
 
+  # This package takes about as long as all the others together.
+  go-jobs:
+    name: Go tests for internal/jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *go-version
+      - *go-cache
+      - *setup-go
+      - run: go test -race -count=1 -parallel=6 ./internal/jobs
+
   journeys:
     name: Journeys (${{ matrix.part }})
     needs: changes
@@ -147,9 +169,7 @@ jobs:
       run:
         working-directory: e2e
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       # The runner image already has Chromium's libraries. Installing them
       # with --with-deps adds an apt download that can stall for many minutes.
       - name: Start installing journey dependencies
@@ -166,10 +186,7 @@ jobs:
             /opt/hostedtoolcache/go/${{ steps.go.outputs.version }}
           key: go-journeys-${{ github.sha }}
           restore-keys: go-journeys-
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
+      - *setup-go
       - run: ../scripts/background.sh wait install
       - run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }} --workers=${{ matrix.workers }}
       # Go marks the build results it uses, so dropping the rest keeps the
