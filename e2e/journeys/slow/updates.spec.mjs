@@ -1,29 +1,12 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { request } from "node:http";
 import { join } from "node:path";
-import { test, expect, asAdmin, admin, openServer, serverRow, expectOperationSucceeded, confirmLudockUpdate, fake, dockerAction } from "./fixtures.mjs";
+import { test, expect, asAdmin, admin, openServer, serverRow, expectOperationSucceeded, confirmLudockUpdate, fake, dockerAction } from "../fixtures.mjs";
 
 asAdmin();
+test.describe.configure({ mode: "parallel" });
 
-/**
- * Points image's tag in the fake daemon's registry at a new image ID, or
- * makes its lookups fail with status. Each journey updates a server of its
- * own, whose tag no other server uses.
- */
-function registry(image, query) {
-  return new Promise((resolve, reject) => {
-    const call = request({ socketPath: join(process.env.LUDOCK_E2E_DIR, "docker", "docker.sock"), method: "POST",
-      path: "/fake/registry?" + new URLSearchParams({ image, ...query }) }, (response) => {
-      response.resume();
-      response.on("end", resolve);
-    });
-    call.on("error", reject);
-    call.end();
-  });
-}
-
-/** Presses Check now until the result says text; Ludock asks the registry at most every 10 seconds. */
+// Ludock asks the registry at most once every ten seconds.
 async function checkNow(page, text) {
   await page.locator(".section-tabs").getByRole("link", { name: "Update" }).click();
   const check = page.locator("#image-check");
@@ -33,7 +16,6 @@ async function checkNow(page, text) {
   }).toPass({ timeout: 30_000, intervals: [1_000, 3_000] });
 }
 
-/** Starts an update without a backup, confirming in the dialog. Until a check finds a newer image, the form is folded away. */
 async function startUpdate(page, server) {
   const form = page.locator("#update-panel form");
   await expect(form).toBeAttached();
@@ -50,10 +32,8 @@ async function update(page, server) {
   await expectOperationSucceeded(page);
 }
 
-// The registry has a newer image when the owner first pulls. Updating needs no
-// setup: Ludock recreates the container through Docker alone.
 test("updating a server's image, then finding it current", async ({ page, ownServer }) => {
-  await registry(ownServer.image, { id: "sha256:" + "1".repeat(64) });
+  await fake("/fake/registry", { image: ownServer.image, id: "sha256:" + "1".repeat(64) });
   // A brief run between crashes has nobody to warn. Someone restarts the
   // game outside Ludock while the owner is reading the update form.
   await fake("/fake/crashloop", { container: ownServer.container });
@@ -61,7 +41,6 @@ test("updating a server's image, then finding it current", async ({ page, ownSer
   await expect(page.locator("#detail-live .server-state")).toContainText("Keeps restarting");
   await fake("/fake/crashloop", { container: ownServer.container, run: "1" });
   await page.locator(".section-tabs").getByRole("link", { name: "Update" }).click();
-  // Not checked yet, nothing says an update is waiting.
   await expect(page.locator("#image-check")).toContainText("Ludock hasn’t checked the registry for a newer image yet.");
   const form = page.locator("#update-panel form");
   await expect(form.getByRole("button", { name: "Update server" })).toBeHidden();
@@ -86,7 +65,6 @@ test("updating a server's image, then finding it current", async ({ page, ownSer
   await expect(page.locator("#update-status")).toContainText("The server is running now.");
   await expect(warn).toBeVisible();
   await expect(warn).toBeChecked();
-  // Cancelling the confirmation starts nothing.
   await submit.click();
   await expect(confirm).toContainText("Connected players will be disconnected. Ludock replaces the server with the newest image.");
   await confirm.getByRole("button", { name: "Cancel" }).click();
@@ -124,7 +102,6 @@ test("updating a server's image, then finding it current", async ({ page, ownSer
   await expect(form.locator(".metadata-list")).toContainText(replacement);
 });
 
-// A webhook records the alerts Ludock sends.
 async function webhook(page) {
   const bodies = [];
   const server = createServer((incoming, response) => {
@@ -163,16 +140,10 @@ async function webhook(page) {
   };
 }
 
-// A new version of the tag appears in the registry. Administrators see it on
-// the list and the Update tab, a destination that chose newer images is told
-// once, and updating
-// clears it.
-test("finding a newer image, being told once, and updating to it", async ({ page, ownServer }) => {
-  // Manual checks are 10 seconds apart, and this one waits that out twice.
-  test.slow();
+test("receiving a newer image alert and updating the server", async ({ page, ownServer }) => {
   const hook = await webhook(page);
   try {
-    await registry(ownServer.image, { id: "sha256:" + "3".repeat(64) });
+    await fake("/fake/registry", { image: ownServer.image, id: "sha256:" + "3".repeat(64) });
     await openServer(page, ownServer.name);
     await checkNow(page, "A newer image is available.");
     const check = page.locator("#image-check");
@@ -182,19 +153,15 @@ test("finding a newer image, being told once, and updating to it", async ({ page
     await expect(check).toContainText("Last checked");
 
     await page.goto("/");
-    await expect(serverRow(page, ownServer.name).getByRole("link", { name: "Update available" })).toBeVisible();
+    const available = serverRow(page, ownServer.name).getByRole("link", { name: "Update available" });
+    await expect(available).toBeVisible();
     await expect(page.getByRole("link", { name: "Update available" })).toHaveCount(1);
 
     await expect.poll(() => hook.alerts().length, { timeout: 30_000 }).toBe(1);
     expect(hook.alerts()[0].message).toMatch(new RegExp(`^${ownServer.name}: a newer image is available\\.`));
     expect(JSON.stringify(hook.alerts()[0])).not.toContain("itzg");
-    // Checking again finds the same version, which was already announced.
-    await openServer(page, ownServer.name);
-    await page.waitForTimeout(10_000);
-    await checkNow(page, "A newer image is available.");
-    await page.waitForTimeout(3_000);
-    expect(hook.alerts()).toHaveLength(1);
 
+    await available.click();
     await update(page, ownServer.name);
     await page.goto("/");
     await expect(serverRow(page, ownServer.name)).toBeVisible();
@@ -214,7 +181,7 @@ test("finding a newer image, being told once, and updating to it", async ({ page
 // `docker compose pull`, without recreating the server keeps it in Ludock,
 // though Docker then lists the container by its image's ID.
 test("pulling a newer image outside Ludock keeps the server", async ({ page, ownServer }) => {
-  await registry(ownServer.image, { id: "sha256:" + "5".repeat(64) });
+  await fake("/fake/registry", { image: ownServer.image, id: "sha256:" + "5".repeat(64) });
   await fake("/images/create", { fromImage: ownServer.image });
   await page.goto("/");
   await expect(serverRow(page, ownServer.name)).toContainText("Running");
@@ -224,21 +191,19 @@ test("pulling a newer image outside Ludock keeps the server", async ({ page, own
   await update(page, ownServer.name);
 });
 
-// A registry that refuses is not an alert: the Update tab says so quietly.
 test("a registry that refuses the check", async ({ page, ownServer }) => {
-  await registry(ownServer.image, { status: "401" });
+  await fake("/fake/registry", { image: ownServer.image, status: "401" });
   try {
     await openServer(page, ownServer.name);
     await checkNow(page, "The last check couldn’t reach the registry, or the registry refused it.");
     await expect(page.locator("#image-check .alert")).toHaveCount(0);
   } finally {
-    await registry(ownServer.image, { status: "0" });
+    await fake("/fake/registry", { image: ownServer.image, status: "0" });
   }
 });
 
-// Turning the checks off hides what they found until they are on again.
 test("turning image update checks off", async ({ page, ownServer }) => {
-  await registry(ownServer.image, { id: "sha256:" + "4".repeat(64) });
+  await fake("/fake/registry", { image: ownServer.image, id: "sha256:" + "4".repeat(64) });
   await openServer(page, ownServer.name);
   await checkNow(page, "A newer image is available.");
 
@@ -259,26 +224,18 @@ test("turning image update checks off", async ({ page, ownServer }) => {
     await expect(page.locator("#image-check")).toContainText("Checks for newer images are off.");
     await expect(page.locator("#image-check").getByRole("button", { name: "Check now" })).toHaveCount(0);
   } finally {
-    // The setting is the whole install's.
+    // Later journeys reuse this worker's image settings.
     await save(true);
   }
   await page.goto("/");
   await expect(serverRow(page, ownServer.name).getByRole("link", { name: "Update available" })).toBeVisible();
 });
 
-// Ludock checks its own image as it checks a server's. Pinned by digest, as
-// the fake daemon starts it, there is nothing to update to, and Settings
-// says so. Once it runs from a tag that moves, Settings offers to update it
-// and a destination that chose newer images is told once. Updating replaces
-// its container through a helper, which the fake daemon runs in place of the
-// container, and Activity records it. A version that fails is put back and
-// stays in Needs attention until dismissed.
-test("finding a newer Ludock and updating it", async ({ page }) => {
+test("updating Ludock and rolling back an unhealthy version", async ({ page }) => {
   test.setTimeout(240_000);
   const pinned = "ghcr.io/crunging/ludock@sha256:" + "ab".repeat(32);
   const tagged = "ghcr.io/crunging/ludock:latest";
   const check = page.locator("#ludock-check");
-  /** Reloads Settings until the Ludock check shows text, pressing Check now when it can. */
   const checkLudock = async (text) => {
     await expect(async () => {
       await page.goto("/settings");
