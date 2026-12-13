@@ -202,6 +202,7 @@ export function fake(path, query, dir = process.env.LUDOCK_E2E_DIR) {
       path: query ? path + "?" + new URLSearchParams(query) : path }, (response) => {
       response.on("error", reject);
       response.resume();
+      // Docker returns 304 when a game is already started or stopped.
       if (response.statusCode >= 400) return reject(new Error(`Fake Docker returned ${response.statusCode} for ${path}`));
       response.on("end", resolve);
     });
