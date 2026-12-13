@@ -41,11 +41,13 @@ test("on a phone, a server's players come right after its main facts", async ({ 
   const page = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE, viewport: { width: 390, height: 844 } });
   await openServer(page, "Survival");
   const players = page.getByRole("heading", { level: 2, name: "Players" });
-  // Five short facts above it, and nothing Docker-facing between.
-  const above = await page.locator(".overview-facts").first().evaluate((list) => list.getBoundingClientRect().bottom);
-  const heading = await players.evaluate((element) => element.getBoundingClientRect().top);
-  expect(heading).toBeGreaterThan(above);
-  expect(heading - above).toBeLessThan(80);
+  // The game's first answer can shorten the facts between separate measurements.
+  const gap = await players.evaluate((heading) => {
+    const facts = document.querySelector(".overview-facts");
+    return heading.getBoundingClientRect().top - facts.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeGreaterThan(0);
+  expect(gap).toBeLessThan(80);
   await expect(page.locator("#overview-details")).not.toHaveAttribute("open");
   await expect(page.locator(".overview-players")).toContainText(/of 10 online/);
   // Nothing on the page scrolls sideways.
