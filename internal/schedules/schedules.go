@@ -80,8 +80,8 @@ func missed(nonexistent bool) error {
 	return apperr.New("SCHEDULE_MISSED", 409, "Missed: Ludock was not running at the scheduled time")
 }
 
-// Broadcaster sends a console command for countdown warnings. assertAccess
-// runs while the command is in progress; ctx ends it.
+// Broadcaster checks assertAccess before each write. A later refusal
+// doesn't undo a warning the game already accepted.
 type Broadcaster interface {
 	Broadcast(ctx context.Context, server *servers.Context, command string, assertAccess func() error) error
 }
@@ -1316,6 +1316,13 @@ func (s *Service) canWarn(ctx context.Context, r *row, data Input) bool {
 // announce sends one warning and records the binding it reached players
 // on; only a recorded warning is called off later.
 func (s *Service) announce(ctx context.Context, r *row, data Input, slot string, runAt int64, lead int) error {
+	// A pause during delivery spends every claim for this run. If players
+	// heard an earlier warning on the same binding, the pause tells them.
+	var previous int64
+	if err := s.DB.QueryRowContext(ctx, "SELECT COALESCE(MAX(heard_binding),0) FROM schedule_announcements WHERE schedule_id=? AND slot=?",
+		r.id, slot).Scan(&previous); err != nil {
+		return err
+	}
 	binding, err := s.say(ctx, r, data, waiting(r), time.UnixMilli(runAt).Add(-announceCutoff), WarningMessage(data.Action, lead))
 	if err != nil || binding == 0 {
 		return err
@@ -1325,10 +1332,7 @@ func (s *Service) announce(ctx context.Context, r *row, data Input, slot string,
 	if err != nil {
 		return err
 	}
-	// The run was called off while the warning went out: its claim was
-	// spent unheard, so nobody told the players. This is the only side that
-	// knows they heard it.
-	if rows, err := recorded.RowsAffected(); err == nil && rows == 0 {
+	if rows, err := recorded.RowsAffected(); err == nil && rows == 0 && previous != binding {
 		s.sayCalledOff(r.serverID, data.Action, binding)
 	}
 	return nil

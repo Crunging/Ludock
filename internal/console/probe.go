@@ -105,7 +105,7 @@ func (r *Runtime) Probe(ctx context.Context, target Target, probe Probe, assertA
 		if err := check(); err != nil {
 			return ProbeResult{}, err
 		}
-		reply, err := r.networkHelper(ctx, target.ContainerID, request, assertAccess)
+		reply, err := r.networkHelper(ctx, target.ContainerID, request, commandAccess{write: assertAccess, read: assertAccess})
 		if request.Transport != "" {
 			switch {
 			case err != nil:

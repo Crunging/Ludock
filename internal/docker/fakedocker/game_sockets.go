@@ -45,7 +45,7 @@ func (e *Engine) ServeGameHTTP(handler http.Handler) (int, error) {
 	return listener.Addr().(*net.TCPAddr).Port, nil
 }
 
-func (e *Engine) serveGameTCP(handle func(net.Conn)) (int, error) {
+func (e *Engine) ServeGameTCP(handle func(net.Conn)) (int, error) {
 	listener, err := e.gameListener()
 	if err != nil {
 		return 0, err

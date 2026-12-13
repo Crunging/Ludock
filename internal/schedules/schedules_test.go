@@ -20,6 +20,7 @@ import (
 	"github.com/Crunging/Ludock/internal/locks"
 	"github.com/Crunging/Ludock/internal/notify"
 	"github.com/Crunging/Ludock/internal/ops"
+	"github.com/Crunging/Ludock/internal/schedtime"
 	"github.com/Crunging/Ludock/internal/self"
 	"github.com/Crunging/Ludock/internal/servers"
 )
@@ -54,8 +55,7 @@ type fixture struct {
 	s        *Service
 	serverID string
 	obs      identity.Observation
-	// onCommand, if set, runs as withConsole's game receives a command.
-	onCommand func(command string)
+	engine   *fakedocker.Engine
 }
 
 func setup(t *testing.T) *fixture {
@@ -77,7 +77,7 @@ func setup(t *testing.T) *fixture {
 	authorization := &authz.Service{DB: d, Servers: store}
 	serverService := &servers.Service{DB: d, Identity: store, Authz: authorization, Observer: &servers.Observer{Docker: docker.New(engine.Socket), Own: self.New(nil, "")}}
 	f := &fixture{s: &Service{DB: d, Authz: authorization, Identity: store, Runner: &ops.Runner{DB: d, Locks: locks.New()}, Locks: locks.New(),
-		Servers: serverService}, serverID: list[0].ID, obs: obs}
+		Servers: serverService}, serverID: list[0].ID, obs: obs, engine: engine}
 	f.grant(t, authz.ServerView, authz.ServerStart, authz.SchedulesManage)
 	previous := db.Now
 	db.Now = func() int64 { return due - 3600_000 }
@@ -93,8 +93,20 @@ func (f *fixture) grant(t *testing.T, capabilities ...authz.Capability) {
 }
 
 func (f *fixture) operations(t *testing.T) int {
+	t.Helper()
 	var count int
-	f.s.DB.QueryRow("SELECT COUNT(*) FROM operations").Scan(&count)
+	if err := f.s.DB.QueryRow("SELECT COUNT(*) FROM operations").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
+func (f *fixture) claims(t *testing.T) int {
+	t.Helper()
+	var count int
+	if err := f.s.DB.QueryRow("SELECT COUNT(*) FROM schedule_announcements").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
 	return count
 }
 
@@ -229,7 +241,7 @@ func TestLateRunsRespectSavesAndRetryConflicts(t *testing.T) {
 	f.s.DB.Exec("DELETE FROM operations WHERE id<>?", busy.ID)
 	f.s.DB.Exec("UPDATE operations SET status='running'")
 	f.s.DB.Exec("UPDATE schedules SET last_slot=NULL,last_result=NULL")
-	f.s.Run(ctx, due+schedtimeRecurringGrace()-10_000)
+	f.s.Run(ctx, due+schedtime.RecurringGraceMs-10_000)
 	if result := f.first(t, friend).LastResult; !strings.HasPrefix(result, "Skipped") {
 		t.Fatal(result)
 	}
@@ -285,13 +297,11 @@ func TestLateRunsRespectSavesAndRetryConflicts(t *testing.T) {
 	f.s.DB.Exec("DELETE FROM operations")
 	f.s.DB.Exec("UPDATE schedules SET last_slot=NULL,last_result=NULL")
 	starting = true
-	f.s.Run(ctx, due+schedtimeRecurringGrace()-10_000)
+	f.s.Run(ctx, due+schedtime.RecurringGraceMs-10_000)
 	if f.operations(t) != 1 {
 		t.Fatal("did not go ahead at the end of the grace period")
 	}
 }
-
-func schedtimeRecurringGrace() int64 { return 15 * 60_000 }
 
 // Revoked actions, disabled or deleted owners, and paused sharing stop a
 // schedule. An administrator saving a deleted owner's schedule takes it over.
@@ -400,8 +410,9 @@ func TestPauseAfterRevocation(t *testing.T) {
 
 func TestOneTimeSchedules(t *testing.T) {
 	f := setup(t)
-	once := Input{Kind: "once", Action: "stop", Enabled: true, Date: "2026-09-09", Time: "08:00", Timezone: "America/Los_Angeles"}
-	f.grant(t, authz.ServerView, authz.ServerStop, authz.SchedulesManage)
+	once := Input{Kind: "once", Action: "restart", Enabled: true, Date: "2026-09-09", Time: "08:00", Timezone: "America/Los_Angeles",
+		Announcements: &Announcements{LeadMinutes: []int{1}}}
+	f.grant(t, authz.ServerView, authz.ServerRestart, authz.SchedulesManage, authz.ConsoleExecute)
 	past := once
 	past.Date = "2026-09-08"
 	if _, err := f.s.Create(ctx, friend, friendSession, f.serverID, past); !apperr.Is(err, "SCHEDULE_TIME_PAST") {
@@ -416,9 +427,20 @@ func TestOneTimeSchedules(t *testing.T) {
 	if err != nil || schedule.NextRunAt != due {
 		t.Fatal(schedule, err)
 	}
-	f.s.Run(ctx, due+60_000)
-	f.s.DB.Exec("UPDATE operations SET status='succeeded'")
-	f.s.Run(ctx, due+120_000)
+	f.s.Announce(ctx, due-minute)
+	f.s.Wait()
+	f.s.Run(ctx, due-1)
+	if f.claims(t) != 1 || f.operations(t) != 0 {
+		t.Fatal("expected just the warning before the restart was due")
+	}
+	f.s.Run(ctx, due)
+	if f.operations(t) != 1 {
+		t.Fatal("restart did not queue on time")
+	}
+	if _, err := f.s.DB.Exec("UPDATE operations SET status='succeeded'"); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Run(ctx, due+2*minute)
 	current := f.first(t, friend)
 	if f.operations(t) != 1 || current.CompletedAt == 0 || current.NextRunAt != 0 {
 		t.Fatal(current)
@@ -426,13 +448,16 @@ func TestOneTimeSchedules(t *testing.T) {
 	// A run missed while Ludock was stopped is recorded, not replayed.
 	missedRun := once
 	missedRun.Date = "2026-09-10"
-	second, _ := f.s.Create(ctx, friend, friendSession, f.serverID, missedRun)
-	f.s.Run(ctx, due+86400_000+schedtimeGrace()+60_000)
-	list, _ := f.s.List(ctx, friend, f.serverID)
-	for _, s := range list {
-		if s.ID == second.ID && (s.LastResult != "Missed: Ludock was not running at the scheduled time" || s.CompletedAt == 0) {
-			t.Fatal(s)
-		}
+	second, err := f.s.Create(ctx, friend, friendSession, f.serverID, missedRun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.Run(ctx, second.NextRunAt+schedtime.OneTimeGraceMs)
+	list, err := f.s.List(ctx, friend, f.serverID)
+	if err != nil || !slices.ContainsFunc(list, func(s Schedule) bool {
+		return s.ID == second.ID && s.CompletedAt != 0 && s.LastResult == "Missed: Ludock was not running at the scheduled time"
+	}) {
+		t.Fatal("missed run not recorded", list, err)
 	}
 	if f.operations(t) != 1 {
 		t.Fatal("missed run replayed")
@@ -454,8 +479,6 @@ func TestInvalidSavedSchedules(t *testing.T) {
 		t.Fatal("damaged schedule hides the list", err)
 	}
 }
-
-func schedtimeGrace() int64 { return 5 * 60_000 }
 
 // Warning is claimed only when the claim commits.
 func TestWarningClaimCommits(t *testing.T) {

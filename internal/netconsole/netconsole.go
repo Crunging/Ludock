@@ -591,7 +591,9 @@ func Telnet(ctx context.Context, host string, port int, password, command string
 			}
 			text, replies := decoder.decode(result.data)
 			if len(replies) > 0 {
-				if err := s.write(replies); err != nil {
+				// Like exit, a denied option reply after the command can't
+				// undo it. The game's response still decides the result.
+				if err := s.write(replies); err != nil && !(commandSent && errors.Is(err, errAccessChanged)) {
 					return "", err
 				}
 			}

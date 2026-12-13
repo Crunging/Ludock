@@ -11,6 +11,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -325,25 +326,18 @@ func TestSevenDaysConsolePassword(t *testing.T) {
 	engine.Update(id, func(c *fakedocker.Container) {
 		c.Files = map[string]string{"/home/sdtdserver/serverfiles/sdtdserver.xml": config("")}
 	})
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	go func() {
-		conn, err := listener.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
+	port, err := engine.ServeGameTCP(func(conn net.Conn) {
 		conn.Write([]byte("*** Connected with 7DTD server.\r\n"))
 		bufio.NewReader(conn).ReadString('\n')
 		conn.Write([]byte("Total of 0 in the game\r\n"))
 		io.Copy(io.Discard, conn)
-	}()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	out := &collected{}
 	direct := Target{ContainerID: id, State: "running", Labels: map[string]string{"ludock.console.host": "127.0.0.1",
-		"ludock.console.port": fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)}}
+		"ludock.console.port": fmt.Sprint(port)}}
 	if err := runtime.GameCommand(ctx, direct, adapter, "listplayers", out.output(), nil); err != nil || out.stdout.String() != "Total of 0 in the game" {
 		t.Fatalf("%q %v", out.stdout.String(), err)
 	}
@@ -399,6 +393,40 @@ func setupNetworkHelper(t *testing.T) (*fakedocker.Engine, *Runtime, string) {
 	return engine, runtime, id
 }
 
+func TestPauseDuringTelnetBroadcast(t *testing.T) {
+	t.Parallel()
+	engine, runtime, id := setupNetworkHelper(t)
+	var paused atomic.Bool
+	after := make(chan string, 1)
+	port, err := engine.ServeGameTCP(func(conn net.Conn) {
+		conn.Write([]byte("Press 'exit' to end session.\r\n"))
+		reader := bufio.NewReader(conn)
+		reader.ReadString('\n')
+		paused.Store(true)
+		// The game offers a Telnet option after accepting the warning.
+		conn.Write([]byte("Sent\r\n\xff\xfb\x01"))
+		extra, _ := reader.ReadString('\n')
+		after <- extra
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func() error {
+		if paused.Load() {
+			return errCancelled
+		}
+		return nil
+	}
+	request := helper.NetworkConsoleRequest{Transport: "telnet", Port: port, Command: "say warning"}
+	reply, err := runtime.networkHelper(ctx, id, request, commandAccess{write: check})
+	if err != nil || reply.Response == nil || *reply.Response != "Sent" {
+		t.Fatal("lost the warning's reply", err)
+	}
+	if extra := <-after; extra != "" {
+		t.Fatalf("wrote %q after pause", extra)
+	}
+}
+
 // A stalled helper create ends and removes the helper.
 func TestStalledHelperCreate(t *testing.T) {
 	t.Parallel()
@@ -408,7 +436,7 @@ func TestStalledHelperCreate(t *testing.T) {
 	engine.HangCreates = 1
 	done := make(chan error, 1)
 	go func() {
-		_, err := runtime.networkHelper(ctx, id, helper.NetworkConsoleRequest{Transport: "source-rcon", Port: 1, Command: "c"}, nil)
+		_, err := runtime.networkHelper(ctx, id, helper.NetworkConsoleRequest{Transport: "source-rcon", Port: 1, Command: "c"}, commandAccess{})
 		done <- err
 	}()
 	select {

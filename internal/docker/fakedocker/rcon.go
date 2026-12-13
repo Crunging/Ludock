@@ -18,7 +18,7 @@ func (e *Engine) ServePalworldRCON(password string, respond func(command string)
 }
 
 func (e *Engine) rcon(password string, respond func(string) string, zeroIDs bool) (int, error) {
-	return e.serveGameTCP(func(conn net.Conn) {
+	return e.ServeGameTCP(func(conn net.Conn) {
 		e.rconConnections.Add(1)
 		serveRCON(conn, password, respond, zeroIDs)
 	})

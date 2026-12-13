@@ -1,74 +1,51 @@
 import { test, expect, asAdmin, gameCommand, openServer } from "../fixtures.mjs";
 
 asAdmin();
-// Each journey waits for the scheduler, so they run beside each other, each
-// on a server of its own.
 test.describe.configure({ mode: "parallel" });
 
-/** Opens the schedule form's More options once the page has filled in the
- * browser's time zone; typing earlier would add to it. */
-async function moreOptions(form) {
-  await expect(form.locator("input[name=timezone]")).not.toHaveValue("");
-  const more = form.locator("#schedule-more");
-  if (!(await more.evaluate((details) => details.open))) await more.locator("summary").click();
-}
-
-/** Waits for the next UTC minute unless this one has seconds left. */
-async function roomInMinute(seconds) {
-  const left = 60 - new Date().getUTCSeconds();
-  if (left <= seconds) await new Promise((done) => setTimeout(done, (left + 1) * 1000));
-}
-
-// Fills in a one-time run at the current UTC minute, which the scheduler's
-// next check, at most 15 seconds away, runs. A minute about to end is waited
-// out so the run can't fall into the past while the form is filled.
-async function dueNow(form) {
-  await moreOptions(form);
-  await roomInMinute(15);
-  const now = new Date();
-  await form.getByLabel("Time zone").fill("UTC");
-  await form.getByLabel("Once").check();
-  await form.getByLabel("Date").fill(now.toISOString().slice(0, 10));
-  await form.getByLabel("Time", { exact: true }).fill(now.toISOString().slice(11, 16));
-}
-
-// The list refreshes only after changes made on the page, so the run's
-// result is read by reloading.
-async function expectResult(page, row, text, timeout = 45_000) {
-  await expect(async () => {
-    await page.reload();
-    await expect(row.locator(".schedule-result")).toContainText(text, { timeout: 1000 });
-  }).toPass({ timeout, intervals: [2000] });
-}
-
-// Adds a restart due now that waits for an empty server. A one-minute wait
-// ends at the end of the scheduled minute, so it lasts at most a minute.
-async function addWaitingRestart(page, server, minutes, then) {
+async function restartForm(page, server) {
   await openServer(page, server);
   await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
   const form = page.locator("#schedule-form");
   await form.getByLabel("Back up first").uncheck();
-  await dueNow(form);
-  await form.getByLabel("Wait until no one is online").check();
-  await form.getByLabel("Wait up to (minutes)").fill(String(minutes));
-  await form.getByLabel(then).check();
-  // Warnings announce a run that goes ahead, so skipping turns them off.
-  if (then === "Skip this run") await form.getByLabel("Warn players in the game").uncheck();
+  // The browser fills in its time zone when the form opens.
+  await expect(form.locator("input[name=timezone]")).not.toHaveValue("");
+  await form.locator("#schedule-more summary").click();
+  await form.getByLabel("Time zone").fill("UTC");
+  await form.getByLabel("Once").check();
+  return form;
+}
+
+async function scheduleOnce(page, form, when) {
+  const utc = when.toISOString();
+  await form.getByLabel("Date").fill(utc.slice(0, 10));
+  await form.getByLabel("Time", { exact: true }).fill(utc.slice(11, 16));
   await form.getByRole("button", { name: "Add schedule" }).click();
   await expect(page).toHaveURL(/saved=created/);
-  const summary = `Waits up to ${minutes} ${minutes === 1 ? "minute" : "minutes"} for everyone to leave, then ${then === "Skip this run" ? "skips" : "goes ahead"}`;
-  return page.locator("#schedule-list tbody tr", { hasText: summary }).last();
+  return page.locator("#schedule-list tbody tr", { hasText: utc.slice(11, 16) });
 }
 
-async function expectWaiting(page, row) {
+// The list refreshes only after changes made on the page.
+async function expectAfterReload(page, locator, text, timeout = 45_000) {
   await expect(async () => {
     await page.reload();
-    await expect(row.locator(".schedule-next-run")).toContainText("When the server is empty", { timeout: 1000 });
-  }).toPass({ timeout: 45_000, intervals: [2000] });
+    await expect(locator).toContainText(text, { timeout: 1000 });
+  }).toPass({ timeout, intervals: [2000] });
 }
 
-// Two servers wait side by side: a waiting run cancelled in place ends
-// without acting, and one left waiting goes ahead once its server is empty.
+async function addWaitingRestart(page, server) {
+  const form = await restartForm(page, server);
+  await form.getByLabel("Wait until no one is online").check();
+  await form.getByLabel("Wait up to (minutes)").fill("30");
+  await form.getByLabel("Skip this run").check();
+  await form.getByLabel("Warn players in the game").uncheck();
+  // Use the next minute if this one could end while the form is saving.
+  const row = await scheduleOnce(page, form, new Date(Date.now() + 15_000));
+  await expect(row).toContainText("Waits up to 30 minutes for everyone to leave, then skips");
+  await expectAfterReload(page, row.locator(".schedule-next-run"), "When the server is empty");
+  return row;
+}
+
 test("a scheduled restart waits for players to leave, and a waiting run can be cancelled", async ({ page, ownServer, otherServer }) => {
   test.setTimeout(150_000);
   const console = await page.context().newPage();
@@ -77,10 +54,9 @@ test("a scheduled restart waits for players to leave, and a waiting run can be c
   // Use the idle console tab for the other server so both schedules can start on the same tick.
   try {
     const [cancelled, row] = await Promise.all([
-      addWaitingRestart(console, otherServer.name, 30, "Skip this run"),
-      addWaitingRestart(page, ownServer.name, 30, "Skip this run"),
+      addWaitingRestart(console, otherServer.name),
+      addWaitingRestart(page, ownServer.name),
     ]);
-    await Promise.all([expectWaiting(console, cancelled), expectWaiting(page, row)]);
     await cancelled.getByRole("button", { name: "Cancel this run" }).click();
     await expect(console.locator("#detail-status")).toHaveText("Cancelled. The schedule’s next run is unchanged.");
     await expect(cancelled.getByRole("button", { name: "Cancel this run" })).toHaveCount(0);
@@ -100,40 +76,28 @@ test("a scheduled restart waits for players to leave, and a waiting run can be c
   // The restart goes ahead once the server is empty.
   await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
   await expect(page).toHaveURL(/tab=schedules/);
-  const row = page.locator("#schedule-list tbody tr", { hasText: "Waits up to 30 min" }).first();
-  await expectResult(page, row, "Succeeded", 75_000);
-  await expect(row.locator("td").nth(2)).toHaveText("Done");
-});
-
-// The one-minute warning goes out between 60 and 30 seconds before the run's
-// minute, so a run two minutes ahead is always warned after the form is
-// saved, and then runs on its minute.
-test("a scheduled restart warns the players a minute ahead, then runs on its minute", async ({ page, ownServer }) => {
-  test.setTimeout(200_000);
-  await openServer(page, ownServer.name);
-  await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
-  const form = page.locator("#schedule-form");
-  await form.getByLabel("Back up first").uncheck();
-  await moreOptions(form);
-  await form.getByLabel("Wait until no one is online").uncheck();
-  const runAt = new Date(Date.now() + 2 * 60_000);
-  const time = runAt.toISOString().slice(11, 16);
-  await form.getByLabel("Time zone").fill("UTC");
-  await form.getByLabel("Once").check();
-  await form.getByLabel("Date").fill(runAt.toISOString().slice(0, 10));
-  await form.getByLabel("Time", { exact: true }).fill(time);
-  await form.getByLabel("Warning lead times (minutes)").fill("1");
-  await form.getByRole("button", { name: "Add schedule" }).click();
-  await expect(page).toHaveURL(/saved=created/);
-  const row = page.locator("#schedule-list tbody tr", { hasText: time }).filter({ hasText: "Warns players 1 minute before" }).last();
-  const console = await page.context().newPage();
-  await expect(async () => {
-    await gameCommand(console, "fake-said", ownServer.name);
-    await expect(console.locator(".xterm-rows")).toContainText("Server restart in 1 minute.", { timeout: 2000 });
-  }).toPass({ timeout: 120_000, intervals: [5000] });
-  await expectResult(page, row, "Succeeded", 90_000);
+  const row = page.locator("#schedule-list tbody tr");
+  await expectAfterReload(page, row.locator(".schedule-result"), "Succeeded", 75_000);
   await expect(row.locator("td").nth(2)).toHaveText("Done");
   await row.getByRole("link", { name: "View activity" }).click();
   await expect(page.locator("#selected-operation")).toContainText("Restart");
   await expect(page.locator("#selected-operation")).toContainText("Succeeded");
+});
+
+test("pausing a scheduled restart tells the players who heard its warning", async ({ page, ownServer }) => {
+  test.setTimeout(120_000);
+  const form = await restartForm(page, ownServer.name);
+  await form.getByLabel("Wait until no one is online").uncheck();
+  await form.getByLabel("Warning lead times (minutes)").fill("2");
+  // The form drops seconds. A run 90–150 seconds away leaves at least
+  // 30 seconds of the two-minute warning window when filling the form.
+  const row = await scheduleOnce(page, form, new Date(Date.now() + 150_000));
+  await expect(row).toContainText("Warns players 2 minutes before");
+  const logs = await page.context().newPage();
+  await logs.goto(`/console/${ownServer.id}?mode=logs`);
+  const output = logs.locator(".xterm-rows");
+  await expect(output).toContainText("Server restart in 2 minutes.", { timeout: 60_000 });
+  await row.getByRole("button", { name: "Pause" }).click();
+  await expect(row.locator(".schedule-next-run")).toHaveText("Paused");
+  await expect(output).toContainText("Server restart cancelled.");
 });

@@ -537,6 +537,6 @@ func (b Broadcaster) Broadcast(ctx context.Context, server *servers.Context, com
 	if adapter == nil {
 		return errCancelled
 	}
-	return b.Runtime.GameCommand(ctx, Target{ContainerID: server.Logical.ContainerID, Labels: server.Container.Labels,
-		State: server.Container.State}, adapter, command, Discard, assertAccess)
+	return b.Runtime.sendGameCommand(ctx, Target{ContainerID: server.Logical.ContainerID, Labels: server.Container.Labels,
+		State: server.Container.State}, adapter, command, Discard, commandAccess{write: assertAccess})
 }

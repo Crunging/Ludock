@@ -156,8 +156,18 @@ func (r *Runtime) Shell(ctx context.Context, containerID, command string, out Ou
 
 // GameCommand sends one command through the server's console adapter.
 func (r *Runtime) GameCommand(ctx context.Context, target Target, adapter *games.Adapter, command string, out Output, assertAccess func() error) error {
-	if assertAccess != nil {
-		if err := assertAccess(); err != nil {
+	return r.sendGameCommand(ctx, target, adapter, command, out, commandAccess{write: assertAccess, read: assertAccess})
+}
+
+// A countdown broadcast needs permission for every write, but has no
+// reader. A pause while the game replies can't undo what players heard.
+type commandAccess struct {
+	write, read func() error
+}
+
+func (r *Runtime) sendGameCommand(ctx context.Context, target Target, adapter *games.Adapter, command string, out Output, access commandAccess) error {
+	if access.write != nil {
+		if err := access.write(); err != nil {
 			return err
 		}
 	}
@@ -167,11 +177,11 @@ func (r *Runtime) GameCommand(ctx context.Context, target Target, adapter *games
 	command = adapter.Command(command)
 	switch adapter.Transport {
 	case games.TransportContainerStdin:
-		if err := r.stdin(ctx, target.ContainerID, command, out, assertAccess); err != nil {
+		if err := r.stdin(ctx, target.ContainerID, command, out, access.write); err != nil {
 			return err
 		}
 	default:
-		response, err := r.query(ctx, target, adapter, command, assertAccess)
+		response, err := r.query(ctx, target, adapter, command, access)
 		if err != nil {
 			return err
 		}
@@ -184,7 +194,7 @@ func (r *Runtime) GameCommand(ctx context.Context, target Target, adapter *games
 	return nil
 }
 
-func (r *Runtime) query(ctx context.Context, target Target, adapter *games.Adapter, command string, assertAccess func() error) (string, error) {
+func (r *Runtime) query(ctx context.Context, target Target, adapter *games.Adapter, command string, access commandAccess) (string, error) {
 	env, err := r.environment(ctx, target.ContainerID)
 	if err != nil {
 		return "", err
@@ -205,8 +215,8 @@ func (r *Runtime) query(ctx context.Context, target Target, adapter *games.Adapt
 			transport, command, host = announce.Transport, message, ""
 		}
 	}
-	if assertAccess != nil {
-		if err := assertAccess(); err != nil {
+	if access.write != nil {
+		if err := access.write(); err != nil {
 			return "", err
 		}
 	}
@@ -215,11 +225,11 @@ func (r *Runtime) query(ctx context.Context, target Target, adapter *games.Adapt
 	}
 	var response string
 	if host != "" {
-		response, err = netconsole.Execute(ctx, string(transport), host, port, password, command, netconsole.Control{AssertAccess: assertAccess})
+		response, err = netconsole.Execute(ctx, string(transport), host, port, password, command, netconsole.Control{AssertAccess: access.write})
 	} else {
 		var reply helperReply
 		reply, err = r.networkHelper(ctx, target.ContainerID, helper.NetworkConsoleRequest{Transport: string(transport),
-			Port: port, Password: password, Command: command}, assertAccess)
+			Port: port, Password: password, Command: command}, access)
 		if err == nil && reply.Response == nil {
 			err = errors.New("game console command failed")
 		}
@@ -230,8 +240,8 @@ func (r *Runtime) query(ctx context.Context, target Target, adapter *games.Adapt
 	if err != nil {
 		return "", err
 	}
-	if assertAccess != nil {
-		if err := assertAccess(); err != nil {
+	if access.read != nil {
+		if err := access.read(); err != nil {
 			return "", err
 		}
 	}
@@ -753,10 +763,6 @@ func (r *Runtime) stdinReply(ctx context.Context, containerID, command string, c
 	}
 }
 
-// networkHelper runs a network console command inside the game's network
-// namespace, for consoles that listen only on the container's loopback.
-// The helper is removed before returning, even after timeouts or revocation,
-// because the caller holds the server lock until Docker confirms it.
 type helperReply struct {
 	Response *string
 	Status   *helper.StatusResult
@@ -781,19 +787,19 @@ func (r *Runtime) RemoveLeftovers(ctx context.Context) error {
 	return nil
 }
 
-func (r *Runtime) networkHelper(ctx context.Context, containerID string, request helper.NetworkConsoleRequest, assertAccess func() error) (helperReply, error) {
-	check := func() error {
+// Run in the game's network namespace to reach its loopback. Even on timeout
+// or revocation the caller holds the server lock until Docker confirms removal.
+func (r *Runtime) networkHelper(ctx context.Context, containerID string, request helper.NetworkConsoleRequest, access commandAccess) (helperReply, error) {
+	check := func(assertAccess func() error) error {
 		if ctx.Err() != nil {
 			return errCancelled
 		}
 		if assertAccess != nil {
-			if err := assertAccess(); err != nil {
-				return err
-			}
+			return assertAccess()
 		}
 		return nil
 	}
-	if err := check(); err != nil {
+	if err := check(access.write); err != nil {
 		return helperReply{}, err
 	}
 	if len(request.Password)+len(request.Command) > netconsole.MaxBytes {
@@ -801,21 +807,23 @@ func (r *Runtime) networkHelper(ctx context.Context, containerID string, request
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	go func() {
-		ticker := time.NewTicker(250 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if assertAccess != nil && assertAccess() != nil {
-					cancel(errors.New("Console access changed"))
+	if access.read != nil {
+		go func() {
+			ticker := time.NewTicker(250 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
 					return
+				case <-ticker.C:
+					if access.read() != nil {
+						cancel(errors.New("Console access changed"))
+						return
+					}
 				}
 			}
-		}
-	}()
+		}()
+	}
 	preparation := time.AfterFunc(5*time.Second, func() { cancel(errors.New("game console preparation timed out")) })
 	defer preparation.Stop()
 	failure := func(err error) error {
@@ -860,7 +868,7 @@ func (r *Runtime) networkHelper(ctx context.Context, containerID string, request
 	if err != nil {
 		return helperReply{}, failure(err)
 	}
-	if err := check(); err != nil {
+	if err := check(access.write); err != nil {
 		return helperReply{}, failure(err)
 	}
 	conn, err := r.Docker.Attach(ctx, helperRef, docker.AttachOptions{Stream: true, Stdin: true, Stdout: true, Stderr: true})
@@ -873,7 +881,7 @@ func (r *Runtime) networkHelper(ctx context.Context, containerID string, request
 	if err := r.Docker.Start(ctx, helperRef); err != nil {
 		return helperReply{}, failure(err)
 	}
-	if err := check(); err != nil {
+	if err := check(access.write); err != nil {
 		return helperReply{}, failure(err)
 	}
 	preparation.Stop()
@@ -911,21 +919,30 @@ func (r *Runtime) networkHelper(ctx context.Context, containerID string, request
 		if decodeErr != nil {
 			return helperReply{}, failure(errors.New("invalid console helper response"))
 		}
-		if err := check(); err != nil {
-			return helperReply{}, failure(err)
-		}
-		switch {
-		case record.Type == "authorize":
-			if _, err := conn.Write([]byte("{\"type\":\"authorized\"}\n")); err != nil {
+		if record.Type == "authorize" {
+			answer := "{\"type\":\"authorized\"}\n"
+			if err := check(access.write); err != nil {
+				if access.read != nil || ctx.Err() != nil {
+					return helperReply{}, failure(err)
+				}
+				// Telnet asks to write "exit" after delivering a broadcast.
+				// Refuse the write but let the helper report delivery.
+				answer = "{\"type\":\"denied\"}\n"
+			}
+			if _, err := conn.Write([]byte(answer)); err != nil {
 				return helperReply{}, failure(errors.New("game console command failed"))
 			}
-		case record.Type == "result" && (record.Response != nil || record.Status != nil):
-			if record.Response != nil && len(*record.Response) > netconsole.MaxBytes+65536 {
-				return helperReply{}, failure(errLimited)
-			}
-			return helperReply{Response: record.Response, Status: record.Status}, nil
-		default:
+			continue
+		}
+		if err := check(access.read); err != nil {
+			return helperReply{}, failure(err)
+		}
+		if record.Type != "result" || (record.Response == nil && record.Status == nil) {
 			return helperReply{}, failure(errors.New("game console command failed"))
 		}
+		if record.Response != nil && len(*record.Response) > netconsole.MaxBytes+65536 {
+			return helperReply{}, failure(errLimited)
+		}
+		return helperReply{Response: record.Response, Status: record.Status}, nil
 	}
 }
