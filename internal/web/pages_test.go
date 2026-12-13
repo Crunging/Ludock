@@ -53,6 +53,7 @@ func newPagesWith(t *testing.T, mounts []docker.MountPoint) *pages {
 	if _, err := services.Servers.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	services.Auth.Hasher = pageHasher{services.Auth.Hasher}
 	p := &pages{t: t, engine: engine, app: services, docker: dockerID}
 	p.web = &Server{App: services, DB: d, Auth: services.Auth, ClientIP: services.ClientIP,
 		Docker: func(context.Context) error { return nil }}
@@ -67,28 +68,39 @@ func newPagesWith(t *testing.T, mounts []docker.MountPoint) *pages {
 	return p
 }
 
-// hashes holds one password hash per password across tests: hashing takes
-// most of this package's test time, and any hash of a password verifies.
-var hashes sync.Map
+// Page tests create the same accounts in separate databases. Share one hash
+// per fixture password and one verification per password and stored hash.
+var fixtureHashes, verifications sync.Map
 
-func passwordHash(password string) string {
-	if hash, ok := hashes.Load(password); ok {
-		return hash.(string)
-	}
-	hash, _ := auth.Argon2{}.Hash(password)
-	actual, _ := hashes.LoadOrStore(password, hash)
-	return actual.(string)
+func fixtureHash(password string) (string, error) {
+	hash, _ := fixtureHashes.LoadOrStore(password, sync.OnceValues(func() (string, error) {
+		return auth.Argon2{}.Hash(password)
+	}))
+	return hash.(func() (string, error))()
+}
+
+type pageHasher struct{ auth.Hasher }
+
+func (h pageHasher) Verify(password, encoded string) bool {
+	verify, _ := verifications.LoadOrStore([2]string{password, encoded}, sync.OnceValue(func() bool {
+		return h.Hasher.Verify(password, encoded)
+	}))
+	return verify.(func() bool)()
 }
 
 func (p *pages) user(id, username string, role db.Role) *auth.Principal {
 	p.t.Helper()
 	ctx := context.Background()
-	hash := passwordHash("password-" + id)
+	password := "password-" + id
+	hash, err := fixtureHash(password)
+	if err != nil {
+		p.t.Fatal(err)
+	}
 	if err := p.app.DB.CreateUser(ctx, db.UserRecord{User: db.User{ID: id, Username: username, Role: role, CreatedAt: 1},
 		PasswordHash: hash}); err != nil {
 		p.t.Fatal(err)
 	}
-	principal, err := p.app.Auth.Login(ctx, username, "password-"+id, auth.Client{})
+	principal, err := p.app.Auth.Login(ctx, username, password, auth.Client{})
 	if err != nil {
 		p.t.Fatal(err)
 	}
