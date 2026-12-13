@@ -528,6 +528,8 @@ network, so the console port needn't be published.
 **Files** opens the server's data folders: the writable volumes and bind mounts
 Ludock considers safe, except where an image keeps the server it downloads,
 such as Valheim's `/opt/valheim`. It shows container paths, never host paths.
+If Docker replaces a server while you have Files open, reload the page and
+check the folder before making changes. Copy any unsaved text first.
 
 - Upload by dropping files or folders on the page, or with **Choose files**
   or **Choose folder**, as many at once as you like, such as a whole mods

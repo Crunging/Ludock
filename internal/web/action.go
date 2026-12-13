@@ -29,6 +29,10 @@ func (a *serverAction) Done() { a.done() }
 var errRequestClosed = apperr.New("REQUEST_CLOSED", 409, "Request closed")
 
 func (s *Server) startAction(r *http.Request, request *Request, serverID string, capability authz.Capability) (*serverAction, error) {
+	return s.startActionAtRevision(r, request, serverID, capability, -1)
+}
+
+func (s *Server) startActionAtRevision(r *http.Request, request *Request, serverID string, capability authz.Capability, revision int64) (*serverAction, error) {
 	app := s.App
 	// Reading files confirms the one container it reads against its saved
 	// binding; the page already discovered the fleet a moment before, and a
@@ -37,7 +41,7 @@ func (s *Server) startAction(r *http.Request, request *Request, serverID string,
 	if capability == authz.FilesRead {
 		resolve = app.Servers.VerifyAuthorized
 	}
-	resolved, err := resolve(r.Context(), request.User(), serverID, capability, -1)
+	resolved, err := resolve(r.Context(), request.User(), serverID, capability, revision)
 	if err != nil {
 		return nil, err
 	}

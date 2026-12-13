@@ -269,13 +269,13 @@
   // file is named by its path below the shown folder and says whether it was
   // confirmed to replace one. fetch can't report upload progress, so this
   // uses XMLHttpRequest.
-  function send(batch, progress) {
+  function send(batch, progress, revision) {
     return new Promise(function (resolve, reject) {
       var manifest = JSON.stringify({ files: batch.map(function (item) {
         return { name: label(item), size: item.file.size, replace: !!item.replace };
       }) }) + "\n";
       var head = new Blob([manifest]).size;
-      var query = new URLSearchParams({ root: page.getAttribute("data-files-root"), path: page.getAttribute("data-files-path") });
+      var query = new URLSearchParams({ root: page.getAttribute("data-files-root"), path: page.getAttribute("data-files-path"), bindingRevision: revision });
       var request = new XMLHttpRequest();
       request.open("PUT", "/files/" + encodeURIComponent(page.getAttribute("data-files")) + "/upload?" + query);
       request.setRequestHeader("Content-Type", "application/octet-stream");
@@ -321,6 +321,8 @@
     if (disabled()) return;
     busy = true;
     buttons(true);
+    // Every batch and replacement prompt belongs to the folder the user chose.
+    var revision = document.getElementById("file-list-revision").value;
     var chosen = [], message = "", replace = false;
     try {
       chosen = ordered(await read());
@@ -383,7 +385,7 @@
           if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
           report(0);
           inflight = batch;
-          var response = await send(batch, report);
+          var response = await send(batch, report, revision);
           inflight = null;
           if (response.status === 401) {
             window.location.assign("/login");

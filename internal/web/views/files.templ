@@ -191,7 +191,7 @@ templ FilesPage(page Page, f FilesView) {
 							<button id="files-refresh" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" data-busy-label="Refreshing…">Refresh</button>
 							<button class="secondary-btn" type="button" aria-pressed="false" data-file-select-mode>Select</button>
 							if f.CanManage {
-								<button class="secondary-btn" type="button" disabled?={ f.Blocked } hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=create&" + f.query(f.Path) } hx-target="#file-dialog">New folder</button>
+								<button class="secondary-btn" type="button" disabled?={ f.Blocked } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=create&" + f.query(f.Path) } hx-target="#file-dialog">New folder</button>
 							}
 						</div>
 					</div>
@@ -276,6 +276,7 @@ templ FileList(f FilesView) {
 	<div id="file-list" hx-get={ "/fragments/files/" + f.ServerID + "?" + f.listQuery() } hx-include=".file-filters" hx-trigger="files-changed from:document" hx-swap="outerMorph" if len(f.Names) > 0 { data-names={ namesJSON(f.Names) } }>
 		// File changes send this back, so their response shows this folder.
 		<input type="hidden" id="file-list-state" name="list" value={ f.listQuery() }/>
+		<input type="hidden" id="file-list-revision" name="bindingRevision" value={ int64Text(f.BindingRevision) }/>
 		<div class="file-filter-summary">
 			<p id="file-filter-help">This folder only, folders first</p>
 			if f.ListError == "" {
@@ -343,13 +344,13 @@ templ FileList(f FilesView) {
 									<a class="action-menu__action" href={ templ.SafeURL("/files/" + f.ServerID + "/download?" + f.entryQuery(entry.Name)) } download>Download</a>
 								}
 								if f.CanManage && entry.Type == "file" && ArchiveName(entry.Name) {
-									<button type="button" class="action-menu__action" disabled?={ f.Blocked } hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=unpack&type=file&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Unpack</button>
+									<button type="button" class="action-menu__action" disabled?={ f.Blocked } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=unpack&type=file&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Unpack</button>
 								}
 								if f.CanManage && entry.Type != "symlink" {
-									<button type="button" class="action-menu__action" disabled?={ f.Blocked } hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=rename&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Rename</button>
+									<button type="button" class="action-menu__action" disabled?={ f.Blocked } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=rename&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Rename</button>
 								}
 								if f.CanManage {
-									<button type="button" class="action-menu__action action-menu__action--danger" disabled?={ f.Blocked } hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=delete&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Delete</button>
+									<button type="button" class="action-menu__action action-menu__action--danger" disabled?={ f.Blocked } hx-include="#file-list-revision" hx-get={ "/fragments/files/" + f.ServerID + "/dialog?action=delete&type=" + entry.Type + "&" + f.entryQuery(entry.Name) } hx-target="#file-dialog">Delete</button>
 								}
 							</div>
 						</div>
@@ -365,9 +366,20 @@ templ FileList(f FilesView) {
 	</div>
 }
 
+templ FileChangeExpired(message string) {
+	<dialog class="file-action-dialog" id="file-action" aria-labelledby="file-action-title" data-open-on-load>
+		<h2 id="file-action-title">Check the folder again</h2>
+		@Alert("error", message)
+		<div class="file-action-dialog__actions">
+			<button type="button" class="primary-btn" data-dialog-close autofocus>Close</button>
+		</div>
+	</dialog>
+}
+
 // FileDialog is a new-folder, rename, delete, unpack, or delete-selection
 // dialog.
 type FileDialog struct {
+	BindingRevision      int64
 	ServerID, ServerName string
 	Action               string
 	Root                 files.Root
@@ -469,6 +481,7 @@ templ FileActionDialog(d FileDialog) {
 	<dialog class="file-action-dialog" id="file-action" aria-labelledby="file-action-title" aria-describedby="file-action-description" data-open-on-load>
 		<form hx-post={ "/files/" + d.ServerID + "/" + d.Action } hx-include="#file-list-state" hx-target="#file-action" hx-swap="outerHTML" data-close-on-success>
 			<input type="hidden" name="root" value={ d.Root.ID }/>
+			<input type="hidden" name="bindingRevision" value={ int64Text(d.BindingRevision) }/>
 			<input type="hidden" name="path" value={ d.Path }/>
 			<input type="hidden" name="type" value={ d.Type }/>
 			for _, name := range d.Names {
@@ -529,6 +542,7 @@ templ FileActionDialog(d FileDialog) {
 
 // FileMove chooses the folder a selection moves to, one level at a time.
 type FileMove struct {
+	BindingRevision      int64
 	ServerID, ServerName string
 	Root                 files.Root
 	// Path is the selection's folder; To is the folder being shown.
@@ -541,7 +555,7 @@ type FileMove struct {
 }
 
 func (m FileMove) browse(to string) string {
-	values := url.Values{"root": {m.Root.ID}, "path": {m.Path}, "name": m.Names, "to": {to}}
+	values := url.Values{"root": {m.Root.ID}, "path": {m.Path}, "name": m.Names, "to": {to}, "bindingRevision": {int64Text(m.BindingRevision)}}
 	return "/fragments/files/" + m.ServerID + "/move?" + values.Encode()
 }
 
@@ -570,6 +584,7 @@ templ FileMoveDialog(m FileMove) {
 templ FileMoveContent(m FileMove) {
 	<form hx-post={ "/files/" + m.ServerID + "/move" } hx-include="#file-list-state" hx-target="#file-action" hx-swap="outerHTML" data-close-on-success>
 		<input type="hidden" name="root" value={ m.Root.ID }/>
+		<input type="hidden" name="bindingRevision" value={ int64Text(m.BindingRevision) }/>
 		<input type="hidden" name="path" value={ m.Path }/>
 		<input type="hidden" name="to" value={ m.To }/>
 		for _, name := range m.Names {
@@ -617,8 +632,9 @@ templ FileMoveContent(m FileMove) {
 }
 
 type FilePreview struct {
-	ServerID string
-	Root     string
+	BindingRevision int64
+	ServerID        string
+	Root            string
 	// File is the path within Root.
 	File       string
 	Name       string
@@ -651,7 +667,7 @@ func (p FilePreview) previewURL(edit bool) string {
 }
 
 func (p FilePreview) saveURL() string {
-	values := url.Values{"root": {p.Root}, "path": {p.File}, "version": {p.Version}}
+	values := url.Values{"root": {p.Root}, "path": {p.File}, "version": {p.Version}, "bindingRevision": {int64Text(p.BindingRevision)}}
 	if p.CRLF {
 		values.Set("crlf", "1")
 	}

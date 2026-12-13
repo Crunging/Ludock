@@ -132,7 +132,7 @@ func (s *Server) fileUpload(w http.ResponseWriter, r *http.Request, request *Req
 		fail(invalid)
 		return
 	}
-	action, err := s.startAction(r, request, r.PathValue("id"), authz.FilesWrite)
+	action, err := s.startFileWrite(r, request, fileRevision(query.Get("bindingRevision")))
 	if err != nil {
 		fail(err)
 		return
