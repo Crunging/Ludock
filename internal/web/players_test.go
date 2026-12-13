@@ -33,7 +33,7 @@ type playerGame struct {
 func newPlayerGame(t *testing.T) *playerGame {
 	t.Helper()
 	g := &playerGame{pages: newPages(t)}
-	port, err := fakedocker.ServeRCON("rcon-secret", func(command string) string {
+	port, err := g.engine.ServeRCON("rcon-secret", func(command string) string {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		g.sent = append(g.sent, command)

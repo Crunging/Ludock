@@ -6,7 +6,9 @@ package fakedocker
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -134,10 +136,13 @@ type Engine struct {
 	// RegistryAuth records the X-Registry-Auth header of each registry lookup.
 	RegistryAuth []string
 	faults       []*fault
-	// streams are the hijacked connections an outage cuts.
-	streams map[net.Conn]bool
-	// conns are the open connections' states, which Refuse reads.
+	// net/http leaves upgraded streams to their handlers, so track them
+	// until the handler returns or the daemon disconnects.
 	conns map[net.Conn]http.ConnState
+	done  chan struct{}
+
+	gameSockets     map[io.Closer]struct{}
+	rconConnections atomic.Int64
 
 	listener net.Listener
 	server   *http.Server
@@ -172,17 +177,37 @@ func Start(dir string) (*Engine, error) {
 
 // StartSocket serves on the unix socket at path, which must not exist.
 func StartSocket(socket string) (*Engine, error) {
-	engine := &Engine{containers: map[string]*Container{}, volumes: map[string]docker.VolumeInspect{},
-		images: map[string]string{}, imageConfigs: map[string]map[string]any{}, variants: map[string]map[docker.Platform]map[string]any{}, digests: map[string]string{}, repoDigests: map[string][]string{},
-		registry: map[string]string{}, registryFail: map[string]int{}, disks: map[string]string{}, execs: map[string]*exec{}, APIVersion: "1.47", MinAPIVersion: "1.24", Socket: socket}
+	engine := &Engine{
+		Socket: socket, APIVersion: "1.47", MinAPIVersion: "1.24",
+		containers: map[string]*Container{}, volumes: map[string]docker.VolumeInspect{},
+		images: map[string]string{}, imageConfigs: map[string]map[string]any{},
+		variants: map[string]map[docker.Platform]map[string]any{}, digests: map[string]string{}, repoDigests: map[string][]string{},
+		registry: map[string]string{}, registryFail: map[string]int{},
+		disks: map[string]string{}, execs: map[string]*exec{},
+		conns: map[net.Conn]http.ConnState{}, done: make(chan struct{}),
+		gameSockets: map[io.Closer]struct{}{},
+	}
 	if err := engine.listen(); err != nil {
 		return nil, err
 	}
 	return engine, nil
 }
 
-// listen starts a new server on the socket.
+func (e *Engine) closed() bool {
+	select {
+	case <-e.done:
+		return true
+	default:
+		return false
+	}
+}
+
 func (e *Engine) listen() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed() {
+		return net.ErrClosed
+	}
 	listener, err := net.Listen("unix", e.Socket)
 	if err != nil {
 		return err
@@ -190,38 +215,60 @@ func (e *Engine) listen() error {
 	server := &http.Server{Handler: http.HandlerFunc(e.serve), ConnState: func(conn net.Conn, state http.ConnState) {
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		if state == http.StateClosed || state == http.StateHijacked {
+		if state == http.StateClosed {
 			delete(e.conns, conn)
 			return
 		}
-		if e.conns == nil {
-			e.conns = map[net.Conn]http.ConnState{}
-		}
 		e.conns[conn] = state
 	}}
-	e.mu.Lock()
 	e.listener, e.server = listener, server
-	e.mu.Unlock()
 	go server.Serve(listener)
 	return nil
 }
 
-func (e *Engine) Close() error {
+func (e *Engine) stopDaemon() error {
 	e.mu.Lock()
-	for _, c := range e.containers {
-		c.cancelTimers()
-	}
 	for _, events := range e.events {
 		close(events)
 	}
 	e.events = nil
-	server := e.server
-	ownedDir := e.ownedDir
-	e.ownedDir = ""
+	listener, server := e.listener, e.server
 	e.mu.Unlock()
+
+	// Refuse new requests before cutting streams. Serve may not have
+	// registered the listener yet when a test closes a fresh engine.
 	err := server.Close()
-	if ownedDir != "" {
-		os.RemoveAll(ownedDir)
+	listener.Close()
+	e.mu.Lock()
+	for conn := range e.conns {
+		conn.Close()
+	}
+	e.mu.Unlock()
+	if errors.Is(err, net.ErrClosed) { // Refuse already closed the listener.
+		return nil
+	}
+	return err
+}
+
+func (e *Engine) Close() error {
+	e.mu.Lock()
+	if e.closed() {
+		e.mu.Unlock()
+		return nil
+	}
+	close(e.done)
+	for _, c := range e.containers {
+		c.cancelTimers()
+	}
+	sockets := e.gameSockets
+	e.gameSockets = nil
+	e.mu.Unlock()
+	err := e.stopDaemon()
+	for socket := range sockets {
+		socket.Close()
+	}
+	if e.ownedDir != "" {
+		os.RemoveAll(e.ownedDir)
 	}
 	return err
 }

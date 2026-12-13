@@ -20,7 +20,7 @@ func (f *fixture) commandServer(t *testing.T, reply string) (string, string, fun
 	t.Helper()
 	var mu sync.Mutex
 	var received []string
-	port, err := fakedocker.ServeRCON("rcon-secret", func(command string) string {
+	port, err := f.engine.ServeRCON("rcon-secret", func(command string) string {
 		mu.Lock()
 		defer mu.Unlock()
 		received = append(received, command)

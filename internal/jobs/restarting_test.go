@@ -35,7 +35,7 @@ type tracedCommand struct {
 func (f *fixture) consoleTrace(t *testing.T) *serverTrace {
 	t.Helper()
 	trace := &serverTrace{f: f}
-	port, err := fakedocker.ServeRCON("rcon-secret", func(command string) string {
+	port, err := f.engine.ServeRCON("rcon-secret", func(command string) string {
 		at := len(trace.requests())
 		trace.mu.Lock()
 		text := strings.Fields(command)[0]

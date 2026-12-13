@@ -253,7 +253,7 @@ func seedDev(engine *fakedocker.Engine, dir string) {
 	// A file named fake-hang silences it only until the container starts
 	// again, as a hang that a restart cures.
 	var valheimID atomic.Value
-	valheimQuery, err := fakedocker.ServeA2S("Valheim", func() (int, int, bool) {
+	valheimQuery, err := engine.ServeA2S("Valheim", func() (int, int, bool) {
 		if _, err := os.Stat(filepath.Join(valheim, "fake-silent")); err == nil {
 			return 2, 10, false
 		}
@@ -283,7 +283,7 @@ func seedDev(engine *fakedocker.Engine, dir string) {
 		c.Stats.MemoryStats.Usage, c.Stats.MemoryStats.Limit, c.Host.Memory = 1<<30, 2*(1<<30), 2*(1<<30)
 	})
 	// The image turns the REST API on in its own environment.
-	palworldRCON, palworldREST := palworldGame("dev-palworld-secret")
+	palworldRCON, palworldREST := palworldGame(engine, "dev-palworld-secret")
 	engine.AddContainer(fakedocker.GameOptions{Name: "palworld", Image: "thijsvanloef/palworld-server-docker", Running: false,
 		Env: []string{"RCON_ENABLED=true", "RCON_PORT=" + palworldRCON, "ADMIN_PASSWORD=dev-palworld-secret",
 			"REST_API_ENABLED=true", "REST_API_PORT=" + palworldREST},

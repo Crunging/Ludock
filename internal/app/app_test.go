@@ -61,7 +61,7 @@ func TestTickDiscoversAfterARecentRead(t *testing.T) {
 // With the status query off, the only way to count players is to ask the console.
 func addConsoleGame(t *testing.T, engine *fakedocker.Engine, name string, onList func()) string {
 	t.Helper()
-	port, err := fakedocker.ServeRCON("secret", func(string) string {
+	port, err := engine.ServeRCON("secret", func(string) string {
 		onList()
 		return "There are 0 of a max of 10 players online:"
 	})
