@@ -317,8 +317,8 @@ templ FileList(f FilesView) {
 				{{ selectable := f.CanManage || entry.Type != "symlink" }}
 				<div class="file-row">
 					<div class="file-row__name">
+						// A morph can reuse a checked box for another row or a folder that replaced a file.
 						if selectable {
-							// A morph can reuse a checked box for another row or a folder that replaced a file.
 							{{ pickID := "pick-" + int64Text(f.BindingRevision) + "-" + entry.Type + "-" + url.QueryEscape(entry.Name) }}
 							<input id={ pickID } class="file-row__select" type="checkbox" name="name" value={ entry.Name } aria-label={ "Select " + entry.Name } data-file-select={ entry.Type }/>
 						}
