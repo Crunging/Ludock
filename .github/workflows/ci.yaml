@@ -122,10 +122,12 @@ jobs:
         run: scripts/background.sh wait actionlint
       - name: Check vendored browser libraries
         run: scripts/background.sh wait vendor
-      # Go marks the build results it uses, so dropping the rest keeps the
-      # cache the size of one build instead of growing with every save.
       - if: github.event_name == 'push'
-        run: find ~/.cache/go-build ~/.cache/staticcheck -type f -mmin +90 -delete
+        run: |
+          # Keep the other runner's test package warm without linking a binary.
+          go list -race -test -export ./internal/jobs
+          # Go marks the cache files it uses. Drop older builds before saving.
+          find ~/.cache/go-build ~/.cache/staticcheck -type f -mmin +90 -delete
       - if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
