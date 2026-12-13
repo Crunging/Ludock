@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -59,7 +58,7 @@ func TestRestoreChecksConfirmationAndBackup(t *testing.T) {
 		t.Fatal("confirmation", response.StatusCode)
 	}
 	// A form opened before the server was renamed asks again for its new name.
-	stale := p.action(path, p.admin, url.Values{"backupId": {backupID}, "confirmation": {"minecraft"}, "shownName": {"minecraft"}})
+	stale := p.action(path, p.admin, url.Values{"backupId": {backupID}, "confirmation": {"minecraft"}, "shownName": {"minecraft"}, "bindingRevision": {"1"}})
 	if body := readBody(t, stale); stale.StatusCode != http.StatusBadRequest || !strings.Contains(body, "This server is now called valheim.") ||
 		!strings.Contains(body, `data-confirm-value="valheim"`) {
 		t.Fatal("renamed", stale.StatusCode, body)
@@ -123,7 +122,7 @@ func TestRestoreAfterDataMovedNeedsConfirmation(t *testing.T) {
 	p := newPages(t)
 	const moved = "11111111-1111-4111-8111-111111111111"
 	p.backup(t, moved, p.server, "an-earlier-binding")
-	values := url.Values{"backupId": {moved}, "confirmation": {"valheim"}}
+	values := url.Values{"backupId": {moved}, "confirmation": {"valheim"}, "bindingRevision": {"1"}}
 	if response := p.action("/servers/"+p.server+"/restores", p.admin, values); response.StatusCode != http.StatusBadRequest ||
 		!strings.Contains(readBody(t, response), "lived somewhere else") {
 		t.Fatal(response.StatusCode)
@@ -135,14 +134,13 @@ func TestRestoreAfterDataMovedNeedsConfirmation(t *testing.T) {
 	if !strings.Contains(page, "Taken when the server’s data lived somewhere else") || !strings.Contains(page, `name="dataMoved" value="true"`) {
 		t.Fatal(page)
 	}
-	var revision int64
-	p.app.DB.QueryRow("SELECT binding_revision FROM logical_servers WHERE id=?", p.server).Scan(&revision)
 	values.Set("dataMoved", "true")
-	values.Set("bindingRevision", strconv.FormatInt(revision-1, 10))
-	if response := p.action("/servers/"+p.server+"/restores", p.admin, values); response.StatusCode != http.StatusBadRequest {
+	values.Set("bindingRevision", "0")
+	if response := p.action("/servers/"+p.server+"/restores", p.admin, values); response.StatusCode != http.StatusConflict ||
+		!strings.Contains(readBody(t, response), "out of date") {
 		t.Fatal("stale", response.StatusCode)
 	}
-	values.Set("bindingRevision", strconv.FormatInt(revision, 10))
+	values.Set("bindingRevision", "1")
 	if response := p.action("/servers/"+p.server+"/restores", p.admin, values); response.StatusCode != http.StatusOK {
 		t.Fatal(response.StatusCode, readBody(t, response))
 	}
@@ -160,7 +158,7 @@ func TestRestoreRefusesOtherGamesAndServers(t *testing.T) {
 	const otherGame, otherServer = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 	p.backup(t, otherGame, p.server, "an-earlier-binding")
 	p.app.DB.Exec("UPDATE backups SET game_type='minecraft' WHERE id=?", otherGame)
-	values := url.Values{"backupId": {otherGame}, "confirmation": {"valheim"}, "dataMoved": {"true"}}
+	values := url.Values{"backupId": {otherGame}, "confirmation": {"valheim"}, "dataMoved": {"true"}, "bindingRevision": {"1"}}
 	if response := p.action("/servers/"+p.server+"/restores", p.admin, values); response.StatusCode != http.StatusConflict ||
 		!strings.Contains(readBody(t, response), "holds Minecraft data, but the server now runs Valheim") {
 		t.Fatal(response.StatusCode)

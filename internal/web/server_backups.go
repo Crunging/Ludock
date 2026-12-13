@@ -233,8 +233,7 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *
 		s.fail(w, r, request, apperr.New("BACKUP_FOLDERS_DIFFER", http.StatusConflict, fit.Refusal))
 		return
 	}
-	// The confirmation holds only for the storage the page showed.
-	if fit.Moved && (r.PostFormValue(jobs.MovedInput) != "true" || bindingChanged(r, resolved)) {
+	if fit.Moved && r.PostFormValue(jobs.MovedInput) != "true" {
 		s.fail(w, r, request, apperr.New("CONFIRMATION_REQUIRED", http.StatusBadRequest,
 			"This backup was taken when the server’s data lived somewhere else. Reload the page and confirm the restore again."))
 		return
@@ -245,7 +244,7 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *
 		confirmation := r.PostFormValue("confirmation")
 		if name := resolved.Container.DisplayName; confirmation != name {
 			if renamed(r, confirmation, name) {
-				render(w, r, http.StatusBadRequest, views.Renamed(name, "#restore-confirmation", views.RestoreConfirmation(name, resolved.Logical.BindingRevision)))
+				render(w, r, http.StatusBadRequest, views.Renamed(name, "#restore-confirmation", views.RestoreConfirmation(name)))
 				return
 			}
 			s.fail(w, r, request, apperr.New("CONFIRMATION_REQUIRED", 400, "Type the server name to confirm the restore"))

@@ -125,12 +125,14 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(warn).toBeVisible();
   await expect(warn).not.toBeChecked();
   await expect(typed).toHaveValue(ownServer.name);
-  // A rename while the form is open needs the new name as the page shows it.
+  // A replacement needs a fresh restore form, even when its new name is already visible.
   await fake("/fake/recreate", { container: ownServer.container, label: `ludock.name=${ownServer.name}   world` });
   ownServer.name += " world";
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(ownServer.name);
   await submit.click();
-  await expect(restore).toContainText(`This server is now called ${ownServer.name}.`);
+  await expect(page.locator("#detail-status")).toContainText("changed in Docker");
+  await expect(restore).toHaveCount(0);
+  await rows.first().getByRole("link", { name: "Restore…" }).click();
   await expect(submit).toBeDisabled();
   await restore.getByLabel(`Type ${ownServer.name} to confirm`).fill(ownServer.name);
   await submit.click();

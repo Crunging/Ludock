@@ -524,8 +524,9 @@ templ RestoreForm(b BackupsView) {
 			<p>Ludock checks the backup before replacing anything. The server returns to its previous running state only after the data is safe. Restoring game data doesn’t undo an update or change the server’s settings.</p>
 		</details>
 		<input type="hidden" name="backupId" value={ b.Restore.ID }/>
+		<input type="hidden" name="bindingRevision" value={ int64Text(b.BindingRevision) }/>
 		@warnPlayers(b.PlayerWarning)
-		@RestoreConfirmation(b.ServerName, b.BindingRevision)
+		@RestoreConfirmation(b.ServerName)
 		<div id="restore-status" aria-live="polite"></div>
 		<div class="inline-actions">
 			<button class="secondary-btn secondary-btn--danger" type="submit" data-busy-label="Working…">Restore game data</button>
@@ -540,9 +541,8 @@ templ shownName(name string) {
 	<input type="hidden" name="shownName" value={ name }/>
 }
 
-templ RestoreConfirmation(name string, revision int64) {
+templ RestoreConfirmation(name string) {
 	<label id="restore-confirmation">
-		<input type="hidden" name="bindingRevision" value={ int64Text(revision) }/>
 		<span>Type <strong>{ name }</strong> to confirm</span>
 		<input name="confirmation" autocomplete="off" required data-confirm-value={ name }/>
 		@shownName(name)
