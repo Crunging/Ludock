@@ -302,23 +302,33 @@ func showInPage(w http.ResponseWriter, path string) {
 	w.Header().Set("HX-Location", strings.TrimSpace(location.String()))
 }
 
-// A confirmation shown while the game was stopped didn't mention disconnecting players.
-func (s *Server) confirmDisconnect(w http.ResponseWriter, r *http.Request, request *Request, capability authz.Capability) (*servers.Context, *db.SessionUser) {
+func (s *Server) confirmedServer(w http.ResponseWriter, r *http.Request, request *Request, capability authz.Capability) (*servers.Context, *db.SessionUser) {
 	id := r.PathValue("id")
 	resolved, user, err := s.resolveFresh(r, request, id, capability)
-	if err == nil && r.PostFormValue("expectedStopped") == "true" && s.playerWarning(r.Context(), id, resolved.Container).Running {
-		w.Header().Set("HX-Trigger", "servers-changed")
-		err = apperr.New("SERVER_STARTED", http.StatusConflict, "The server is running now. Confirm again if you’re ready to disconnect anyone playing.")
-	}
 	if err != nil {
 		s.fail(w, r, request, err)
+		return nil, nil
+	}
+	// If the replacement is running, confirming the old form again can't help.
+	updating := capability == authz.ServerUpdate || capability == authz.ServerRecreate
+	if updating && r.PostFormValue("bindingRevision") != strconv.FormatInt(resolved.Logical.BindingRevision, 10) {
+		// A newer panel may already be open when this response arrives.
+		w.Header().Set("HX-Retarget", "closest #update-panel")
+		w.Header().Set("HX-Reswap", "innerHTML")
+		render(w, r, http.StatusConflict, views.UpdateChanged(id))
+		return nil, nil
+	}
+	// A confirmation shown while the game was stopped didn't mention disconnecting players.
+	if r.PostFormValue("expectedStopped") == "true" && s.playerWarning(r.Context(), id, resolved.Container).Running {
+		w.Header().Set("HX-Trigger", "servers-changed")
+		s.fail(w, r, request, apperr.New("SERVER_STARTED", http.StatusConflict, "The server is running now. Confirm again if you’re ready to disconnect anyone playing."))
 		return nil, nil
 	}
 	return resolved, user
 }
 
 func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *Request) {
-	resolved, user := s.confirmDisconnect(w, r, request, authz.BackupsCreate)
+	resolved, user := s.confirmedServer(w, r, request, authz.BackupsCreate)
 	if resolved == nil {
 		return
 	}
@@ -336,7 +346,7 @@ func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *R
 
 func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *Request) {
 	id := r.PathValue("id")
-	resolved, user := s.confirmDisconnect(w, r, request, authz.BackupsRestore)
+	resolved, user := s.confirmedServer(w, r, request, authz.BackupsRestore)
 	if resolved == nil {
 		return
 	}
@@ -642,15 +652,8 @@ func (s *Server) queueUpdate(w http.ResponseWriter, r *http.Request, request *Re
 	if forceRecreate {
 		capability = authz.ServerRecreate
 	}
-	resolved, _ := s.confirmDisconnect(w, r, request, capability)
+	resolved, _ := s.confirmedServer(w, r, request, capability)
 	if resolved == nil {
-		return
-	}
-	if r.PostFormValue("bindingRevision") != strconv.FormatInt(resolved.Logical.BindingRevision, 10) {
-		// A newer panel may already be open when this response arrives.
-		w.Header().Set("HX-Retarget", "closest #update-panel")
-		w.Header().Set("HX-Reswap", "innerHTML")
-		render(w, r, http.StatusConflict, views.UpdateChanged(id))
 		return
 	}
 	if name := resolved.Container.DisplayName; !createBackup && skip != name {

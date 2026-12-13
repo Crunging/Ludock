@@ -409,8 +409,9 @@ func TestUpdatesNeedAdminAndConfirmation(t *testing.T) {
 	// a forged request is refused.
 	p.engine.Update(p.docker, func(c *fakedocker.Container) { c.HostConfig = map[string]any{"AutoRemove": true} })
 	values.Set("skipBackupConfirmation", "valheim")
-	if response := p.action("/servers/"+p.server+"/updates", p.admin, values); response.StatusCode != http.StatusConflict {
-		t.Fatal(response.StatusCode)
+	if response := p.action("/servers/"+p.server+"/updates", p.admin, values); response.StatusCode != http.StatusConflict ||
+		!strings.Contains(readBody(t, response), "started with --rm") {
+		t.Fatal("update with --rm", response.StatusCode)
 	}
 	// A server with no data folders has nothing to back up first: a form
 	// opened earlier, or a forged request, is refused before any image is
@@ -429,8 +430,9 @@ func TestUpdatesNeedAdminAndConfirmation(t *testing.T) {
 	if _, err := p.app.Servers.RefreshNow(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if response := p.action("/servers/"+p.server+"/updates", p.admin, updateForm()); response.StatusCode != http.StatusConflict {
-		t.Fatal(response.StatusCode)
+	if response := p.action("/servers/"+p.server+"/updates", p.admin, updateForm()); response.StatusCode != http.StatusConflict ||
+		!strings.Contains(readBody(t, response), "no data folder it can back up") {
+		t.Fatal("update without data folders", response.StatusCode)
 	}
 	p.engine.Update(p.docker, func(*fakedocker.Container) {
 		if requests := strings.Join(p.engine.Requests, "\n"); strings.Contains(requests, "/images/create") {
