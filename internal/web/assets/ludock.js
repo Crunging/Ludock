@@ -748,12 +748,13 @@
     field.form.ludockRefocus = field.id;
     field.form.requestSubmit();
   });
-  // A submit event loses the click count that distinguishes keyboard activation.
+  // A submit event loses how the button was activated. Firefox gives Enter
+  // on a link a click count of 1, but still leaves the pointer type empty.
   document.addEventListener("click", function (event) {
-    var button = event.target.closest && event.target.closest("[data-focus-after]");
-    if (!button) return;
-    var source = button.form || button;
-    source.ludockRefocus = event.detail === 0 ? button.dataset.focusAfter : "";
+    var control = event.target.closest && event.target.closest("[data-focus-after]");
+    if (!control) return;
+    var source = control.form || control;
+    source.ludockRefocus = event.detail === 0 || event.pointerType === "" ? control.dataset.focusAfter : "";
   }, true);
   document.addEventListener("htmx:before:request", function (event) {
     var ctx = event.detail.ctx, source = ctx.sourceElement;

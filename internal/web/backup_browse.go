@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Crunging/Ludock/internal/apperr"
@@ -24,7 +25,7 @@ import (
 // scan, which can take a while.
 func (s *Server) backupBrowser(r *http.Request, serverID, backupID string, check func() error) *views.BackupBrowser {
 	query := r.URL.Query()
-	browser := &views.BackupBrowser{ServerID: serverID, Path: query.Get("path"),
+	browser := &views.BackupBrowser{ServerID: serverID, Path: query.Get("path"), Filter: strings.TrimSpace(query.Get("q")),
 		Limit: views.FilePage, CopyOnly: query.Get("copy") == "1"}
 	if limit, err := strconv.Atoi(query.Get("limit")); err == nil && limit > views.FilePage {
 		browser.Limit = min(limit, 1<<20)
@@ -51,7 +52,7 @@ func (s *Server) backupBrowser(r *http.Request, serverID, backupID string, check
 	if index := slices.IndexFunc(backup.Roots, func(root backups.Root) bool { return root.ID == query.Get("root") }); index >= 0 {
 		browser.Root = backup.Roots[index]
 	}
-	entries, err := s.App.Backups.Storage.ListFolder(folder, backup.ID, backup.Roots, browser.Root.ID, browser.Path)
+	entries, err := s.App.Backups.Storage.ListFolder(folder, backup.ID, backup.Roots, browser.Root.ID, browser.Path, browser.Filter)
 	// Access lost during the scan shows nothing of the backup, not even
 	// whether the folder exists.
 	if refused := check(); refused != nil {

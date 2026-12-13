@@ -94,10 +94,9 @@ func boolRank(value bool) int {
 	return 0
 }
 
-// ListFolder lists one folder of a backup, folders first in natural name
-// order. Memory is bounded
-// by the folder's own items, at most the archive's entry limit.
-func (s *Storage) ListFolder(directory, id string, roots []Root, rootID, folder string) ([]ArchiveEntry, error) {
+// ListFolder lists matching names in one backup folder, folders first in
+// natural name order. Only matching entries are kept in memory.
+func (s *Storage) ListFolder(directory, id string, roots []Root, rootID, folder, filter string) ([]ArchiveEntry, error) {
 	if !slices.ContainsFunc(roots, func(root Root) bool { return root.ID == rootID }) {
 		return nil, errPathNotFound
 	}
@@ -109,6 +108,7 @@ func (s *Storage) ListFolder(directory, id string, roots []Root, rootID, folder 
 	if folder != "" {
 		prefix = folder + "/"
 	}
+	filter = strings.ToLower(filter)
 	found := folder == ""
 	var entries []ArchiveEntry
 	index := map[string]int{}
@@ -130,6 +130,9 @@ func (s *Storage) ListFolder(directory, id string, roots []Root, rootID, folder 
 		name, deeper, nested := strings.Cut(below, "/")
 		position, seen := index[name]
 		if !seen {
+			if filter != "" && !strings.Contains(strings.ToLower(name), filter) {
+				return nil
+			}
 			position = len(entries)
 			index[name] = position
 			entries = append(entries, ArchiveEntry{Name: name, Type: "directory"})

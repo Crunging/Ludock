@@ -54,7 +54,7 @@ func TestListFolderAndReadFile(t *testing.T) {
 		"snapshot/root-0/world/region/r.0.mca", "snapshot/root-0/world/level.dat", "snapshot/root-0/server.properties"}
 	checksum := writeArchive(t, directory, id, entries, order)
 
-	top, err := storage.ListFolder(directory, id, roots, "root-0", "")
+	top, err := storage.ListFolder(directory, id, roots, "root-0", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,16 +62,20 @@ func TestListFolderAndReadFile(t *testing.T) {
 		top[1].Name != "server.properties" || top[1].Size != 7 || top[1].ModifiedAt != 1700000000 {
 		t.Fatalf("%+v", top)
 	}
-	world, err := storage.ListFolder(directory, id, roots, "root-0", "world")
+	matches, err := storage.ListFolder(directory, id, roots, "root-0", "", "WOR")
+	if err != nil || len(matches) != 1 || matches[0] != top[0] {
+		t.Fatalf("matching folder lost its totals: %+v %v", matches, err)
+	}
+	world, err := storage.ListFolder(directory, id, roots, "root-0", "world", "")
 	if err != nil || len(world) != 2 || world[0].Name != "region" || world[1].Name != "level.dat" {
 		t.Fatalf("%+v %v", world, err)
 	}
 	for _, folder := range []string{"world/level.dat", "missing", "../world", "world/", "/world", ".ludock-restore-x"} {
-		if _, err := storage.ListFolder(directory, id, roots, "root-0", folder); err == nil {
+		if _, err := storage.ListFolder(directory, id, roots, "root-0", folder, ""); err == nil {
 			t.Fatal("listed", folder)
 		}
 	}
-	if _, err := storage.ListFolder(directory, id, roots, "root-1", ""); !apperr.Is(err, "BACKUP_PATH_NOT_FOUND") {
+	if _, err := storage.ListFolder(directory, id, roots, "root-1", "", ""); !apperr.Is(err, "BACKUP_PATH_NOT_FOUND") {
 		t.Fatal(err)
 	}
 
@@ -109,7 +113,7 @@ func TestListFolderTruncatedArchive(t *testing.T) {
 	path := filepath.Join(directory, id+".tar")
 	data, _ := os.ReadFile(path)
 	os.WriteFile(path, data[:100000], 0o600)
-	if _, err := storage.ListFolder(directory, id, []Root{{ID: "root-0", Path: "/data"}}, "root-0", ""); !apperr.Is(err, "INVALID_BACKUP") {
+	if _, err := storage.ListFolder(directory, id, []Root{{ID: "root-0", Path: "/data"}}, "root-0", "", ""); !apperr.Is(err, "INVALID_BACKUP") {
 		t.Fatal(err)
 	}
 }
