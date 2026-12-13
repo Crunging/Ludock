@@ -168,6 +168,7 @@ func (s *Server) backupPreflight(w http.ResponseWriter, r *http.Request, request
 	}
 	view := views.ReadinessView{ServerID: id, Admin: request.User().Role == db.RoleAdmin}
 	if err == nil {
+		view.BindingRevision = resolved.Logical.BindingRevision
 		view.ServerName, view.PlayerWarning = resolved.Container.DisplayName, s.playerWarning(r.Context(), id, resolved.Container)
 		// Asked again, a mount found earlier is looked for at the next backup.
 		if r.URL.Query().Has("again") {
@@ -232,8 +233,7 @@ func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *
 		s.fail(w, r, request, apperr.New("BACKUP_FOLDERS_DIFFER", http.StatusConflict, fit.Refusal))
 		return
 	}
-	// The confirmation holds only for the storage the page showed.
-	if fit.Moved && (r.PostFormValue(jobs.MovedInput) != "true" || bindingChanged(r, resolved)) {
+	if fit.Moved && r.PostFormValue(jobs.MovedInput) != "true" {
 		s.fail(w, r, request, apperr.New("CONFIRMATION_REQUIRED", http.StatusBadRequest,
 			"This backup was taken when the server’s data lived somewhere else. Reload the page and confirm the restore again."))
 		return

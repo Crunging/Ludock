@@ -227,7 +227,7 @@ func TestOperationLinkFallsBackToActivity(t *testing.T) {
 	p := newDataPages(t)
 	viewer := p.user("u-viewer", "viewer", db.RoleMember)
 	p.grant(viewer, authz.ServerView)
-	if response := p.action("/servers/"+p.server+"/backups", p.admin, nil); response.StatusCode != http.StatusOK {
+	if response := p.action("/servers/"+p.server+"/backups", p.admin, url.Values{"bindingRevision": {"1"}}); response.StatusCode != http.StatusOK {
 		t.Fatal(response.StatusCode)
 	}
 	var operation string
@@ -250,7 +250,7 @@ func TestLiveHeaderAnnouncesFinishedWork(t *testing.T) {
 		return response.Body.String()
 	}
 	live("tab=backups", "")
-	if response := p.action("/servers/"+p.server+"/backups", p.admin, nil); response.StatusCode != http.StatusOK {
+	if response := p.action("/servers/"+p.server+"/backups", p.admin, url.Values{"bindingRevision": {"1"}}); response.StatusCode != http.StatusOK {
 		t.Fatal(response.StatusCode)
 	}
 	var running string

@@ -2,16 +2,13 @@ package web
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
@@ -26,7 +23,11 @@ func TestCreateBackupNeedsTheGrant(t *testing.T) {
 		t.Fatal(response.StatusCode)
 	}
 	p.grant(operator, authz.ServerView, authz.BackupsCreate)
-	response := p.action("/servers/"+p.server+"/backups", operator, nil)
+	if response := p.action("/servers/"+p.server+"/backups", operator, nil); response.StatusCode != http.StatusConflict ||
+		!strings.Contains(readBody(t, response), "out of date") {
+		t.Fatal("old page", response.StatusCode)
+	}
+	response := p.action("/servers/"+p.server+"/backups", operator, url.Values{"bindingRevision": {"1"}})
 	if response.StatusCode != http.StatusOK || !strings.Contains(response.Header.Get("HX-Location"), "tab=backups&operation=") {
 		t.Fatal(response.StatusCode, response.Header)
 	}
@@ -43,49 +44,61 @@ func TestCreateBackupNeedsTheGrant(t *testing.T) {
 func TestRestoreChecksConfirmationAndBackup(t *testing.T) {
 	t.Parallel()
 	p := newPages(t)
-	p.backup(t, "11111111-1111-4111-8111-111111111111", p.server, "")
+	const backupID = "11111111-1111-4111-8111-111111111111"
+	p.backup(t, backupID, p.server, "")
 	operator := p.user("u-operator", "operator", db.RoleMember)
 	p.grant(operator, authz.ServerView, authz.BackupsCreate)
-	restore := func(principal *auth.Principal, backup, confirmation string) *http.Response {
-		return p.action("/servers/"+p.server+"/restores", principal, url.Values{"backupId": {backup}, "confirmation": {confirmation}})
-	}
-	if response := restore(operator, "11111111-1111-4111-8111-111111111111", "valheim"); response.StatusCode != http.StatusForbidden {
+	path := "/servers/" + p.server + "/restores"
+	form := url.Values{"backupId": {backupID}, "confirmation": {"valheim"}, "bindingRevision": {"1"}}
+	if response := p.action(path, operator, form); response.StatusCode != http.StatusForbidden {
 		t.Fatal("operator", response.StatusCode)
 	}
-	if response := restore(p.admin, "11111111-1111-4111-8111-111111111111", "Valheim"); response.StatusCode != http.StatusBadRequest {
+	form.Set("confirmation", "Valheim")
+	if response := p.action(path, p.admin, form); response.StatusCode != http.StatusBadRequest {
 		t.Fatal("confirmation", response.StatusCode)
 	}
 	// A form opened before the server was renamed asks again for its new name.
-	stale := p.action("/servers/"+p.server+"/restores", p.admin, url.Values{"backupId": {"11111111-1111-4111-8111-111111111111"},
-		"confirmation": {"minecraft"}, "shownName": {"minecraft"}})
-	if body, _ := io.ReadAll(stale.Body); stale.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "This server is now called valheim.") ||
-		!strings.Contains(string(body), `data-confirm-value="valheim"`) {
-		t.Fatal("renamed", stale.StatusCode, string(body))
+	stale := p.action(path, p.admin, url.Values{"backupId": {backupID}, "confirmation": {"minecraft"}, "shownName": {"minecraft"}, "bindingRevision": {"1"}})
+	if body := readBody(t, stale); stale.StatusCode != http.StatusBadRequest || !strings.Contains(body, "This server is now called valheim.") ||
+		!strings.Contains(body, `data-confirm-value="valheim"`) {
+		t.Fatal("renamed", stale.StatusCode, body)
 	}
-	if response := restore(p.admin, "22222222-2222-4222-8222-222222222222", "valheim"); response.StatusCode != http.StatusConflict {
+	form.Set("confirmation", "valheim")
+	form.Set("backupId", "22222222-2222-4222-8222-222222222222")
+	if response := p.action(path, p.admin, form); response.StatusCode != http.StatusConflict {
 		t.Fatal("missing", response.StatusCode)
 	}
-	if response := restore(p.admin, "11111111-1111-4111-8111-111111111111", "valheim"); response.StatusCode != http.StatusOK {
+	// The name still matches when Compose recreates the same game.
+	p.docker = p.engine.Recreate(p.docker, nil)
+	form.Set("backupId", backupID)
+	if response := p.action(path, p.admin, form); response.StatusCode != http.StatusConflict || !strings.Contains(readBody(t, response), "out of date") {
+		t.Fatal("replacement", response.StatusCode)
+	}
+	if kind, _ := p.queued(t); kind != "" {
+		t.Fatal("queued", kind)
+	}
+	form.Set("bindingRevision", "2")
+	if response := p.action(path, p.admin, form); response.StatusCode != http.StatusOK {
 		t.Fatal("restore", response.StatusCode)
 	}
-	if kind, input := p.queued(t); kind != "restore" || !strings.Contains(input, `"backupId":"11111111-1111-4111-8111-111111111111"`) ||
+	if kind, input := p.queued(t); kind != "restore" || !strings.Contains(input, `"backupId":"`+backupID+`"`) ||
 		!strings.Contains(input, `"confirmedByName":true`) {
 		t.Fatal(kind, input)
 	}
 	// The form isn't offered while the restore is queued, and is once it ends.
 	open := func() string {
-		return p.do("GET", "/servers/"+p.server+"?tab=backups&restore=11111111-1111-4111-8111-111111111111", p.admin, nil, nil).Body.String()
+		return p.do("GET", "/servers/"+p.server+"?tab=backups&restore="+backupID, p.admin, nil, nil).Body.String()
 	}
 	if page := open(); strings.Contains(page, "Restore game data") {
 		t.Fatal(page)
 	}
 	p.app.DB.Exec("UPDATE operations SET status='succeeded'")
 	page := open()
-	if !strings.Contains(page, "Restore game data") || !strings.Contains(page, "/backups/11111111-1111-4111-8111-111111111111/download") {
+	if !strings.Contains(page, "Restore game data") || !strings.Contains(page, "/backups/"+backupID+"/download") {
 		t.Fatal(page)
 	}
 	// Delete carries one action and nothing a template branch left behind.
-	if strings.Contains(page, `" else`) || strings.Count(page, "/backups/11111111-1111-4111-8111-111111111111/delete") != 1 {
+	if strings.Contains(page, `" else`) || strings.Count(page, "/backups/"+backupID+"/delete") != 1 {
 		t.Fatal(page)
 	}
 }
@@ -109,7 +122,7 @@ func TestRestoreAfterDataMovedNeedsConfirmation(t *testing.T) {
 	p := newPages(t)
 	const moved = "11111111-1111-4111-8111-111111111111"
 	p.backup(t, moved, p.server, "an-earlier-binding")
-	values := url.Values{"backupId": {moved}, "confirmation": {"valheim"}}
+	values := url.Values{"backupId": {moved}, "confirmation": {"valheim"}, "bindingRevision": {"1"}}
 	if response := p.action("/servers/"+p.server+"/restores", p.admin, values); response.StatusCode != http.StatusBadRequest ||
 		!strings.Contains(readBody(t, response), "lived somewhere else") {
 		t.Fatal(response.StatusCode)
@@ -121,14 +134,13 @@ func TestRestoreAfterDataMovedNeedsConfirmation(t *testing.T) {
 	if !strings.Contains(page, "Taken when the server’s data lived somewhere else") || !strings.Contains(page, `name="dataMoved" value="true"`) {
 		t.Fatal(page)
 	}
-	var revision int64
-	p.app.DB.QueryRow("SELECT binding_revision FROM logical_servers WHERE id=?", p.server).Scan(&revision)
 	values.Set("dataMoved", "true")
-	values.Set("bindingRevision", strconv.FormatInt(revision-1, 10))
-	if response := p.action("/servers/"+p.server+"/restores", p.admin, values); response.StatusCode != http.StatusBadRequest {
+	values.Set("bindingRevision", "0")
+	if response := p.action("/servers/"+p.server+"/restores", p.admin, values); response.StatusCode != http.StatusConflict ||
+		!strings.Contains(readBody(t, response), "out of date") {
 		t.Fatal("stale", response.StatusCode)
 	}
-	values.Set("bindingRevision", strconv.FormatInt(revision, 10))
+	values.Set("bindingRevision", "1")
 	if response := p.action("/servers/"+p.server+"/restores", p.admin, values); response.StatusCode != http.StatusOK {
 		t.Fatal(response.StatusCode, readBody(t, response))
 	}
@@ -146,7 +158,7 @@ func TestRestoreRefusesOtherGamesAndServers(t *testing.T) {
 	const otherGame, otherServer = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 	p.backup(t, otherGame, p.server, "an-earlier-binding")
 	p.app.DB.Exec("UPDATE backups SET game_type='minecraft' WHERE id=?", otherGame)
-	values := url.Values{"backupId": {otherGame}, "confirmation": {"valheim"}, "dataMoved": {"true"}}
+	values := url.Values{"backupId": {otherGame}, "confirmation": {"valheim"}, "dataMoved": {"true"}, "bindingRevision": {"1"}}
 	if response := p.action("/servers/"+p.server+"/restores", p.admin, values); response.StatusCode != http.StatusConflict ||
 		!strings.Contains(readBody(t, response), "holds Minecraft data, but the server now runs Valheim") {
 		t.Fatal(response.StatusCode)
@@ -349,7 +361,7 @@ func TestBackupSpaceCountsArchivesFound(t *testing.T) {
 func TestBackupsTabFollowsRunningWork(t *testing.T) {
 	t.Parallel()
 	p := newDataPages(t)
-	if response := p.action("/servers/"+p.server+"/backups", p.admin, nil); response.StatusCode != http.StatusOK {
+	if response := p.action("/servers/"+p.server+"/backups", p.admin, url.Values{"bindingRevision": {"1"}}); response.StatusCode != http.StatusOK {
 		t.Fatal(response.StatusCode)
 	}
 	body := p.do("GET", "/servers/"+p.server+"?tab=backups", p.admin, nil, nil).Body.String()

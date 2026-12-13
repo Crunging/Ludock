@@ -11,6 +11,10 @@ var Asset = func(name string) string { return "/assets/" + name }
 
 func urlQuery(value string) string { return url.QueryEscape(value) }
 
+func bindingValues(revision int64) string {
+	return `{"bindingRevision":"` + int64Text(revision) + `"}`
+}
+
 func intText(value int) string { return strconv.Itoa(value) }
 
 func int64Text(value int64) string { return strconv.FormatInt(value, 10) }

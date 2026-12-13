@@ -32,7 +32,7 @@ type BackupsView struct {
 	// Restoring the whole server also replaces folders saved by an earlier undo.
 	SetAside []string
 	Fits     map[string]backups.Fit
-	// A restore after a data move is confirmed only for the binding shown.
+	// The same name can point to a replacement container.
 	BindingRevision int64
 	Keep            *backups.Backup
 	Browse          *BackupBrowser
@@ -104,7 +104,7 @@ templ backupsTabBody(b BackupsView) {
 	<div class="section-heading">
 		<h2>Backups</h2>
 		if b.CanCreate && !b.NoData {
-			@CreateBackupButton(b.ServerID, b.ServerName, false, b.PlayerWarning)
+			@CreateBackupButton(b.ServerID, b.ServerName, b.BindingRevision, false, b.PlayerWarning)
 		}
 	</div>
 	if b.NoData {
@@ -191,13 +191,14 @@ func backupDetail(running bool) string {
 }
 
 // CreateBackupButton is replaced once readiness is known.
-templ CreateBackupButton(serverID, serverName string, ready bool, players PlayerWarning) {
+templ CreateBackupButton(serverID, serverName string, revision int64, ready bool, players PlayerWarning) {
 	<button
 		id="create-backup"
 		class="primary-btn"
 		type="button"
 		disabled?={ !ready }
 		hx-post={ "/servers/" + serverID + "/backups" }
+		hx-vals={ bindingValues(revision) }
 		hx-target="#detail-status"
 		hx-confirm={ "Back up " + serverName + "?" }
 		data-backup-disconnect={ DisconnectNote(players.Running) }
@@ -213,6 +214,7 @@ templ CreateBackupButton(serverID, serverName string, ready bool, players Player
 
 type ReadinessView struct {
 	ServerID, ServerName string
+	BindingRevision      int64
 	Admin                bool
 	Preflight            *backups.Preflight
 	Error                string
@@ -250,7 +252,7 @@ templ BackupReadiness(r ReadinessView) {
 		</section>
 	}
 	@Partial("#create-backup", "outerHTML") {
-		@CreateBackupButton(r.ServerID, r.ServerName, ready, r.PlayerWarning)
+		@CreateBackupButton(r.ServerID, r.ServerName, r.BindingRevision, ready, r.PlayerWarning)
 	}
 }
 
@@ -500,7 +502,6 @@ templ RestoreForm(b BackupsView) {
 		if moved {
 			<p class="restore-moved"><strong>This backup was taken when the server’s data lived somewhere else.</strong> Restoring it replaces the game data in { rootList(b.Restore.Roots) } where the server keeps it now.</p>
 			<input type="hidden" name="dataMoved" value="true"/>
-			<input type="hidden" name="bindingRevision" value={ strconv.FormatInt(b.BindingRevision, 10) }/>
 		}
 		<p>This replaces the server’s current game data. Ludock stops the server and takes a safety backup first; if that fails, nothing is replaced.</p>
 		<p>
@@ -523,6 +524,7 @@ templ RestoreForm(b BackupsView) {
 			<p>Ludock checks the backup before replacing anything. The server returns to its previous running state only after the data is safe. Restoring game data doesn’t undo an update or change the server’s settings.</p>
 		</details>
 		<input type="hidden" name="backupId" value={ b.Restore.ID }/>
+		<input type="hidden" name="bindingRevision" value={ int64Text(b.BindingRevision) }/>
 		@warnPlayers(b.PlayerWarning)
 		@RestoreConfirmation(b.ServerName)
 		<div id="restore-status" aria-live="polite"></div>
