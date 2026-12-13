@@ -542,6 +542,8 @@
     var ctx = event.detail.ctx, button = ctx.request.submitter || ctx.sourceElement;
     // hx-disable can blur the button before htmx:before:request.
     if (button?.matches?.("[data-focus-after]:focus-visible")) ctx.refocus = button.dataset.focusAfter;
+    // Keyboard clicks have detail 0 even when Firefox leaves :focus-visible off.
+    if (ctx.sourceEvent?.detail === 0 && button?.dataset?.focusRow) ctx.focusRow = button.dataset.focusRow;
     if (ctx.request.method !== "GET" && ctx.request.method !== "HEAD") {
       var csrf = document.querySelector('meta[name="csrf-token"]');
       if (csrf) ctx.request.headers["X-CSRF-Token"] = csrf.content;
@@ -713,6 +715,17 @@
       var field = document.getElementById(id);
       if (field && (!document.activeElement || document.activeElement === document.body)) field.focus();
     });
+  });
+
+  // Disabling Show more while it loads sends keyboard focus back to the page.
+  document.addEventListener("htmx:after:swap", function (event) {
+    var ctx = event.detail.ctx;
+    if (ctx.focusRow == null || document.activeElement !== document.body) return;
+    var row = ctx.target.querySelectorAll(".file-row")[ctx.focusRow];
+    if (!row) return;
+    var control = row.querySelector(row.closest("[data-selecting]") ? "[data-file-select]" : "a, button");
+    if (!control) row.tabIndex = -1;
+    (control || row).focus();
   });
 
   // Dialogs swapped in with data-open-on-load open as modals and leave the

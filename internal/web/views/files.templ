@@ -374,7 +374,7 @@ templ FileList(f FilesView) {
 			}
 			if remaining := f.Matched - len(f.Entries); remaining > 0 {
 				<div class="file-list__more">
-					<button class="secondary-btn" type="button" data-file-limit={ intText(f.Limit + FilePage) } hx-get={ "/fragments/files/" + f.ServerID } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" data-busy-label="Loading…">Show { intText(min(remaining, FilePage)) } more</button>
+					<button class="secondary-btn" type="button" data-file-limit={ intText(f.Limit + FilePage) } hx-get={ "/fragments/files/" + f.ServerID } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" data-focus-row={ intText(len(f.Entries)) } data-busy-label="Loading…">Show { intText(min(remaining, FilePage)) } more</button>
 				</div>
 			}
 		</div>

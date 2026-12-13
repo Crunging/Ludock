@@ -264,9 +264,10 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   // Items past the first page can be restored too.
   await page.getByRole("link", { name: "chunks", exact: true }).click();
   await expect(page.locator("#backup-folder [role=status]")).toHaveText("Showing 500 of 501 items");
-  await page.getByRole("button", { name: "Show 1 more" }).click();
+  await page.getByRole("button", { name: "Show 1 more" }).press("Space");
   const last = page.locator("#backup-folder .file-row", { hasText: "chunk-501.dat" });
-  await last.getByRole("button", { name: "Actions for chunk-501.dat" }).click();
+  await expect(last.getByRole("button", { name: "Actions for chunk-501.dat" })).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(last.getByRole("button", { name: "Restore…" })).toBeVisible();
   await page.locator(".file-breadcrumbs").getByRole("link", { name: "restore-one" }).click();
   await page.getByRole("link", { name: "world", exact: true }).click();

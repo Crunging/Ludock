@@ -845,7 +845,7 @@ templ BackupFolder(b BackupBrowser) {
 				}
 				if remaining := b.Total - len(b.Entries); remaining > 0 {
 					<div class="file-list__more">
-						<button class="secondary-btn" type="button" hx-get={ b.moreURL() } hx-target="#backup-folder" hx-swap="outerMorph" hx-sync="#backup-folder:queue last" data-busy-label="Loading…">Show { intText(min(remaining, FilePage)) } more</button>
+						<button class="secondary-btn" type="button" hx-get={ b.moreURL() } hx-target="#backup-folder" hx-swap="outerMorph" hx-sync="#backup-folder:queue last" data-focus-row={ intText(len(b.Entries)) } data-busy-label="Loading…">Show { intText(min(remaining, FilePage)) } more</button>
 					</div>
 				}
 			</div>
