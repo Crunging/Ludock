@@ -207,26 +207,37 @@ func warnFailedNote(kind string) string {
 	return "Couldn’t warn players before the " + work + "."
 }
 
-// sendWarning sends the warning, trying again for the warning's own time
-// while the failure may pass, such as Docker or the game's console being
-// briefly unreachable. It reports whether players were told; an error means
-// the job was cancelled or its owner lost access, and no warning went out.
+// Retry transient failures for up to the warning's own duration.
 func (j *Jobs) sendWarning(ctx context.Context, job *ops.Context, server *servers.Context, assertAccess func() error, locked bool) (bool, error) {
+	canSend := func() error {
+		// Skip Docker when already cancelled. Discovery can take time,
+		// so check the saved status at the end, just before each write.
+		select {
+		case <-job.Cancelled():
+			return ops.ErrCancelled
+		default:
+		}
+		if err := assertAccess(); err != nil {
+			return err
+		}
+		return job.Active(ctx)
+	}
+	if !CanWarn(server.Container) || j.Console == nil {
+		return false, canSend()
+	}
 	message := schedules.WarningMessage(job.Job.Kind, WarningMinutes)
+	template := games.BroadcastTemplate(server.Container.GameType, server.Container.Labels)
+	command := strings.ReplaceAll(template, "{message}", message)
 	deadline := time.Now().Add(j.warningLead())
 	for {
-		err := j.broadcast(ctx, server, message, func() error { return job.Active(ctx) }, assertAccess, locked)
+		err := j.broadcast(ctx, server, command, canSend, locked)
 		if err == nil {
 			return true, nil
 		}
-		if err := job.Active(ctx); err != nil {
+		if err := canSend(); err != nil {
 			return false, err
 		}
-		if err := assertAccess(); err != nil {
-			return false, err
-		}
-		// A refusal, such as a game without a way to message players, won't
-		// pass by waiting; a password file the game hasn't written yet may.
+		// A game may still be writing its console password file.
 		if public, ok := apperr.As(err); (ok && public.Code != console.PasswordUnreadable) || !time.Now().Before(deadline) {
 			return false, nil
 		}
@@ -238,6 +249,19 @@ func (j *Jobs) sendWarning(ctx context.Context, job *ops.Context, server *server
 			return false, ctx.Err()
 		}
 	}
+}
+
+func (j *Jobs) broadcast(ctx context.Context, server *servers.Context, command string, canSend func() error, locked bool) error {
+	if !locked {
+		release, err := j.Locks.AcquirePreempting(ctx, server.LockKeys, nil)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
+	ctx, cancel := context.WithTimeout(ctx, j.warningLead()/2)
+	defer cancel()
+	return j.Console.Broadcast(ctx, server, command, canSend)
 }
 
 // phaseWarned is a warned operation past its wait that hasn't acted yet.
@@ -300,33 +324,6 @@ func warnedResult(job *ops.Context, result *ops.Result, err error) (*ops.Result,
 	return result, nil
 }
 
-// broadcast sends message to players; ready, when set, runs once the
-// server's locks are held, right before sending.
-func (j *Jobs) broadcast(ctx context.Context, server *servers.Context, message string, ready, assertAccess func() error, locked bool) error {
-	if !CanWarn(server.Container) || j.Console == nil {
-		return errNoWarning
-	}
-	if !locked {
-		release, err := j.Locks.AcquirePreempting(ctx, server.LockKeys, nil)
-		if err != nil {
-			return err
-		}
-		defer release()
-	}
-	if ready != nil {
-		if err := ready(); err != nil {
-			return err
-		}
-	}
-	ctx, cancel := context.WithTimeout(ctx, j.warningLead()/2)
-	defer cancel()
-	adapter := games.ResolveAdapter(server.Container.GameType, server.Container.Labels)
-	template := games.BroadcastTemplate(server.Container.GameType, server.Container.Labels)
-	command := strings.ReplaceAll(template, "{message}", message)
-	return j.Console.GameCommand(ctx, console.Target{ContainerID: server.Container.ID, Labels: server.Container.Labels,
-		State: server.Container.State}, adapter, command, console.Discard, assertAccess)
-}
-
 // warnedTooLate refuses to act more than a few minutes after the time
 // players were given, as after Ludock was down.
 func warnedTooLate(job *ops.Context) error {
@@ -339,8 +336,6 @@ func warnedTooLate(job *ops.Context) error {
 	}
 	return nil
 }
-
-var errNoWarning = apperr.New("WARNING_UNAVAILABLE", 409, "This server's game can't message its players")
 
 // resumable: a warned operation interrupted while it waited, before any
 // later step was saved, so it can wait out its warning and act after a

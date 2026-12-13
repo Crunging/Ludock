@@ -527,16 +527,3 @@ func (s *Sessions) execute(ctx context.Context, access *Access, mode Mode, raw s
 	s.finish(user, started, prefix+".succeeded", access.ServerID)
 	return true
 }
-
-// Broadcaster sends schedule countdown warnings through the console.
-type Broadcaster struct{ Runtime *Runtime }
-
-// Broadcast implements schedules.Broadcaster.
-func (b Broadcaster) Broadcast(ctx context.Context, server *servers.Context, command string, assertAccess func() error) error {
-	adapter := games.ResolveAdapter(server.Container.GameType, server.Container.Labels)
-	if adapter == nil {
-		return errCancelled
-	}
-	return b.Runtime.sendGameCommand(ctx, Target{ContainerID: server.Logical.ContainerID, Labels: server.Container.Labels,
-		State: server.Container.State}, adapter, command, Discard, commandAccess{write: assertAccess})
-}

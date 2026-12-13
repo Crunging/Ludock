@@ -24,6 +24,7 @@ import (
 	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/launch"
 	"github.com/Crunging/Ludock/internal/netconsole"
+	"github.com/Crunging/Ludock/internal/servers"
 )
 
 const (
@@ -159,8 +160,17 @@ func (r *Runtime) GameCommand(ctx context.Context, target Target, adapter *games
 	return r.sendGameCommand(ctx, target, adapter, command, out, commandAccess{write: assertAccess, read: assertAccess})
 }
 
-// A countdown broadcast needs permission for every write, but has no
-// reader. A pause while the game replies can't undo what players heard.
+// Broadcast checks each write. A pause or cancellation while the game
+// replies can't undo a warning players already heard.
+func (r *Runtime) Broadcast(ctx context.Context, server *servers.Context, command string, assertAccess func() error) error {
+	adapter := games.ResolveAdapter(server.Container.GameType, server.Container.Labels)
+	if adapter == nil {
+		return errCancelled
+	}
+	return r.sendGameCommand(ctx, Target{ContainerID: server.Logical.ContainerID, Labels: server.Container.Labels,
+		State: server.Container.State}, adapter, command, Discard, commandAccess{write: assertAccess})
+}
+
 type commandAccess struct {
 	write, read func() error
 }
