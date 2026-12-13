@@ -116,20 +116,13 @@ func (s *Server) filesView(r *http.Request, request *Request, options servers.Sn
 		return f
 	}
 	view := snapshot.Server
-	f.ServerName, f.State, f.Health, f.Exit = view.DisplayName, view.State, view.Health, view.Exit
+	f.ServerName = view.DisplayName
+	f.Status, f.Error, f.ReviewContainers = s.serverPageStatus(r.Context(), snapshot)
 	if snapshot.DiscoveryUnavailable {
 		f.Error = "Ludock can’t reach Docker to show the files. Try again once it can."
 		return f
 	}
 	if view.BindingStatus != identity.StatusActive {
-		f.Error = views.BindingNote(view.BindingStatus, view.UnrecognizedImage)
-		f.ReviewContainers = view.UnrecognizedImage
-		if view.BindingStatus == identity.StatusMissing && !view.UnrecognizedImage {
-			if removed, _ := s.App.Identity.Removed(r.Context(), view.ID); removed {
-				f.Error = "This server was removed from Ludock."
-				f.ReviewContainers = true
-			}
-		}
 		return f
 	}
 	if !can(view, authz.FilesRead) {

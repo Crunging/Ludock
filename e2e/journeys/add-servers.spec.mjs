@@ -152,6 +152,7 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   await expect(serverRow(friend, "satisfactory")).toBeVisible();
 
   await openServer(page, "satisfactory");
+  const logs = await page.locator(".detail-actions").getByRole("link", { name: "Logs" }).getAttribute("href");
   await page.getByRole("button", { name: "Remove from Ludock" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Remove satisfactory from Ludock?");
@@ -159,6 +160,9 @@ test("removing servers and adding them back keeps their sharing", async ({ sessi
   await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".server-row")).toHaveCount(4);
   await expect(friend.getByText("No servers shared with you yet")).toBeVisible();
+  await page.goto(logs);
+  await expect(page.locator(".server-state")).toHaveText("Removed from Ludock");
+  await expect(page.getByRole("alert")).toContainText("This server was removed from Ludock.");
   // The friend's share waits for the server, out of sight meanwhile.
   await page.goto("/users");
   await expect(page.locator(".user-row", { hasText: "friend1" })).toContainText("Nothing shared yet");

@@ -21,14 +21,13 @@ func (s *Server) consolePage(w http.ResponseWriter, r *http.Request, request *Re
 		return
 	}
 	view := snapshot.Server
-	c := views.ConsoleView{ServerID: view.ID, ServerName: view.DisplayName, State: view.State, Health: view.Health, Exit: view.Exit,
+	c := views.ConsoleView{ServerID: view.ID, ServerName: view.DisplayName, State: view.State,
 		Running: view.State == "running", BindingActive: view.BindingStatus == "active" && !snapshot.DiscoveryUnavailable,
 		CanStart: can(view, authz.ServerStart) && views.LifecycleAction(view.State) == "start",
 		CanStop:  can(view, authz.ServerStop) && views.LifecycleAction(view.State) == "stop" && !view.Refuses(ops.KindStop)}
+	c.Status, c.Unavailable, _ = s.serverPageStatus(r.Context(), snapshot)
 	if snapshot.DiscoveryUnavailable {
 		c.Unavailable = "Ludock can’t reach this server right now."
-	} else {
-		c.Unavailable = views.BindingNote(view.BindingStatus, view.UnrecognizedImage)
 	}
 	if can(view, authz.LogsRead) {
 		c.Modes = append(c.Modes, "logs")

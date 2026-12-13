@@ -47,10 +47,14 @@ type ServerRow struct {
 	Online int
 }
 
+func RemovedStatus() Status {
+	return Status{"Removed from Ludock", "idle"}
+}
+
 // Status is the row's state, naming a server its alert calls down the same way.
 func (r ServerRow) Status() Status {
 	if r.Removed {
-		return Status{"Removed from Ludock", "idle"}
+		return RemovedStatus()
 	}
 	status := ServerStatus(r.Server.State, r.Server.Health, r.Server.Exit)
 	// The last monitor tick may predate a restart or a fresh game answer.
@@ -119,10 +123,6 @@ templ Pip(tone string) {
 
 templ StateMark(tone string) {
 	<span class={ "marker", "marker--" + tone } aria-hidden="true"></span>
-}
-
-templ ServerState(state, health string, exit *servers.Exit) {
-	@StatusLabel(ServerStatus(state, health, exit))
 }
 
 templ StatusLabel(status Status) {
