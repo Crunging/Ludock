@@ -222,7 +222,7 @@ templ FilesPage(page Page, f FilesView) {
 						<span role="status" data-upload-status></span>
 						<button class="secondary-btn" type="button" data-upload-cancel>Cancel upload</button>
 					</div>
-					<form class="file-filters" method="get" action={ templ.SafeURL("/files/" + f.ServerID) } hx-get={ "/fragments/files/" + f.ServerID } hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" hx-trigger="input changed delay:250ms target:input[name=q], change target:select">
+					<form class="file-filters" method="get" action={ templ.SafeURL("/files/" + f.ServerID) } hx-get={ "/fragments/files/" + f.ServerID } hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last" hx-trigger="submit, input changed delay:250ms target:input[name=q], change target:select">
 						<input type="hidden" name="root" value={ f.Root.ID }/>
 						<input type="hidden" name="path" value={ f.Path }/>
 						<input type="hidden" name="limit" value={ intText(f.Limit) }/>

@@ -1049,6 +1049,9 @@
   });
 
   onReady(function () {
+    // Someone can type or choose a filter before htmx starts listening.
+    var filters = document.querySelector("#server-filters, .file-filters");
+    if (filters && unsavedChange(filters)) filters.requestSubmit();
     awaitRestart();
     formatTimes();
     collapseLists();
