@@ -539,8 +539,9 @@ templ FileActionDialog(d FileDialog) {
 					} else {
 						New name
 					}
-					<input name="name" value={ d.Value } required maxlength="255" autofocus/>
+					<input name="name" value={ d.Value } required data-file-name-limit={ intText(files.MaxNameLength) } aria-errormessage="file-name-error" autofocus/>
 				</label>
+				<small id="file-name-error" class="field-error" role="alert" hidden>Shorten the name to { intText(files.MaxNameLength) } characters or fewer.</small>
 			}
 			if d.Error != "" {
 				@Alert("error", d.Error)
