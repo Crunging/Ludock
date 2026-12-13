@@ -3,6 +3,7 @@ package textutil
 
 import (
 	"sync"
+	"unicode"
 	"unicode/utf16"
 
 	"golang.org/x/text/collate"
@@ -40,18 +41,41 @@ func collators(options ...collate.Option) *sync.Pool {
 	return &sync.Pool{New: func() any { return collate.New(language.Und, options...) }}
 }
 
-func compare(pool *sync.Pool, left, right string) int {
-	c := pool.Get().(*collate.Collator)
-	defer pool.Put(c)
+// Compare orders names for display with the root collation.
+func Compare(left, right string) int {
+	c := collator.Get().(*collate.Collator)
+	defer collator.Put(c)
 	return c.CompareString(left, right)
 }
 
-// Compare orders names for display with the root collation.
-func Compare(left, right string) int { return compare(collator, left, right) }
+// collate.Numeric skips the length of an all-zero number, so the dot in
+// map0.dat sorts it after map10.dat. Appending 1 maps n to 10n+1, keeping
+// the order and making every number nonzero.
+func numericName(buf []byte, name string) []byte {
+	start, inNumber := 0, false
+	for i, r := range name {
+		digit := unicode.IsDigit(r)
+		if inNumber && !digit {
+			buf = append(buf, name[start:i]...)
+			buf = append(buf, '1')
+			start = i
+		}
+		inNumber = digit
+	}
+	buf = append(buf, name[start:]...)
+	if inNumber {
+		buf = append(buf, '1')
+	}
+	return buf
+}
 
 // CompareNatural orders file names: case and accents ignored, digit runs
 // compared as numbers.
-func CompareNatural(left, right string) int { return compare(naturalCollator, left, right) }
+func CompareNatural(left, right string) int {
+	c := naturalCollator.Get().(*collate.Collator)
+	defer naturalCollator.Put(c)
+	return c.Compare(numericName(nil, left), numericName(nil, right))
+}
 
 // NaturalKeys returns sort keys that order bytewise like CompareNatural, for
 // sorting many names without collating each pair again.
@@ -61,9 +85,11 @@ func NaturalKeys(values []string) [][]byte {
 	// One buffer holds every key: later keys are appended past earlier ones,
 	// or into a new array that leaves them intact.
 	var buffer collate.Buffer
+	var name []byte
 	keys := make([][]byte, len(values))
 	for index, value := range values {
-		key := c.KeyFromString(&buffer, value)
+		name = numericName(name[:0], value)
+		key := c.Key(&buffer, name)
 		keys[index] = key[:len(key):len(key)]
 	}
 	return keys

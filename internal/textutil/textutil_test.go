@@ -13,7 +13,8 @@ func TestLengthCountsUTF16Units(t *testing.T) {
 }
 
 func TestCompare(t *testing.T) {
-	if CompareNatural("map2", "Map10") >= 0 || CompareNatural("é", "E") != 0 {
+	if CompareNatural("map2", "Map10") >= 0 || CompareNatural("é", "E") != 0 ||
+		CompareNatural("r.0.0.mca", "r.00.2.mca") >= 0 {
 		t.Fatal("natural order")
 	}
 	if Compare("apple", "Banana") >= 0 || Compare("a", "a") != 0 {
