@@ -1,17 +1,16 @@
-import { test, expect, asAdmin, dockerAction, gameCommand as command, serverRow, openServer, createUser, signIn, shareServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, dockerAction, openGameConsole, sendGameCommand, serverRow, openServer, createUser, signIn, shareServer } from "./fixtures.mjs";
 
 asAdmin();
 // Journeys on Minecraft have a server of their own; Palworld's is shared.
 test.describe.configure({ mode: "parallel" });
 
-// onlineNames are the names in a server's list of who is online.
 function onlineNames(page) {
   return page.locator(".overview-players").getByRole("list", { name: "Online players" }).locator(".player-name");
 }
 
 test("kicking a player and seeing them leave", async ({ page, ownServer }) => {
-  const console = await page.context().newPage();
-  await command(console, "fake-join Mara", ownServer.name);
+  await openGameConsole(page, ownServer.name);
+  await sendGameCommand(page, "fake-join Mara");
   await openServer(page, ownServer.name);
   await expect(onlineNames(page)).toHaveText(["Mara"], { timeout: 30_000 });
 
@@ -30,7 +29,8 @@ test("kicking a player and seeing them leave", async ({ page, ownServer }) => {
 
 test("banning a player, then lifting the ban", async ({ page, ownServer }) => {
   const console = await page.context().newPage();
-  await command(console, "fake-join Theo", ownServer.name);
+  await openGameConsole(console, ownServer.name);
+  await sendGameCommand(console, "fake-join Theo");
   await openServer(page, ownServer.name);
   await expect(onlineNames(page)).toHaveText(["Theo"], { timeout: 30_000 });
 
@@ -55,10 +55,8 @@ test("banning a player, then lifting the ban", async ({ page, ownServer }) => {
   await banned.getByRole("button", { name: "Lift ban: Theo" }).click();
   await expect(page.locator(".player-lists")).toContainText("Theo’s ban is lifted.");
   await expect(banned).toContainText("Nobody is banned.");
-  await command(console, "fake-join Theo", ownServer.name);
-  await openServer(page, ownServer.name);
+  await sendGameCommand(console, "fake-join Theo");
   await expect(onlineNames(page)).toHaveText(["Theo"], { timeout: 15_000 });
-  await command(console, "fake-leave Theo", ownServer.name);
 
   // Searching Activity for one player action finds only that action.
   await page.goto(`/activity?show=everything&action=banned&serverId=${ownServer.id}`);
@@ -104,8 +102,8 @@ test("someone without console access isn't offered player actions", async ({ pag
   await createUser(page, watcher1, "watcher password one");
   // Starting and stopping, and reading logs, without the console.
   await shareServer(page, ownServer.name, watcher1, ["See the server", "Start", "Stop", "Read logs"]);
-  const console = await page.context().newPage();
-  await command(console, "fake-join Mara", ownServer.name);
+  await openGameConsole(page, ownServer.name);
+  await sendGameCommand(page, "fake-join Mara");
 
   // A fresh profile, not the administrator this file runs as.
   const watcher = await session({ storageState: { cookies: [], origins: [] } });
@@ -119,12 +117,9 @@ test("someone without console access isn't offered player actions", async ({ pag
     { form: { _csrf: csrf, player: "Mara" }, headers: { "HX-Request": "true" } });
   expect(kick.status()).toBe(403);
   await expect(onlineNames(watcher)).toHaveText(["Mara"]);
-  await command(console, "fake-leave Mara", ownServer.name);
 });
 
 test("seeing who is online, as players join and leave", async ({ page, ownServer }) => {
-  // Readings run in the background every 30 seconds, and right after a
-  // console command.
   await openServer(page, ownServer.name);
   const players = page.locator(".overview-players");
   await expect(players).toContainText(/0\s*of 10 online/, { timeout: 30_000 });
@@ -132,8 +127,9 @@ test("seeing who is online, as players join and leave", async ({ page, ownServer
   await expect(players.locator(".player-slot--taken")).toHaveCount(0);
 
   const console = await page.context().newPage();
-  await command(console, "fake-join Mara", ownServer.name);
-  await command(console, "fake-join Theo", ownServer.name);
+  await openGameConsole(console, ownServer.name);
+  await sendGameCommand(console, "fake-join Mara");
+  await sendGameCommand(console, "fake-join Theo");
   await expect(players).toContainText(/2\s*of 10 online/);
   await expect(onlineNames(page)).toHaveText(["Mara", "Theo"]);
   await expect(players.locator(".player-slot--taken")).toHaveCount(2);
@@ -147,28 +143,24 @@ test("seeing who is online, as players join and leave", async ({ page, ownServer
   await expect(serverRow(page, "valheim").locator(".server-row__players")).toContainText("—Not running");
 
   // The open list updates as soon as someone leaves.
-  await command(console, "fake-leave Theo", ownServer.name);
+  await sendGameCommand(console, "fake-leave Theo");
   await expect(survival).toContainText("1/10");
   await expect(survival).not.toContainText("Theo");
-  await command(console, "fake-leave Mara", ownServer.name);
+  await sendGameCommand(console, "fake-leave Mara");
   await expect(survival).toContainText("0/10");
 
   // While the console can't list players, the game's status query still
   // counts them.
-  await command(console, "fake-join Mara", ownServer.name);
-  await command(console, "fake-outage 20", ownServer.name);
+  await sendGameCommand(console, "fake-join Mara");
+  await sendGameCommand(console, "fake-outage 20");
   await openServer(page, ownServer.name);
   await expect(players).toContainText("Counted by the game’s status check", { timeout: 15_000 });
   await expect(players).toContainText(/1\s*of 10 online/);
   await expect(players.getByRole("list", { name: "Online players" })).toHaveCount(0);
-  await command(console, "fake-leave Mara", ownServer.name);
+  await sendGameCommand(console, "fake-leave Mara");
 
   // A game that answers neither is reported, not shown as empty.
-  await command(console, "fake-hang 20", ownServer.name);
-  await openServer(page, ownServer.name);
-  // The page can render just before the failed reading, and its live
-  // events start a moment later; its next refresh, within 10 seconds,
-  // shows the reading.
+  await sendGameCommand(console, "fake-hang 20");
   await expect(players).toContainText("Couldn’t read players", { timeout: 15_000 });
   await expect(players).toContainText("Ludock reads them over the game console.");
   await page.goto("/");
@@ -188,7 +180,8 @@ test("seeing who is online on a Palworld server", async ({ page }) => {
     await expect(players.locator(".player-slot")).toHaveCount(0);
 
     const console = await page.context().newPage();
-    await command(console, "fake-join Ada <b>", "palworld");
+    await openGameConsole(console, "palworld");
+    await sendGameCommand(console, "fake-join Ada <b>");
     await expect(onlineNames(page)).toHaveText(["Ada <b>"]);
     await expect(players).toContainText(/1\s*online/);
 
@@ -198,7 +191,7 @@ test("seeing who is online on a Palworld server", async ({ page }) => {
     await expect(row).toContainText("Ada <b>");
 
     // Palworld kicks by the Steam ID its list gives, never the name.
-    await command(console, "fake-join Zed", "palworld");
+    await sendGameCommand(console, "fake-join Zed");
     await openServer(page, "palworld");
     await expect(onlineNames(page)).toHaveText(["Ada <b>", "Zed"], { timeout: 15_000 });
     await page.getByRole("button", { name: "Ada <b>: actions" }).click();
@@ -216,15 +209,15 @@ test("seeing who is online on a Palworld server", async ({ page }) => {
     await expect(page.locator("#selected-operation")).toContainText("Giving players 1 minute");
     await page.getByRole("button", { name: "Cancel stop" }).first().click();
     await expect(page.locator("#selected-operation")).toContainText("Cancelled");
-    await command(console, "fake-said", "palworld");
+    await sendGameCommand(console, "fake-said");
     await expect(console.locator(".xterm-rows")).toContainText("Said: Server shutting down in 1 minute. | Server shutdown cancelled.");
-    await command(console, "fake-leave Zed", "palworld");
+    await sendGameCommand(console, "fake-leave Zed");
 
-    await command(console, "fake-outage 20", "palworld");
+    await sendGameCommand(console, "fake-outage 20");
     await openServer(page, "palworld");
     await expect(players).toContainText("Couldn’t read players", { timeout: 15_000 });
     await expect(players).toContainText("Ludock reads them over the game console.");
-    await command(console, "fake-outage 0", "palworld");
+    await sendGameCommand(console, "fake-outage 0");
   } finally {
     await dockerAction("palworld", "stop");
   }

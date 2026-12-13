@@ -1,4 +1,4 @@
-import { test, expect, asAdmin, serverRow, openServer, gameCommand, expectOperationSucceeded, restoreServer, withGame } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, openServer, openGameConsole, sendGameCommand, expectOperationSucceeded, restoreServer, withGame } from "./fixtures.mjs";
 
 asAdmin();
 test.describe.configure({ mode: "parallel" });
@@ -86,9 +86,9 @@ test("Terraria lists who is online from the replies in its log, and kicks and ba
     const players = page.locator(".overview-players");
     await expect(players).toContainText(/0\s*online/, { timeout: 45_000 });
     const console = await page.context().newPage();
-    await gameCommand(console, "fake-join Ada", terraria);
-    await gameCommand(console, "fake-join Zed", terraria);
-    await openServer(page, terraria);
+    await openGameConsole(console, terraria);
+    await sendGameCommand(console, "fake-join Ada");
+    await sendGameCommand(console, "fake-join Zed");
     const names = page.locator(".overview-players .player-name");
     await expect(names).toHaveText(["Ada", "Zed"], { timeout: 30_000 });
     // Rows give each player's address, which never shows.
@@ -115,8 +115,8 @@ test("Factorio's console reads the password its image generates, lists who is on
     await openServer(page, factorio);
     await expect(page.locator(".overview-players")).toContainText(/0\s*online/, { timeout: 45_000 });
     const console = await page.context().newPage();
-    await gameCommand(console, "fake-join Ada", factorio);
-    await openServer(page, factorio);
+    await openGameConsole(console, factorio);
+    await sendGameCommand(console, "fake-join Ada");
     await expect(page.locator(".overview-players .player-name")).toHaveText(["Ada"], { timeout: 30_000 });
 
     await page.locator(".detail-actions").getByRole("button", { name: "Stop", exact: true }).click();
@@ -126,7 +126,7 @@ test("Factorio's console reads the password its image generates, lists who is on
     await expect(page.locator("#selected-operation")).toContainText("Giving players 1 minute");
     await page.getByRole("button", { name: "Cancel stop" }).first().click();
     await expect(page.locator("#selected-operation")).toContainText("Cancelled");
-    await gameCommand(console, "fake-said", factorio);
+    await sendGameCommand(console, "fake-said");
     await expect(console.locator(".xterm-rows")).toContainText("Said: Server shutting down in 1 minute. | Server shutdown cancelled.");
   });
 });

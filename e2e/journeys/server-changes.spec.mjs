@@ -1,4 +1,4 @@
-import { test, expect, signIn, createUser, serverRow, openServer, shareServer, createBackup, fake } from "./fixtures.mjs";
+import { test, expect, signIn, createUser, serverRow, openServer, openGameConsole, sendGameCommand, shareServer, createBackup, fake } from "./fixtures.mjs";
 
 test.describe.configure({ mode: "parallel" });
 
@@ -42,11 +42,8 @@ test("sharing survives a duplicate Compose container and a change of password or
       label: ["ludock.console.password-env=RCON_PASSWORD"] });
 
     // The console reaches the new container, so Ludock has seen it.
-    await operator.goto("/");
-    await survival.getByRole("link", { name: "Console" }).click();
-    await expect(operator.locator("[data-console-status]")).toHaveText("Connected");
-    await operator.getByLabel("Game command").fill("list");
-    await operator.getByRole("button", { name: "Send" }).click();
+    await openGameConsole(operator, "Survival");
+    await sendGameCommand(operator, "list");
     await expect(operator.locator(".xterm-rows")).toContainText("There are 0 of a max of 10 players online:");
 
     await openServer(adminPage, "Survival");
