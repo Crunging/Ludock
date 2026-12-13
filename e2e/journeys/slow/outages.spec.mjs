@@ -37,18 +37,15 @@ test.describe("a game that hangs while Ludock restarts", () => {
     await stack?.stop();
   });
 
-  test("is still caught: it alerts, and automatic restart restarts it", async ({ session }) => {
+  test("alerts the owner and recovers after an automatic restart", async ({ session }) => {
     test.setTimeout(360_000);
     const page = await session({ baseURL: stack.env.LUDOCK_E2E_URL, storageState: stack.env.LUDOCK_E2E_ADMIN_STATE });
     await startWatched(page);
-    const game = page.locator(".overview-game");
-    await expect(game).toContainText("Answering", { timeout: 45_000 });
-    // The fake game stays silent until its container starts again.
-    await writeFile(join(stack.env.LUDOCK_E2E_DIR, "docker", "data", "valheim", "fake-hang"), "");
-    await expect(game).toContainText("Not answering", { timeout: 45_000 });
+    await expect(page.locator(".overview-game")).toContainText("Answering", { timeout: 45_000 });
 
-    // The first silent reading needs another monitoring tick to alert.
-    // Restart Ludock in between so it must remember the game answered earlier.
+    // Restart before the next monitoring tick. Only the first answer
+    // distinguishes a hung game from one that is still starting.
+    await writeFile(join(stack.env.LUDOCK_E2E_DIR, "docker", "data", "valheim", "fake-hang"), "");
     await page.goto("about:blank");
     await stack.restart();
     await openServer(page, "valheim");

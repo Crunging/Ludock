@@ -272,7 +272,8 @@ func TestCheckOffStaysNotCheckedAfterLudockRestarts(t *testing.T) {
 // Persist the first answer immediately, then at most once every ten minutes.
 func TestAnswerSavedSparingly(t *testing.T) {
 	t.Parallel()
-	base := time.Now().UnixMilli()
+	now := time.Now().UnixMilli()
+	base := now - 13*60_000
 	source := runningGame(base, healthCheck, true)
 	l := restartable(t, source, false)()
 	saved := func() string {
@@ -291,8 +292,20 @@ func TestAnswerSavedSparingly(t *testing.T) {
 	}
 	source.run.HealthyAt = base + 11*60_000
 	l.check(t, base, 11*60_000)
-	if saved() == first {
+	later := saved()
+	if later == first {
 		t.Fatal("never saved a later answer")
+	}
+
+	// The new run answers a query before a tick with the old discovery finishes.
+	old := source.run
+	source.run = runningGame(now, statusQuery, true).run
+	l.players.ReadHeld(t.Context(), l.server)
+	next := saved()
+	l.run = &old
+	l.checkUnread(t, base, 13*60_000)
+	if next == later || saved() != next {
+		t.Fatal("lost the new run's first answer")
 	}
 }
 

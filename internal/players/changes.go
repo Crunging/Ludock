@@ -11,8 +11,8 @@ import (
 )
 
 func changeMessage(before, after *Reading) string {
-	if before == nil || before.Failed || after.Failed || before.ambiguousTime || after.ambiguousTime ||
-		before.ContainerID == "" || before.ContainerID != after.ContainerID || before.StartedAt <= 0 || before.StartedAt != after.StartedAt {
+	if !after.sameRun(before) || before.ContainerID == "" || before.StartedAt <= 0 ||
+		before.Failed || after.Failed || before.ambiguousTime || after.ambiguousTime {
 		return ""
 	}
 	oldNames, oldComplete := completeNames(before)

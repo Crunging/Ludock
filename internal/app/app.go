@@ -458,6 +458,7 @@ func (a *App) Stop(deadline time.Time) bool {
 // watchGames has monitoring judge each game by what p reads of it.
 func watchGames(monitoring *monitor.Service, p *players.Service) {
 	monitoring.Players = p
+	p.FirstAnswer = monitoring.SaveAnswer
 	monitoring.Game = func(serverID string, container servers.Container) monitor.GameAnswer {
 		switch game, _ := p.Game(serverID, container); game {
 		case players.NotChecked:
