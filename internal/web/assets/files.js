@@ -546,6 +546,24 @@
   });
 })();
 
+// maxlength can silently cut the extension off a pasted name.
+document.addEventListener("input", function (event) {
+  var field = event.target, limit = Number(field.dataset?.fileNameLimit);
+  if (!limit) return;
+  var error = document.getElementById("file-name-error"), tooLong = field.value.length > limit;
+  error.hidden = !tooLong;
+  field.setAttribute("aria-invalid", String(tooLong));
+  field.setCustomValidity(tooLong ? error.textContent : "");
+});
+// Firefox's validation popup can cover the dialog buttons even after a correction.
+document.addEventListener("invalid", function (event) {
+  var field = event.target;
+  if (field.hasAttribute("data-file-name-limit") && field.validity.customError) {
+    event.preventDefault();
+    field.focus();
+  }
+}, true);
+
 // htmx reads the filters before queuing a request, even while Show more
 // is loading. Set the new limit before it handles the click.
 document.addEventListener("click", function (event) {

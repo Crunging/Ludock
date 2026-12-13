@@ -229,11 +229,18 @@ test("browsing, previewing, uploading, and changing server files", async ({ page
 
   await page.locator(".file-row", { hasText: "mods" }).getByRole("button", { name: "Actions for mods" }).click();
   await page.getByRole("button", { name: "Rename" }).click();
-  await dialog.getByLabel("New name").fill("world");
-  await dialog.getByRole("button", { name: "Rename" }).click();
+  const newName = dialog.getByLabel("New name");
+  const rename = dialog.getByRole("button", { name: "Rename" });
+  const tooLong = "w".repeat(252) + ".dat";
+  await newName.fill(tooLong);
+  await rename.click();
+  await expect(newName).toHaveValue(tooLong);
+  await expect(dialog.getByRole("alert")).toContainText("255");
+  await newName.fill("world");
+  await rename.click();
   await expect(dialog.locator(".alert--error")).toHaveText("A file or folder with that name already exists");
-  await dialog.getByLabel("New name").fill("plugins");
-  await dialog.getByRole("button", { name: "Rename" }).click();
+  await newName.fill("plugins");
+  await rename.click();
   await expect(page.locator("#file-feedback")).toHaveText("Renamed “mods” to “plugins”.");
 
   for (const name of ["plugins", "notes.txt", "big.log"]) {
