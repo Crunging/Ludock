@@ -488,15 +488,17 @@ test("file controls follow a member’s access", async ({ page, session, ownServ
   await expect(viewer.getByRole("button", { name: "Unpack" })).toHaveCount(0);
 
   // Keep the selection while the owner adds and removes editing.
+  const readOnly = viewer.getByText("You can browse and download files, but not change them.");
   await viewer.getByRole("button", { name: "Actions for viewer-pack.zip" }).click();
   await viewer.getByRole("checkbox", { name: "Select server.properties" }).check();
   await shareServer(page, ownServer.name, username, ["Read and download files", "Change files"]);
   await viewer.getByRole("button", { name: "Refresh" }).click();
   await expect(viewer.getByRole("button", { name: "Choose files" })).toBeEnabled();
   await expect(bar.getByRole("button", { name: "Move…" })).toBeEnabled();
+  await expect(readOnly).toHaveCount(0);
   await shareServer(page, ownServer.name, username, ["Read and download files"]);
   await viewer.getByRole("button", { name: "Refresh" }).click();
-  await expect(viewer.getByText("You can browse and download files, but not change them.")).toBeVisible();
+  await expect(readOnly).toBeVisible();
   await expect(bar.getByRole("button", { name: /Move|Delete/ })).toHaveCount(0);
   await expect(bar.getByRole("button", { name: "Download" })).toBeEnabled();
 });
