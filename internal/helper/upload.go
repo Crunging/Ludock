@@ -512,11 +512,6 @@ const (
 	UploadBatchFolders = 256
 )
 
-// Version is the protocol this helper speaks, for uploads and for archives
-// and restores, which the version operation reports, so Ludock never drives
-// an older helper. It goes up whenever either changes.
-const Version = 4
-
 // UploadPrepared is the free space a batch upload starts with, after its
 // folder's sweep, and how many staging files the sweep could not remove.
 type UploadPrepared struct {

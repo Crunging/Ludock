@@ -276,7 +276,7 @@ var fileAudit = map[string]string{"create": "server.file.directory.created", "re
 // the failure came after the helper could have committed it.
 func unconfirmed(err error) bool {
 	public, ok := apperr.As(err)
-	return !ok || public.Status >= 500
+	return !ok || public.Status >= 500 && public.Code != "HELPER_IMAGE_OUTDATED"
 }
 
 func fileRevision(value string) int64 {
@@ -317,6 +317,20 @@ func (s *Server) startFileChange(w http.ResponseWriter, r *http.Request, request
 	return action
 }
 
+// Each type takes one byte, offset by posting each name as "row" instead of
+// "name". A large selection still fits the same form limit.
+func selectionTypes(codes string) []string {
+	if len(codes) > files.MaxSelection {
+		return nil
+	}
+	kind := map[byte]string{'d': "directory", 'f': "file", 's': "symlink"}
+	types := make([]string, len(codes))
+	for index := range types {
+		types[index] = kind[codes[index]]
+	}
+	return types
+}
+
 // fileChange runs a folder creation, rename, deletion, or unpack and reports
 // the result over the dialog: client errors keep it open with the draft.
 func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request, *Request) {
@@ -324,7 +338,7 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 		root, path, name := r.PostFormValue("root"), r.PostFormValue("path"), r.PostFormValue("name")
 		d := views.FileDialog{ServerID: r.PathValue("id"), Action: kind, Path: path, Type: r.PostFormValue("type"), Value: name}
 		if kind == "delete-selection" {
-			d.Names = r.PostForm["name"]
+			d.Names = r.PostForm["row"]
 		} else if kind != "create" {
 			d.Name = path[strings.LastIndex(path, "/")+1:]
 		}
@@ -350,10 +364,10 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 			err = s.App.Files.Rename(action.Ctx, target, root, path, name, action.Assert)
 			message, details["newName"] = "Renamed “"+d.Name+"” to “"+name+"”.", name
 		case "delete":
-			err = s.App.Files.Delete(action.Ctx, target, root, path, action.Assert)
+			err = s.App.Files.Delete(action.Ctx, target, root, path, d.Type, action.Assert)
 			message = "Deleted “" + d.Name + "”."
 		case "delete-selection":
-			err = s.App.Files.DeleteSelection(action.Ctx, target, root, path, d.Names, action.Assert)
+			err = s.App.Files.DeleteSelection(action.Ctx, target, root, path, d.Names, selectionTypes(d.Type), action.Assert)
 			message, details["names"] = "Deleted "+views.ItemCount(len(d.Names))+".", d.Names
 		case "unpack":
 			// The reserve is the backup setting restores keep on game disks; it
@@ -382,6 +396,12 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 			subject = "the selected items"
 		}
 		s.fileOutcome(w, r, request, action, err, fileAudit[kind], details, message, subject, func(message string) templ.Component {
+			if apperr.Is(err, "FILE_TYPE_CHANGED") {
+				if d.Type == "" {
+					message = errFileListChanged.Message
+				}
+				return views.FileChangeExpired(message)
+			}
 			d.Error = message
 			return views.FileActionDialog(d)
 		})

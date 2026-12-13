@@ -247,6 +247,21 @@ func (s *Service) managed(ctx context.Context, info *docker.ContainerInspect) (b
 	return games.Evaluate(info.Config.Image, info.Config.Labels).Eligible, nil
 }
 
+// An older helper could accept a write while ignoring its preconditions.
+func (s *Service) acquireCurrentHelper(ctx context.Context, target Target, root Root, assertAccess func() error) (*Access, error) {
+	access, err := s.Acquire(ctx, target, root, false, assertAccess)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Images.Speaks(func() ([]byte, error) {
+		return access.request(ctx, helper.FileRequest{Operation: "version", Root: root.Path}, nil, nil)
+	}); err != nil {
+		access.Cleanup(true)
+		return nil, err
+	}
+	return access, nil
+}
+
 // Acquire starts a helper with only the root's own mount and its safe
 // nested mounts, read-only when readOnly. Unsafe nested mounts are blocked.
 // After the helper's mounts are pinned it proves the game still owns the
@@ -574,10 +589,14 @@ func (s *Service) Mkdir(ctx context.Context, target Target, rootID, parent, name
 	return err
 }
 
+func invalidDeleteType(kind string) bool {
+	return kind != "file" && kind != "directory" && kind != "symlink"
+}
+
 // Delete removes a file or folder. A failed change, here and in Mkdir and
 // Rename, may still be running when Docker is unavailable, so its helper is
 // removed before returning.
-func (s *Service) Delete(ctx context.Context, target Target, rootID, relative string, assertAccess func() error) error {
+func (s *Service) Delete(ctx context.Context, target Target, rootID, relative, kind string, assertAccess func() error) error {
 	root, normalized, err := resolve(target, rootID, relative)
 	if err != nil {
 		return err
@@ -585,11 +604,14 @@ func (s *Service) Delete(ctx context.Context, target Target, rootID, relative st
 	if normalized == "" {
 		return Error("ROOT_MUTATION", 400)
 	}
-	access, err := s.Acquire(ctx, target, root, false, assertAccess)
+	if invalidDeleteType(kind) {
+		return launch.ErrTypeChanged
+	}
+	access, err := s.acquireCurrentHelper(ctx, target, root, assertAccess)
 	if err != nil {
 		return err
 	}
-	_, err = access.request(ctx, helper.FileRequest{Operation: "delete", Root: root.Path, Path: normalized}, nil, nil)
+	_, err = access.request(ctx, helper.FileRequest{Operation: "delete", Root: root.Path, Path: normalized, DeleteTypes: []string{kind}}, nil, nil)
 	access.Cleanup(err != nil)
 	return err
 }
@@ -643,7 +665,7 @@ func (s *Service) Save(ctx context.Context, target Target, rootID, relative stri
 
 func (s *Service) write(ctx context.Context, target Target, root Root, normalized string, size int64, body io.Reader,
 	expected *helper.FileVersion, assertAccess func() error) error {
-	access, err := s.Acquire(ctx, target, root, false, assertAccess)
+	access, err := s.acquireCurrentHelper(ctx, target, root, assertAccess)
 	if err != nil {
 		return err
 	}
@@ -652,10 +674,7 @@ func (s *Service) write(ctx context.Context, target Target, root Root, normalize
 	if folder == "." {
 		folder = ""
 	}
-	if err = s.speaksUploads(ctx, access, root); err == nil {
-		_, err = access.prepareUpload(ctx, target, root, folder, nil)
-	}
-	if err != nil {
+	if _, err = access.prepareUpload(ctx, target, root, folder, nil); err != nil {
 		// Its sweep may still be removing files.
 		access.Cleanup(true)
 		return err

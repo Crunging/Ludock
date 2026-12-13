@@ -679,6 +679,20 @@ test("selecting several entries and deleting them", async ({ page, ownServer }) 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading")).toHaveText("Delete 2 items?");
   await expect(dialog.locator("li")).toHaveText(["2026-02.log", "2026-01.log"]);
+  // The second file becomes a folder while Delete is open. Nothing in the selection may go.
+  const replaced = join(folder, "2026-01.log");
+  rmSync(replaced);
+  mkdirSync(replaced);
+  writeFileSync(join(replaced, "saved.txt"), "keep");
+  await dialog.getByRole("button", { name: "Delete 2 items" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Refresh the folder");
+  expect(readFileSync(join(folder, "2026-02.log"), "utf8")).toBe("2026-02.log");
+  expect(readFileSync(join(replaced, "saved.txt"), "utf8")).toBe("keep");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(bar).toContainText("1 selected");
+  await page.getByRole("checkbox", { name: "Select 2026-01.log" }).check();
+  await bar.getByRole("button", { name: "Delete…" }).click();
   await dialog.getByRole("button", { name: "Delete 2 items" }).click();
   await expect(page.locator("#file-feedback")).toHaveText("Deleted 2 items.");
   expect(await page.locator(".file-row__name").allTextContents()).toEqual(["latest.log"]);

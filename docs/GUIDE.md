@@ -546,6 +546,8 @@ check the folder before making changes. Copy any unsaved text first.
   and `.mrpack`) into a new folder beside it. It never replaces anything.
 - **Select** picks several entries to download as one tar, move, or delete.
   When you sort or filter the list, only the entries still shown stay selected.
+  If a file becomes a folder while **Delete** is open, Ludock asks you to
+  refresh the list and choose again.
 - New files and folders, uploaded or unpacked, belong to the folder's owner
   and get the permissions a new file there would get, including what the
   folder's default ACL gives. In a folder its group can write to, the group

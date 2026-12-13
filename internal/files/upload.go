@@ -129,7 +129,7 @@ func (s *Service) UploadFiles(ctx context.Context, target Target, rootID, folder
 	if !slices.Contains(results, nil) {
 		return results, nil
 	}
-	access, err := s.Acquire(ctx, target, root, false, assertAccess)
+	access, err := s.acquireCurrentHelper(ctx, target, root, assertAccess)
 	if err == nil {
 		// Uploads have no size limit by default, so a file that would fill the
 		// disk is refused before anything is written; the helper checks each
@@ -141,9 +141,7 @@ func (s *Service) UploadFiles(ctx context.Context, target Target, rootID, folder
 			}
 		}
 		var space *helper.FileSpace
-		if err = s.speaksUploads(ctx, access, root); err == nil {
-			space, err = access.prepareUpload(ctx, target, root, normalized, names)
-		}
+		space, err = access.prepareUpload(ctx, target, root, normalized, names)
 		if err != nil {
 			// Its sweep may still be removing files.
 			access.Cleanup(true)
@@ -277,16 +275,6 @@ func validateUploadName(name string) error {
 		return errTooDeep
 	}
 	return nil
-}
-
-// speaksUploads confirms the helper speaks this backend's protocol.
-func (s *Service) speaksUploads(ctx context.Context, access *Access, root Root) error {
-	if s.Images == nil {
-		return nil
-	}
-	return s.Images.Speaks(func() ([]byte, error) {
-		return access.request(ctx, helper.FileRequest{Operation: "version", Root: root.Path}, nil, nil)
-	})
 }
 
 // fileList is a list of files as the helper reads it from stdin: its length,

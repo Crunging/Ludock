@@ -114,8 +114,8 @@ func TestPathsNeverLeaveTheRoot(t *testing.T) {
 		{Operation: "stat", Root: root, Path: "escape/secret"},
 		{Operation: "download", Root: root, Path: "escape/secret"},
 		{Operation: "list", Root: root, Path: "../outside"},
-		{Operation: "delete", Root: root, Path: "private/x", Blocked: []string{root + "/private"}},
-		{Operation: "delete", Root: root, Path: "", Blocked: nil},
+		{Operation: "delete", Root: root, Path: "private/x", DeleteTypes: []string{"file"}, Blocked: []string{root + "/private"}},
+		{Operation: "delete", Root: root, Path: "", DeleteTypes: []string{"directory"}, Blocked: nil},
 		{Operation: "rename", Root: root, Path: "world", Destination: "private/world", Blocked: []string{root + "/private"}},
 		{Operation: "check", Root: "/"},
 		{Operation: "check", Root: root + "/escape"},
@@ -141,13 +141,13 @@ func TestMutationsAndUploads(t *testing.T) {
 	if _, code := runFile(t, FileRequest{Operation: "rename", Root: root, Path: "world/new", Destination: "renamed"}, nil); code != 0 {
 		t.Fatal("rename")
 	}
-	if _, code := runFile(t, FileRequest{Operation: "delete", Root: root, Path: "escape"}, nil); code != 0 {
+	if _, code := runFile(t, FileRequest{Operation: "delete", Root: root, Path: "escape", DeleteTypes: []string{"symlink"}}, nil); code != 0 {
 		t.Fatal("delete symlink")
 	}
 	if _, err := os.Stat(filepath.Join(outside, "secret")); err != nil {
 		t.Fatal("symlink target deleted")
 	}
-	if _, code := runFile(t, FileRequest{Operation: "delete", Root: root, Path: "world"}, nil); code != 0 {
+	if _, code := runFile(t, FileRequest{Operation: "delete", Root: root, Path: "world", DeleteTypes: []string{"directory"}}, nil); code != 0 {
 		t.Fatal("delete tree")
 	}
 	// On FUSE or NFS, a file the game has open stays, under a hidden name,
@@ -160,8 +160,8 @@ func TestMutationsAndUploads(t *testing.T) {
 		return unix.Unlinkat(directory, name, flags)
 	}
 	defer func() { unlinkFile = unix.Unlinkat }()
-	for _, request := range []FileRequest{{Operation: "delete", Root: root, Path: "game"},
-		{Operation: "delete-paths", Root: root, Paths: []string{"game"}}} {
+	for _, request := range []FileRequest{{Operation: "delete", Root: root, Path: "game", DeleteTypes: []string{"directory"}},
+		{Operation: "delete-paths", Root: root, Paths: []string{"game"}, DeleteTypes: []string{"directory"}}} {
 		for _, name := range []string{"logs/latest.log", "logs/old.log.gz", "world/level.dat"} {
 			os.MkdirAll(filepath.Join(root, "game", filepath.Dir(name)), 0o755)
 			os.WriteFile(filepath.Join(root, "game", name), []byte(name), 0o644)
@@ -1502,15 +1502,15 @@ func TestReservedNamesStayOutOfFiles(t *testing.T) {
 		{Operation: "stat", Root: root, Path: stage + "/old/level.dat"},
 		{Operation: "space", Root: root, Path: stage},
 		{Operation: "download", Root: root, Path: stage + "/old"},
-		{Operation: "delete", Root: root, Path: stage},
-		{Operation: "delete", Root: root, Path: "world/.LUDOCK-unpack-x/part"},
+		{Operation: "delete", Root: root, Path: stage, DeleteTypes: []string{"directory"}},
+		{Operation: "delete", Root: root, Path: "world/.LUDOCK-unpack-x/part", DeleteTypes: []string{"file"}},
 		{Operation: "rename", Root: root, Path: stage, Destination: "kept"},
 		{Operation: "rename", Root: root, Path: "server.properties", Destination: ".ludock-restore-x"},
 		{Operation: "mkdir", Root: root, Path: ".Ludock-restore-x"},
 		{Operation: "upload", Root: root, Path: stage + "/old/level.dat", Size: &size, UploadID: id},
 		{Operation: "upload", Root: root, Path: ".ludock-x", Size: &size, UploadID: id},
 		{Operation: "unpack", Root: root, Path: stage + "/old/level.dat", UploadID: id, Reserve: &reserve},
-		{Operation: "delete-paths", Root: root, Paths: []string{"server.properties", stage}},
+		{Operation: "delete-paths", Root: root, Paths: []string{"server.properties", stage}, DeleteTypes: []string{"file", "directory"}},
 		{Operation: "download-paths", Root: root, Paths: []string{"server.properties", stage}},
 		{Operation: "move", Root: root, Paths: []string{stage}, Destination: "world"},
 		{Operation: "move", Root: root, Paths: []string{"server.properties"}, Destination: stage + "/old"},
@@ -1528,8 +1528,8 @@ func TestReservedNamesStayOutOfFiles(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, "world", "region", stage, "old"), 0o700)
 	os.WriteFile(filepath.Join(root, "world", "region", stage, "old", "level.dat"), []byte("previous"), 0o644)
 	for _, request := range []FileRequest{
-		{Operation: "delete", Root: root, Path: "world"},
-		{Operation: "delete-paths", Root: root, Paths: []string{"server.properties", "world"}},
+		{Operation: "delete", Root: root, Path: "world", DeleteTypes: []string{"directory"}},
+		{Operation: "delete-paths", Root: root, Paths: []string{"server.properties", "world"}, DeleteTypes: []string{"file", "directory"}},
 		{Operation: "rename", Root: root, Path: "world", Destination: "renamed"},
 		{Operation: "move", Root: root, Paths: []string{"world"}, Destination: "private"},
 	} {
@@ -1541,7 +1541,7 @@ func TestReservedNamesStayOutOfFiles(t *testing.T) {
 		t.Fatal("a stage below the top changed")
 	}
 	os.MkdirAll(filepath.Join(root, "private", ".ludock-unpack-y"), 0o700)
-	if _, code := runFile(t, FileRequest{Operation: "delete", Root: root, Path: "private"}, nil); code != 0 {
+	if _, code := runFile(t, FileRequest{Operation: "delete", Root: root, Path: "private", DeleteTypes: []string{"directory"}}, nil); code != 0 {
 		t.Fatal("refused a folder holding an unpack's leftovers", code)
 	}
 	os.MkdirAll(filepath.Join(root, "private"), 0o755)
@@ -1595,9 +1595,9 @@ func TestChangesNeverCrossAMount(t *testing.T) {
 		t.Fatal(err)
 	}
 	requests := map[string]FileRequest{
-		"delete the folder":  {Operation: "delete", Root: root, Path: "world"},
-		"delete the mount":   {Operation: "delete", Root: root, Path: "world/mods"},
-		"delete a selection": {Operation: "delete-paths", Root: root, Paths: []string{"server.properties", "world"}},
+		"delete the folder":  {Operation: "delete", Root: root, Path: "world", DeleteTypes: []string{"directory"}},
+		"delete the mount":   {Operation: "delete", Root: root, Path: "world/mods", DeleteTypes: []string{"directory"}},
+		"delete a selection": {Operation: "delete-paths", Root: root, Paths: []string{"server.properties", "world"}, DeleteTypes: []string{"file", "directory"}},
 		"rename the folder":  {Operation: "rename", Root: root, Path: "world", Destination: "renamed"},
 		"rename the mount":   {Operation: "rename", Root: root, Path: "world/mods", Destination: "world/plugins"},
 		"move the folder":    {Operation: "move", Root: root, Paths: []string{"world"}, Destination: "private"},
@@ -1694,13 +1694,13 @@ func TestExclusionsHoldByIdentity(t *testing.T) {
 		{Operation: "upload", Path: "MODS/new.txt", Size: &size, UploadID: id},
 		{Operation: "upload-prepare", List: true, Path: "MODS"},
 		{Operation: "mkdir", Path: "MODS/new"},
-		{Operation: "delete", Path: "MODS"},
+		{Operation: "delete", Path: "MODS", DeleteTypes: []string{"directory"}},
 		{Operation: "rename", Path: "MODS", Destination: "other"},
 		// A folder that holds one can't be taken as a whole either.
-		{Operation: "delete", Path: "A"},
+		{Operation: "delete", Path: "A", DeleteTypes: []string{"directory"}},
 		{Operation: "download", Path: "A"},
 		{Operation: "move", Paths: []string{"A"}, Destination: "world"},
-		{Operation: "delete-paths", Paths: []string{"A"}},
+		{Operation: "delete-paths", Paths: []string{"A"}, DeleteTypes: []string{"directory"}},
 	} {
 		swap("MODS A", "mods a")
 		request.Root, request.Blocked = root, blocked
@@ -1770,7 +1770,7 @@ func TestExclusionsHoldByIdentity(t *testing.T) {
 		{Operation: "download", Path: "B/missing/hidden.txt"},
 		{Operation: "upload", Path: "B/missing/new.txt", Size: &size, UploadID: id},
 		{Operation: "mkdir", Path: "B/missing/new"},
-		{Operation: "delete", Path: "B/missing"},
+		{Operation: "delete", Path: "B/missing", DeleteTypes: []string{"directory"}},
 		{Operation: "rename", Path: "B/missing", Destination: "B/other"},
 	} {
 		os.Rename(filepath.Join(root, "B", "missing"), filepath.Join(root, "parked"))
@@ -1809,7 +1809,7 @@ func TestExclusionsHoldByIdentity(t *testing.T) {
 		os.Rename(filepath.Join(root, "e"), filepath.Join(root, "e-old"))
 		os.MkdirAll(filepath.Join(root, "e", "f"), 0o755)
 	}
-	for _, request := range []FileRequest{{Operation: "rename", Path: "e", Destination: "x"}, {Operation: "delete", Path: "e"}} {
+	for _, request := range []FileRequest{{Operation: "rename", Path: "e", Destination: "x"}, {Operation: "delete", Path: "e", DeleteTypes: []string{"directory"}}} {
 		request.Root, request.Blocked = root, []string{root + "//e/f/missing"}
 		if _, code := runFile(t, request, nil); code == 0 {
 			t.Error(request.Operation, "took a folder now on the way to an exclusion")

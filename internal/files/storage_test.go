@@ -720,7 +720,7 @@ func TestUploadFoldersFollowAccess(t *testing.T) {
 // A batch's folders have practical bounds: a file too deep is refused on
 // its own, and a batch in too many folders as a whole, before anything is
 // made. A folder is made only for a file that fits on its disk, and a helper
-// older than the backend's upload protocol is refused before any upload.
+// with an older protocol is refused before an upload, edit or delete.
 func TestUploadFolderLimits(t *testing.T) {
 	f := setup(t)
 	deep := strings.Repeat("d/", helper.UploadDepth+1) + "deep.txt"
@@ -776,14 +776,13 @@ func TestUploadFolderLimits(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.data, "room")); !os.IsNotExist(err) {
 		t.Fatal("made folders for a file that doesn't fit", err)
 	}
-	// An older helper, chosen with LUDOCK_HELPER_IMAGE, doesn't know the
-	// question; asked once per image, it is never driven.
+	// Version 4 accepts a delete but ignores the selected entry types.
 	f.service.Images.Configured = "ghcr.io/crunging/ludock@sha256:" + strings.Repeat("c", 64)
 	f.engine.AddImage(f.service.Images.Configured)
-	f.engine.RunHelpers(func(_ *fakedocker.Container, _, args []string, _ *bufio.Reader, _, stderr func([]byte)) (int, bool) {
+	f.engine.RunHelpers(func(_ *fakedocker.Container, _, args []string, _ *bufio.Reader, stdout, _ func([]byte)) (int, bool) {
 		if len(args) > 1 && strings.Contains(args[1], `"operation":"version"`) {
-			stderr([]byte(helper.FileFailure))
-			return 1, true
+			stdout([]byte(`{"version":4}`))
+			return 0, true
 		}
 		return 0, false
 	})
@@ -803,8 +802,14 @@ func TestUploadFolderLimits(t *testing.T) {
 	if err := f.service.Save(ctx, f.target, f.root, "eula.txt", []byte("eula=true\n"), preview.Version, nil); !errors.Is(err, launch.ErrHelperOutdated) {
 		t.Fatal(err)
 	}
+	if err := f.service.Delete(ctx, f.target, f.root, "eula.txt", "file", nil); !errors.Is(err, launch.ErrHelperOutdated) {
+		t.Fatal(err)
+	}
+	if err := f.service.DeleteSelection(ctx, f.target, f.root, "", []string{"eula.txt"}, []string{"file"}, nil); !errors.Is(err, launch.ErrHelperOutdated) {
+		t.Fatal(err)
+	}
 	if data, _ := os.ReadFile(filepath.Join(f.data, "eula.txt")); string(data) != "eula=false\n" {
-		t.Fatal("an older helper saved a file:", string(data))
+		t.Fatal("an older helper changed a file:", string(data))
 	}
 }
 

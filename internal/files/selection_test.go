@@ -63,7 +63,7 @@ func TestSelectionRefusesForgedRequests(t *testing.T) {
 		{"mkdir", func(name string) error { return service.Mkdir(ctx, target, root, folder, name, nil) }},
 		{"rename", func(name string) error { return service.Rename(ctx, target, root, folder+"/old", name, nil) }},
 		{"selection", func(name string) error {
-			return service.DeleteSelection(ctx, target, root, folder, []string{name}, nil)
+			return service.DeleteSelection(ctx, target, root, folder, []string{name}, []string{"file"}, nil)
 		}},
 		{"move", func(name string) error { return service.Move(ctx, target, root, "logs", []string{name}, folder, nil) }},
 		{"upload", func(name string) error {

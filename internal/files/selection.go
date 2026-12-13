@@ -73,16 +73,19 @@ func selectionPaths(normalized string, names []string) ([]string, error) {
 }
 
 // DeleteSelection removes entries of one folder, after checking them all.
-func (s *Service) DeleteSelection(ctx context.Context, target Target, rootID, folder string, names []string, assertAccess func() error) error {
+func (s *Service) DeleteSelection(ctx context.Context, target Target, rootID, folder string, names, types []string, assertAccess func() error) error {
+	if len(types) == 0 || len(types) != len(names) || slices.ContainsFunc(types, invalidDeleteType) {
+		return launch.ErrTypeChanged
+	}
 	root, normalized, _, err := selection(target, rootID, folder, names)
 	if err != nil {
 		return err
 	}
-	access, err := s.Acquire(ctx, target, root, false, assertAccess)
+	access, err := s.acquireCurrentHelper(ctx, target, root, assertAccess)
 	if err != nil {
 		return err
 	}
-	_, err = access.request(ctx, helper.FileRequest{Operation: "delete-paths", Root: root.Path, Path: normalized, Paths: names}, nil, nil)
+	_, err = access.request(ctx, helper.FileRequest{Operation: "delete-paths", Root: root.Path, Path: normalized, Paths: names, DeleteTypes: types}, nil, nil)
 	access.Cleanup(err != nil)
 	return err
 }
