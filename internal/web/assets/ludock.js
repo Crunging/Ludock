@@ -823,10 +823,11 @@
     if (!panel.isConnected) return;
     var live = document.getElementById("detail-live")?.dataset;
     if (!live?.serverActions) return;
-    // The backup list and folder follow replacements. Keep and Restore
-    // forms omit the revision here so an edit stays on the original form.
+    // Show more can see a replacement before the header does. Keep and
+    // Restore forms omit the revision here so a draft stays on its original form.
     var revision = panel.dataset.backupRevision;
-    if (live.serverActions === panel.dataset.serverActions && (!revision || revision === live.backupRevision)) return;
+    var newer = revision && Number(live.backupRevision) > Number(revision);
+    if (!newer && live.serverActions === panel.dataset.serverActions) return;
     // Don't chase a stale header if the panel already refreshed for it.
     var actions = live.serverActions + "/" + (live.backupRevision || "");
     if (requested === actions) return;
