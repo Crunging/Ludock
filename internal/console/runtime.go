@@ -919,25 +919,30 @@ func (r *Runtime) networkHelper(ctx context.Context, containerID string, request
 		if decodeErr != nil {
 			return helperReply{}, failure(errors.New("invalid console helper response"))
 		}
-		assertAccess := access.read
 		if record.Type == "authorize" {
-			assertAccess = access.write
-		}
-		if err := check(assertAccess); err != nil {
-			return helperReply{}, failure(err)
-		}
-		switch {
-		case record.Type == "authorize":
-			if _, err := conn.Write([]byte("{\"type\":\"authorized\"}\n")); err != nil {
+			answer := "{\"type\":\"authorized\"}\n"
+			if err := check(access.write); err != nil {
+				if access.read != nil || ctx.Err() != nil {
+					return helperReply{}, failure(err)
+				}
+				// Telnet asks to write "exit" after delivering a broadcast.
+				// Refuse the write but let the helper report delivery.
+				answer = "{\"type\":\"denied\"}\n"
+			}
+			if _, err := conn.Write([]byte(answer)); err != nil {
 				return helperReply{}, failure(errors.New("game console command failed"))
 			}
-		case record.Type == "result" && (record.Response != nil || record.Status != nil):
-			if record.Response != nil && len(*record.Response) > netconsole.MaxBytes+65536 {
-				return helperReply{}, failure(errLimited)
-			}
-			return helperReply{Response: record.Response, Status: record.Status}, nil
-		default:
+			continue
+		}
+		if err := check(access.read); err != nil {
+			return helperReply{}, failure(err)
+		}
+		if record.Type != "result" || (record.Response == nil && record.Status == nil) {
 			return helperReply{}, failure(errors.New("game console command failed"))
 		}
+		if record.Response != nil && len(*record.Response) > netconsole.MaxBytes+65536 {
+			return helperReply{}, failure(errLimited)
+		}
+		return helperReply{Response: record.Response, Status: record.Status}, nil
 	}
 }

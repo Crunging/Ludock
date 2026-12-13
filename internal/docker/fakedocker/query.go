@@ -26,7 +26,7 @@ func (e *Engine) ServeMinecraftStatus(status GameStatus) (int, error) {
 // ServeMinecraftPlayers is ServeMinecraftStatus with a player sample, as
 // the real game sends: names, each with a UUID derived from it.
 func (e *Engine) ServeMinecraftPlayers(status func() (sample []string, online, capacity int, ok bool)) (int, error) {
-	return e.serveGameTCP(func(conn net.Conn) {
+	return e.ServeGameTCP(func(conn net.Conn) {
 		conn.SetDeadline(time.Now().Add(gamequery.Timeout + time.Second))
 		// The handshake and status request, whose exact bytes don't matter.
 		if _, err := conn.Read(make([]byte, 512)); err != nil {

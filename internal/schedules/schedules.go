@@ -80,8 +80,8 @@ func missed(nonexistent bool) error {
 	return apperr.New("SCHEDULE_MISSED", 409, "Missed: Ludock was not running at the scheduled time")
 }
 
-// Broadcaster sends a console command for countdown warnings. assertAccess
-// runs while the command is in progress; ctx ends it.
+// Broadcaster checks assertAccess before each write. A later refusal
+// doesn't undo a warning the game already accepted.
 type Broadcaster interface {
 	Broadcast(ctx context.Context, server *servers.Context, command string, assertAccess func() error) error
 }

@@ -89,8 +89,8 @@ test("pausing a scheduled restart tells the players who heard its warning", asyn
   const form = await restartForm(page, ownServer.name);
   await form.getByLabel("Wait until no one is online").uncheck();
   await form.getByLabel("Warning lead times (minutes)").fill("2");
-  // The form drops seconds. A run 90–150 seconds away gives the scheduler
-  // at least two 15-second ticks to send the two-minute warning.
+  // The form drops seconds. A run 90–150 seconds away leaves at least
+  // 30 seconds of the two-minute warning window when filling the form.
   const row = await scheduleOnce(page, form, new Date(Date.now() + 150_000));
   await expect(row).toContainText("Warns players 2 minutes before");
   const logs = await page.context().newPage();
