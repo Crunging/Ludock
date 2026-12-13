@@ -54,8 +54,12 @@ async function update(page, server) {
 // setup: Ludock recreates the container through Docker alone.
 test("updating a server's image, then finding it current", async ({ page, ownServer }) => {
   await registry(ownServer.image, { id: "sha256:" + "1".repeat(64) });
-  await dockerAction(ownServer.container, "stop");
+  // A brief run between crashes has nobody to warn. The game recovers
+  // while the owner is reading the update form.
+  await fake("/fake/crashloop", { container: ownServer.container });
   await openServer(page, ownServer.name);
+  await expect(page.locator("#detail-live .server-state")).toContainText("Keeps restarting");
+  await fake("/fake/crashloop", { container: ownServer.container, run: "1" });
   await page.locator(".section-tabs").getByRole("link", { name: "Update" }).click();
   // Not checked yet, nothing says an update is waiting.
   await expect(page.locator("#image-check")).toContainText("Ludock hasn’t checked the registry for a newer image yet.");
@@ -69,6 +73,7 @@ test("updating a server's image, then finding it current", async ({ page, ownSer
   await expect(form.getByLabel("Update even if the image is already up to date")).toBeHidden();
   const warn = form.getByLabel("Warn players and wait 1 minute");
   await expect(warn).toBeHidden();
+  await dockerAction(ownServer.container, "stop");
   await dockerAction(ownServer.container, "start");
   await expect(warn).toBeVisible();
   await expect(warn).toBeChecked();

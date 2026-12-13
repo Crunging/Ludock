@@ -91,7 +91,7 @@ func (s *Server) detail(r *http.Request, request *Request, id, tab string, optio
 		d.Tab = tab
 	}
 	if d.Tab == "backups" || d.Tab == "update" {
-		d.PlayerWarning = playerWarning(view.Container)
+		d.PlayerWarning = s.playerWarning(ctx, id, view.Container)
 	}
 	return d, nil
 }

@@ -25,7 +25,12 @@ import (
 	"github.com/Crunging/Ludock/internal/web/views"
 )
 
-func playerWarning(c servers.Container) views.PlayerWarning {
+func (s *Server) playerWarning(ctx context.Context, id string, c servers.Container) views.PlayerWarning {
+	// Docker reports running between crashes. The first exit dates the
+	// loop, so an older form yields to it and a later recovery wins.
+	if s.App.Servers.Restarting(ctx, id, c) {
+		return views.PlayerWarning{StateSince: c.DownSince}
+	}
 	return views.PlayerWarning{Running: c.State == "running", Warn: warnOffer(c), StateSince: c.StateSince}
 }
 
@@ -216,7 +221,7 @@ func (s *Server) backupPreflight(w http.ResponseWriter, r *http.Request, request
 	}
 	view := views.ReadinessView{ServerID: id, Admin: request.User().Role == db.RoleAdmin}
 	if err == nil {
-		view.ServerName, view.PlayerWarning = resolved.Container.DisplayName, playerWarning(resolved.Container)
+		view.ServerName, view.PlayerWarning = resolved.Container.DisplayName, s.playerWarning(r.Context(), id, resolved.Container)
 		// Asked again, a mount found earlier is looked for at the next backup.
 		if r.URL.Query().Has("again") {
 			s.App.Backups.ForgetHostMount(resolved.Logical.ID)
@@ -542,7 +547,7 @@ func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Re
 		result.UpdatesOnStart = result.UpdatesOnStart && !resolved.Container.Refuses(ops.KindRestart)
 		if _, err = s.recheckAdminCapability(r, request, id, capability); err == nil {
 			u.Capability = &result
-			u.PlayerWarning = playerWarning(resolved.Container)
+			u.PlayerWarning = s.playerWarning(r.Context(), id, resolved.Container)
 			u.ChecksOff = !s.App.Checks.Enabled(r.Context())
 			u.Check = s.App.Checks.Status(r.Context(), id, resolved.Container.ID)
 		}

@@ -105,8 +105,7 @@
     return new Promise(function (resolve) { showConfirm(dialog, request, resolve); });
   };
 
-  // Either response can arrive first. Zero means the time is unknown,
-  // as when Docker reports that the game is restarting.
+  // Either response can arrive first. Zero means the time is unknown.
   function playerStatus(controls) {
     var live = document.querySelector("#detail-live[data-disconnect]");
     if (live && Number(live.dataset.stateSince) >= Number(controls.dataset.stateSince)) return live;
@@ -122,7 +121,7 @@
     if (note) {
       note.hidden = !message;
       note.textContent = message;
-    } else {
+    } else if (form.dataset.updateDetail != null) {
       form.dataset.confirmDetail = (message ? message + " " : "") + form.dataset.updateDetail;
     }
   });
