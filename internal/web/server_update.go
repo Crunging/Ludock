@@ -12,7 +12,6 @@ import (
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/games"
-	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/jobs"
 	"github.com/Crunging/Ludock/internal/ops"
 	"github.com/Crunging/Ludock/internal/servers"
@@ -34,8 +33,7 @@ func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Re
 	view := &d.Row.Server
 	u := views.UpdateView{ServerID: id, ServerName: view.DisplayName, CanBackup: canBeBackedUp(view) && can(view, authz.BackupsCreate) && !d.UndoBlocked,
 		NoData: view.NoDataFolders && view.FolderProblem == nil, BackupBlocked: view.BackupProblem != nil,
-		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable || d.UndoBlocked, Gone: view.BindingStatus == identity.StatusMissing && !d.DiscoveryUnavailable,
-		Active: view.ActiveOperation != nil, Recreate: r.URL.Query().Get("recreate") == "1",
+		DataActions: d.DataActions, Recreate: r.URL.Query().Get("recreate") == "1",
 		DeletedOnStop: view.Refuses(ops.KindUpdate), Removed: d.Removed, UnrecognizedImage: view.UnrecognizedImage}
 	if err == nil && view.BindingRevision == resolved.Logical.BindingRevision {
 		result := s.App.Updates.Capability(r.Context(), resolved, func() bool {

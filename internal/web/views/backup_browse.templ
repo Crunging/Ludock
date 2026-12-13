@@ -22,10 +22,10 @@ type BackupBrowser struct {
 	Total, Limit    int
 	Error           string
 	CanRestore      bool
-	RestorePaused   bool
 	WithoutBackup   bool
 	Fit             backups.Fit
 	BindingRevision int64
+	DataActions
 	PlayerWarning
 }
 
@@ -112,9 +112,9 @@ templ BackupBrowserView(b BackupBrowser) {
 		data-backup-disconnect={ DisconnectNote(b.Running) }
 		data-state-since={ strconv.FormatInt(b.StateSince, 10) }
 		if b.Error == "" {
-			data-restore-paused={ boolText(b.RestorePaused) }
+			data-server-actions={ b.state() }
 			hx-get={ b.listingURL(b.Limit) }
-			hx-trigger="restore-changed"
+			hx-trigger="actions-changed"
 			hx-swap="outerMorph"
 			hx-sync="this:drop"
 		}

@@ -812,17 +812,18 @@
     });
   });
 
-  // Show more and the live header can arrive in either order. Wait for
-  // htmx to release the folder before asking it to refresh restore options.
-  document.addEventListener("htmx:after:swap", function (event) {
+  // A panel can finish loading after the header changed. Compare what's
+  // on screen even after a 304, since a dialog can defer the panel swap.
+  document.addEventListener("htmx:finally:request", function (event) {
     var ctx = event.detail.ctx, id = ctx.target?.id;
-    if (id !== "detail-live" && id !== "backup-browser") return;
-    if (ctx.sourceEvent?.type === "restore-changed") return;
-    var folder = document.querySelector("#backup-browser[data-restore-paused]");
-    var live = document.querySelector("#detail-live[data-restore-paused]");
-    if (folder && live && folder.dataset.restorePaused !== live.dataset.restorePaused) {
-      setTimeout(function () { if (folder.isConnected) htmx.trigger(folder, "restore-changed"); });
-    }
+    if (id !== "detail-live" && id !== "backups-tab" && id !== "update-panel" && id !== "backup-browser") return;
+    var state = document.getElementById("detail-live")?.dataset.serverActions;
+    // Don't chase a stale header if the panel already refreshed for it.
+    if (!state || ctx.sourceEvent?.detail?.actions === state) return;
+    var panel = document.querySelector(".section-tab-panel [data-server-actions]");
+    if (!panel || state === panel.dataset.serverActions) return;
+    // Show more still holds the folder until htmx releases its request.
+    setTimeout(function () { if (panel.isConnected) htmx.trigger(panel, "actions-changed", { actions: state }); });
   });
 
   // Disabling Show more while it loads sends keyboard focus back to the page.

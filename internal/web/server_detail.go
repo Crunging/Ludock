@@ -88,9 +88,19 @@ func (s *Server) detail(r *http.Request, request *Request, id, tab string, optio
 		d.Tab = tab
 	}
 	if d.Tab == "backups" || d.Tab == "update" {
+		d.DataActions = dataActions(snapshot, d.UndoBlocked)
 		d.PlayerWarning = s.playerWarning(ctx, id, view.Container)
 	}
 	return d, nil
+}
+
+func dataActions(snapshot *servers.Snapshot, undoBlocked bool) views.DataActions {
+	view := snapshot.Server
+	return views.DataActions{
+		Busy:    view.ActiveOperation != nil,
+		Blocked: view.BindingStatus != identity.StatusActive || snapshot.DiscoveryUnavailable || undoBlocked,
+		Gone:    view.BindingStatus == identity.StatusMissing && !snapshot.DiscoveryUnavailable,
+	}
 }
 
 // undoBlocked reports a restore that stopped partway and that Ludock refuses
@@ -294,8 +304,7 @@ func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Req
 	server := &d.Row.Server
 	was := query.Get("active")
 	ended := was != "" && (server.ActiveOperation == nil || server.ActiveOperation.ID != was)
-	// A blocked undo also pauses actions on Backups and Update.
-	if ended || (query.Has("blocked") && query.Get("blocked") != strconv.FormatBool(d.UndoBlocked)) {
+	if ended {
 		w.Header().Set("HX-Trigger", "operation-finished")
 	}
 	// Replace the progress panel with its result in this response. An older
