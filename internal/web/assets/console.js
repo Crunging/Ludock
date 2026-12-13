@@ -147,6 +147,7 @@
   function ready() { return state === "connected" && verified && !accessDenied && running && mode !== "logs"; }
   function updateControls(edit) {
     if (sendButton && input) {
+      if (edit) setFeedback("");
       var command = window.ludockCommandDraft(input, edit);
       sendButton.disabled = !ready() || !command;
     }
@@ -283,7 +284,6 @@
     input.addEventListener("paste", updateControls);
     input.addEventListener("input", function (event) {
       cursor = null;
-      setFeedback("");
       updateControls(event);
     });
     // Up and Down step through commands sent on this page, keeping the draft.
