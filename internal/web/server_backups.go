@@ -12,7 +12,6 @@ import (
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/backups"
 	"github.com/Crunging/Ludock/internal/db"
-	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/jobs"
 	"github.com/Crunging/Ludock/internal/ops"
 	"github.com/Crunging/Ludock/internal/servers"
@@ -26,8 +25,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 	b := views.BackupsView{ServerID: view.ID, ServerName: view.DisplayName, Admin: d.Admin,
 		CanRead: can(view, authz.BackupsRead), CanCreate: can(view, authz.BackupsCreate),
 		CanRestore: can(view, authz.BackupsRestore), CanDelete: can(view, authz.BackupsDelete),
-		Blocked: view.BindingStatus != "active" || d.DiscoveryUnavailable || d.UndoBlocked, Gone: view.BindingStatus == identity.StatusMissing && !d.DiscoveryUnavailable,
-		Active: view.ActiveOperation != nil, LatestBackup: view.LatestBackup, NoData: view.NoDataFolders && view.FolderProblem == nil, BindingRevision: view.BindingRevision,
+		DataActions: d.DataActions, LatestBackup: view.LatestBackup, NoData: view.NoDataFolders && view.FolderProblem == nil, BindingRevision: view.BindingRevision,
 		PlayerWarning: d.PlayerWarning, DeletedOnStop: view.AutoRemove}
 	if view.Refuses(ops.KindBackup) || d.UndoBlocked {
 		b.CanCreate = false
@@ -39,8 +37,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 	// progress panel would take the reader out of the folder.
 	if id := r.URL.Query().Get("browse"); id != "" && b.Admin && b.CanRead {
 		b.Browse = s.backupBrowser(r, view.ID, id, s.archiveAccess(r.Context(), request, view.ID))
-		b.Browse.RestorePaused = b.Active || d.UndoBlocked
-		b.Browse.CanRestore = !b.Browse.RestorePaused && restoreOffered(view, d.DiscoveryUnavailable)
+		b.Browse.DataActions = b.DataActions
 		b.Browse.PlayerWarning = b.PlayerWarning
 		s.fitBrowser(r.Context(), view, b.Browse)
 		return b
@@ -71,7 +68,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 			if backup.State != "complete" {
 				continue
 			}
-			if backup.ID == restore && b.CanRestore && restoreOffered(view, d.DiscoveryUnavailable) && b.Fits[backup.ID].Refusal == "" && !backup.Missing && !backup.CopyAway {
+			if backup.ID == restore && b.CanRestore && b.Ready() && b.Fits[backup.ID].Refusal == "" && !backup.Missing && !backup.CopyAway {
 				b.Restore = backup
 				b.SetAside = s.setAside(r, request, view.ID)
 			}

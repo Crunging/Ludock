@@ -186,20 +186,11 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   await expect(page).toHaveURL(/\?tab=backups$/);
-  // The backup appears once the restart has taken it.
-  await expect(async () => {
-    await page.reload();
-    await expect(rows).toHaveCount(2, { timeout: 1_000 });
-  }).toPass({ timeout: 45_000 });
+  await expect(rows).toHaveCount(2, { timeout: 45_000 });
+  await expect(page.locator("#create-backup")).toBeEnabled();
 
-  // With the server's container gone, its backups stay within reach: an
-  // administrator can still download and delete them, and nothing offers a
-  // new backup or a restore.
   await fake("/fake/remove", { container: ownServer.container });
-  await expect(async () => {
-    await page.reload();
-    await expect(page.locator("main")).toContainText("Its backups stay here until you delete them.", { timeout: 1_000 });
-  }).toPass({ timeout: 30_000 });
+  await expect(page.locator("#backups-tab")).toContainText("Its backups stay here until you delete them.", { timeout: 30_000 });
   await expect(rows).toHaveCount(2);
   await expect(page.locator("#create-backup")).toHaveCount(0);
   await expect(rows.getByRole("link", { name: "Restore…" })).toHaveCount(0);

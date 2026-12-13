@@ -22,9 +22,6 @@ type BackupsView struct {
 	CanRead, CanCreate   bool
 	CanRestore           bool
 	CanDelete            bool
-	Blocked              bool
-	Gone                 bool
-	Active               bool
 	NoData               bool
 	DeletedOnStop        bool
 	LatestBackup         *servers.BackupSummary
@@ -39,6 +36,7 @@ type BackupsView struct {
 	BindingRevision int64
 	Keep            *backups.Backup
 	Browse          *BackupBrowser
+	DataActions
 	PlayerWarning
 	// A later success clears LastFailed.
 	LastFailed *ops.Job
@@ -87,9 +85,10 @@ templ BackupsTab(b BackupsView) {
 	<div
 		id="backups-tab"
 		if b.Browse == nil {
+			data-server-actions={ b.state() }
 			hx-get={ string(detailURL(b.ServerID, "tab=backups")) }
 			hx-select="#backups-tab"
-			hx-trigger="operation-finished from:document"
+			hx-trigger="operation-finished from:document, actions-changed"
 			hx-swap="outerHTML"
 		}
 	>
@@ -128,7 +127,7 @@ templ backupsTabBody(b BackupsView) {
 			<a class="text-link" href={ templ.SafeURL("/servers/" + b.ServerID + "?tab=activity&operation=" + failed.ID) }>See what happened</a>
 		</p>
 	}
-	if b.CanCreate && !b.NoData && !b.Blocked && !b.Active {
+	if b.CanCreate && !b.NoData && b.Ready() {
 		<div id="backup-readiness" hx-get={ "/fragments/servers/" + b.ServerID + "/backups/preflight" } hx-trigger="load" hx-swap="outerHTML"></div>
 	}
 	if !b.archives() {
@@ -361,7 +360,7 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 		<td>
 			<div class="inline-actions backup-row__actions">
 				if readable && b.CanRestore && b.Fits[backup.ID].Refusal == "" {
-					if !b.Blocked && !b.Active {
+					if b.Ready() {
 						<a class="secondary-btn" href={ detailURL(b.ServerID, "tab=backups&restore="+backup.ID) } { inPage()... }>Restore…</a>
 					} else {
 						<button class="secondary-btn" type="button" disabled>Restore…</button>
@@ -383,7 +382,7 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 							<button
 								class="action-menu__action"
 								type="button"
-								disabled?={ b.Active }
+								disabled?={ b.Busy }
 								hx-post={ "/servers/" + b.ServerID + "/backups/" + backup.ID + "/check" }
 								hx-target="#detail-status"
 								hx-confirm="Check this backup?"
@@ -410,7 +409,7 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 						<button
 							class="action-menu__action action-menu__action--danger"
 							type="button"
-							disabled?={ !b.CanDelete || b.Active || kept }
+							disabled?={ !b.CanDelete || b.Busy || kept }
 							if kept {
 								title="Release this backup before deleting it"
 							}

@@ -11,15 +11,15 @@ type UpdateView struct {
 	CanBackup            bool
 	NoData               bool
 	BackupBlocked        bool
-	Blocked, Active      bool
 	// Gone means missing in Docker. Removed means an admin removed it from Ludock.
-	Gone, Removed     bool
+	Removed           bool
 	UnrecognizedImage bool
 	Recreate          bool
 	Capability        *update.Capability
 	BindingRevision   int64
 	Check             *update.CheckStatus
 	ChecksOff         bool
+	DataActions
 	PlayerWarning
 	DeletedOnStop bool
 }
@@ -31,7 +31,13 @@ templ UpdateTab(serverID string, recreate bool) {
 }
 
 templ UpdatePanel(u UpdateView) {
-	<div id="update-panel" hx-get={ "/fragments/servers/" + u.ServerID + "/update" + map[bool]string{true: "?recreate=1"}[u.Recreate] } hx-trigger="operation-finished from:document, image-checked from:document" hx-swap="outerHTML">
+	<div
+		id="update-panel"
+		data-server-actions={ u.state() }
+		hx-get={ "/fragments/servers/" + u.ServerID + "/update" + map[bool]string{true: "?recreate=1"}[u.Recreate] }
+		hx-trigger="operation-finished from:document, image-checked from:document, actions-changed"
+		hx-swap="outerHTML"
+	>
 		if u.Removed {
 			<p role="status">This server was removed from Ludock, so it can’t be updated.</p>
 		} else if u.UnrecognizedImage {
@@ -209,7 +215,7 @@ templ UpdateForm(u UpdateView) {
 			</div>
 		</details>
 		<div id="update-status" aria-live="polite"></div>
-		<button class="primary-btn" type="submit" disabled?={ u.Blocked || u.Active } data-busy-label="Working…">{ capability.ActionLabel }</button>
+		<button class="primary-btn" type="submit" disabled?={ !u.Ready() } data-busy-label="Working…">{ capability.ActionLabel }</button>
 	</form>
 }
 

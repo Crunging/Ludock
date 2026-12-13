@@ -250,8 +250,6 @@ func TestLiveHeaderAnnouncesFinishedWork(t *testing.T) {
 		return response.Body.String()
 	}
 	live("tab=backups", "")
-	live("tab=backups&blocked=false", "")
-	live("tab=backups&blocked=true", "operation-finished")
 	if response := p.action("/servers/"+p.server+"/backups", p.admin, nil); response.StatusCode != http.StatusOK {
 		t.Fatal(response.StatusCode)
 	}

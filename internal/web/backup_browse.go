@@ -69,7 +69,7 @@ func (s *Server) backupBrowser(r *http.Request, serverID, backupID string, check
 }
 
 func (s *Server) fitBrowser(ctx context.Context, view *servers.View, browser *views.BackupBrowser) {
-	if !browser.CanRestore || browser.Backup.ID == "" {
+	if browser.Backup.ID == "" || !browser.Ready() || !can(view, authz.BackupsRestore) || view.Refuses(ops.KindRestore) {
 		return
 	}
 	browser.Fit = s.backupFits(ctx, view, []backups.Backup{browser.Backup})[browser.Backup.ID]
@@ -97,8 +97,7 @@ func (s *Server) backupFolder(w http.ResponseWriter, r *http.Request, request *R
 		return
 	}
 	browser := s.backupBrowser(r, id, r.PathValue("backup"), s.archiveAccess(r.Context(), request, id))
-	browser.RestorePaused = snapshot.Server.ActiveOperation != nil || s.undoBlocked(r.Context(), id)
-	browser.CanRestore = !browser.RestorePaused && restoreOffered(snapshot.Server, snapshot.DiscoveryUnavailable)
+	browser.DataActions = dataActions(snapshot, snapshot.Server.ActiveOperation == nil && s.undoBlocked(r.Context(), id))
 	browser.PlayerWarning = s.playerWarning(r.Context(), id, snapshot.Server.Container)
 	s.fitBrowser(r.Context(), snapshot.Server, browser)
 	// Tabs opened before the upgrade swap just the rows.
@@ -224,9 +223,4 @@ func restoreItemInput(backup *backups.Backup, root, item string) (map[string]any
 		return nil, apperr.New("UNSAFE_PATH", http.StatusBadRequest, "That path isn’t allowed.")
 	}
 	return map[string]any{"root": root, "item": item}, nil
-}
-
-// restoreOffered is whether the backups tab offers restores for a server.
-func restoreOffered(view *servers.View, discoveryUnavailable bool) bool {
-	return can(view, authz.BackupsRestore) && !view.Refuses(ops.KindRestore) && view.BindingStatus == "active" && !discoveryUnavailable && view.ActiveOperation == nil
 }

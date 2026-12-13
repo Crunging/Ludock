@@ -57,6 +57,7 @@ type ServerDetail struct {
 	Now             int64
 	Activity        ActivityView
 	Backups         BackupsView
+	DataActions     DataActions
 	PlayerWarning   PlayerWarning
 	Schedules       SchedulesView
 	// Recreate opens the update tab with "Update even if the image is already up to date" ticked.
@@ -68,6 +69,27 @@ type ServerDetail struct {
 	TakeOver *TakeOver
 	// Removed: an administrator removed the missing server from Ludock.
 	Removed bool
+}
+
+type DataActions struct {
+	Busy, Blocked, Gone bool
+}
+
+func (a DataActions) Ready() bool { return !a.Busy && !a.Blocked }
+
+// Only changes that affect the controls should replace a form. A new
+// revision alone must leave the owner's confirmation tied to the old one.
+func (a DataActions) state() string {
+	switch {
+	case a.Busy:
+		return "busy"
+	case a.Gone:
+		return "missing"
+	case a.Blocked:
+		return "blocked"
+	default:
+		return "ready"
+	}
 }
 
 type ActivityView struct {
@@ -240,17 +262,19 @@ templ DetailLive(d ServerDetail) {
 	{{ server := d.Row.Server }}
 	<div
 		id="detail-live"
-		if (d.Tab == "backups" || d.Tab == "update") && !d.DiscoveryUnavailable && server.BindingStatus == identity.StatusActive {
-			data-disconnect={ DisconnectNote(d.PlayerWarning.Running) }
-			data-state-since={ strconv.FormatInt(d.PlayerWarning.StateSince, 10) }
-			if d.PlayerWarning.Warn {
-				data-warn-players={ confirmOptions([]ConfirmOption{WarnOption}) }
+		if (d.Tab == "backups" || d.Tab == "update") && !d.DiscoveryUnavailable {
+			if server.BindingStatus == identity.StatusActive {
+				data-disconnect={ DisconnectNote(d.PlayerWarning.Running) }
+				data-state-since={ strconv.FormatInt(d.PlayerWarning.StateSince, 10) }
+				if d.PlayerWarning.Warn {
+					data-warn-players={ confirmOptions([]ConfirmOption{WarnOption}) }
+				}
+			}
+			if !d.DataActions.Busy {
+				data-server-actions={ d.DataActions.state() }
 			}
 		}
-		if d.Tab == "backups" && d.Admin && server.ActiveOperation == nil {
-			data-restore-paused={ boolText(d.UndoBlocked) }
-		}
-		hx-get={ "/fragments/servers/" + server.ID + "/live?" + url.Values{"tab": {d.Tab}, "operation": {d.Operation}, "active": {activeID(server)}, "blocked": {boolText(d.UndoBlocked)}}.Encode() }
+		hx-get={ "/fragments/servers/" + server.ID + "/live?" + url.Values{"tab": {d.Tab}, "operation": {d.Operation}, "active": {activeID(server)}}.Encode() }
 		hx-trigger={ liveTrigger(server.ID, server.ActiveOperation != nil) }
 		hx-swap="outerMorph"
 	>

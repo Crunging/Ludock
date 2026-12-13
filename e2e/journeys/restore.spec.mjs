@@ -109,12 +109,11 @@ test("undoing a restore that was stopped partway", async ({ page, session, stopp
 
   const moved = server.data + "-moved";
   cpSync(server.data, moved, { recursive: true });
+  await expect(page.locator("#create-backup")).toBeEnabled();
   await fake("/fake/recreate", { container: server.container, mount: `${server.data}=${moved}` });
-  await openServer(page, server.name);
-  await expect(page.locator(".alert--warning")).toContainText("the server’s data folders or game have changed since");
-  await tabs.getByRole("link", { name: "Backups" }).click();
+  await expect(page.locator("#detail-live")).toContainText("the server’s data folders or game have changed since");
+  await expect(page.locator("#create-backup")).toHaveCount(0);
   await expect(page.locator("#backup-list")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Create backup" })).toHaveCount(0);
   await expect(page.locator("#backup-list").getByRole("link", { name: "Restore…" })).toHaveCount(0);
 
   await tabs.getByRole("link", { name: "Schedules" }).click();
