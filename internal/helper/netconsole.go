@@ -57,12 +57,9 @@ func RunNetworkConsole(stdin io.Reader, stdout io.Writer) int {
 	timer := time.AfterFunc(15*time.Second, func() { os.Exit(1) })
 	defer timer.Stop()
 	reader := bufio.NewReaderSize(stdin, 64*1024)
-	var writeMu sync.Mutex
 	send := func(record any) {
 		encoded, _ := json.Marshal(record)
-		writeMu.Lock()
 		stdout.Write(append(encoded, '\n'))
-		writeMu.Unlock()
 	}
 	readRecord := func(target any) error {
 		line, err := reader.ReadSlice('\n')
@@ -84,7 +81,8 @@ func RunNetworkConsole(stdin io.Reader, stdout io.Writer) int {
 		send(map[string]string{"type": "error"})
 		return 1
 	}
-	// The command and the query each ask before writing, one at a time.
+	// Only authorization writes to stdout while the query and command run
+	// together. Keep each request and its reply under the same lock.
 	var authorizeMu sync.Mutex
 	authorize := func() error {
 		authorizeMu.Lock()
@@ -96,62 +94,67 @@ func RunNetworkConsole(stdin io.Reader, stdout io.Writer) int {
 		}
 		return nil
 	}
-	// A query that never ran is no evidence, so it has no status.
-	var status *StatusResult
-	var queried sync.WaitGroup
-	// Beside a query, the command ends early enough for the query's result
-	// to reach the backend within its 10-second wait.
-	deadline := time.Now().Add(combinedCommandTimeout)
-	if request.Query != nil {
-		queried.Add(1)
-		query := func() {
-			defer queried.Done()
-			denied := false
-			reply, err := gamequery.Query(context.Background(), gamequery.Protocol(request.Query.Protocol), "127.0.0.1", request.Query.Port,
-				func() error {
-					err := authorize()
-					denied = denied || err != nil
-					return err
-				})
-			if !denied {
-				status = &StatusResult{Answered: err == nil, Status: reply}
-			}
+	query := func() *StatusResult {
+		denied := false
+		reply, err := gamequery.Query(context.Background(), gamequery.Protocol(request.Query.Protocol), "127.0.0.1", request.Query.Port,
+			func() error {
+				err := authorize()
+				denied = denied || err != nil
+				return err
+			})
+		// A query that never ran says nothing about the game.
+		if denied {
+			return nil
 		}
-		go query()
+		return &StatusResult{Answered: err == nil, Status: reply}
 	}
-	unchanged := false
-	if request.Known != nil && request.Query != nil {
-		// The query gets a head start; a slow one still leaves the command
-		// most of its time.
-		done := make(chan struct{})
-		go func() { queried.Wait(); close(done) }()
-		select {
-		case <-done:
-			unchanged = status != nil && status.Answered && status.Lists(*request.Known)
-		case <-time.After(queryHeadStart):
+	command := func(ctx context.Context) *string {
+		// WebRCON sends its credential during the handshake.
+		if authorize() != nil {
+			return nil
 		}
+		text, err := netconsole.Execute(ctx, request.Transport, "127.0.0.1", request.Port, request.Password,
+			request.Command, netconsole.Control{Authorize: authorize})
+		if err != nil {
+			return nil
+		}
+		return &text
 	}
 	var response *string
-	if console && !unchanged {
-		// WebRCON sends its credential during the handshake.
-		ctx, cancel := context.Background(), func() {}
-		if request.Query != nil {
-			ctx, cancel = context.WithDeadline(ctx, deadline)
-		}
-		defer cancel()
-		if authorize() == nil {
-			text, err := netconsole.Execute(ctx, request.Transport, "127.0.0.1", request.Port, request.Password,
-				request.Command, netconsole.Control{Authorize: authorize})
-			if err == nil {
-				response = &text
-			}
-		}
+	var status *StatusResult
+	switch {
+	case !console:
+		status = query()
+	case request.Query == nil:
+		response = command(context.Background())
+	default:
+		response, status = combinedProbe(request.Known, query, command)
 	}
-	queried.Wait()
 	if response == nil && status == nil {
 		send(map[string]string{"type": "error"})
 		return 1
 	}
 	send(map[string]any{"type": "result", "response": response, "status": status})
 	return 0
+}
+
+func combinedProbe(known *[]string, query func() *StatusResult, command func(context.Context) *string) (*string, *StatusResult) {
+	// Include the query's head start in the command budget so even a stalled
+	// console leaves time to return the status within the backend's ten seconds.
+	ctx, cancel := context.WithTimeout(context.Background(), combinedCommandTimeout)
+	defer cancel()
+	result := make(chan *StatusResult, 1)
+	go func() { result <- query() }()
+	if known != nil {
+		select {
+		case status := <-result:
+			if status != nil && status.Answered && status.Lists(*known) {
+				return nil, status
+			}
+			return command(ctx), status
+		case <-time.After(queryHeadStart):
+		}
+	}
+	response := command(ctx)
+	return response, <-result
 }

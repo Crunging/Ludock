@@ -50,6 +50,11 @@ func (e *Engine) RunHelpers(hook HelperHook) {
 	}
 }
 
+// AttachConsole runs the network console helper on an attached Docker stream.
+func AttachConsole(_ *Container, stdin *bufio.Reader, stdout, _ func([]byte)) {
+	helper.RunNetworkConsole(stdin, frames(stdout))
+}
+
 // frames writes each write as a frame; Docker sends no empty frames.
 type frames func([]byte)
 

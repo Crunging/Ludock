@@ -95,6 +95,18 @@ func TestSourceRCON(t *testing.T) {
 	if !errors.Is(err, errAccessChanged) {
 		t.Fatal(err)
 	}
+	// Cancellation must interrupt a blocked console read.
+	wait, cancel := context.WithCancel(ctx)
+	defer cancel()
+	host, port = listen(t, func(conn net.Conn) {
+		if _, _, _, err := readPacket(conn); err == nil {
+			cancel()
+		}
+		io.Copy(io.Discard, conn)
+	})
+	if _, err := SourceRCON(wait, host, port, "secret", "list", Control{}); !errors.Is(err, errCancelled) {
+		t.Fatal(err)
+	}
 	if _, _, err := DecodeRCON([]byte{1, 0, 0, 0}); err == nil {
 		t.Fatal("accepted an undersized packet")
 	}
