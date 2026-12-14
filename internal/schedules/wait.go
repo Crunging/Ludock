@@ -64,7 +64,7 @@ func (s *Service) startWaiting(ctx context.Context, r *row, slot string, schedul
 	if changed, err := result.RowsAffected(); err == nil && changed == 0 {
 		return errScheduleChanged
 	}
-	s.checkPlayers(ctx, r.serverID, scheduledAt, now)
+	s.checkPlayers(ctx, r.serverID, scheduledAt, now, false)
 	return nil
 }
 
@@ -131,10 +131,13 @@ func (s *Service) playersReady(ctx context.Context, r *row, data Input, user *db
 	}
 	switch {
 	case now < ends:
-		// Only ask while a later tick can use the answer. A failed reading
-		// can leave an older count from before a player joined.
-		asked, settled := s.checkPlayers(ctx, r.serverID, r.lastRunAt.Int64, now)
-		return occupancy.Stopped || (occupancy.Known && occupancy.Online == 0 && settled && occupancy.ReadAt >= asked), nil
+		// A count that takes more than one tick can arrive just as the
+		// next check is due. Use it before asking again.
+		empty := occupancy.Known && occupancy.Online == 0
+		recentEmpty := empty && now-occupancy.ReadAt <= 15_000
+		asked, settled := s.checkPlayers(ctx, r.serverID, r.lastRunAt.Int64, now, recentEmpty)
+		// A skipped reading can leave a zero from before someone joined.
+		return occupancy.Stopped || (empty && settled && occupancy.ReadAt >= asked), nil
 	case data.WaitForEmpty.Then == WaitRun || occupancy.Stopped:
 		// A stopped server has nobody to disconnect.
 		return true, nil
@@ -163,7 +166,7 @@ type playerChecks struct {
 // checkPlayers requests counts shared by waiting runs on this server.
 // It returns the latest request time and whether a request during this
 // wait has had time to finish.
-func (s *Service) checkPlayers(ctx context.Context, serverID string, since, now int64) (int64, bool) {
+func (s *Service) checkPlayers(ctx context.Context, serverID string, since, now int64, recentEmpty bool) (int64, bool) {
 	s.mu.Lock()
 	if s.checked == nil {
 		s.checked = map[string]playerChecks{}
@@ -172,14 +175,14 @@ func (s *Service) checkPlayers(ctx context.Context, serverID string, since, now 
 	if asks.previous >= since {
 		asks.first = false
 	}
-	// If discovery finishes slightly earlier, the first recheck can slip
-	// by 15 seconds and miss a one-minute wait. On later ticks an early
-	// request could discard a usable answer.
-	interval := int64(playerCheckMs)
+	recheck := !recentEmpty && now-asks.latest >= playerCheckMs
 	if asks.first {
-		interval -= 1_000
+		// If this was every waiting run's first count, confirm it in case
+		// someone joined. Allow for discovery finishing slightly earlier
+		// so a one-minute wait doesn't miss the recheck.
+		recheck = now-asks.latest >= playerCheckMs-1_000
 	}
-	due := asks.latest < since || now-asks.latest >= interval || now < asks.latest
+	due := asks.latest < since || recheck || now < asks.latest
 	if due {
 		asks = playerChecks{latest: now, previous: asks.latest, first: asks.latest < since}
 	}

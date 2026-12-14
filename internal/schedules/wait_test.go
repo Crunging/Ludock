@@ -301,26 +301,29 @@ func TestWaitingWarningsCountDownToTheEnd(t *testing.T) {
 // sees a settled reading even when the other asks first on every tick.
 func TestWaitingRunsShareReadings(t *testing.T) {
 	s := &Service{}
+	check := func(since, now int64) (int64, bool) {
+		return s.checkPlayers(ctx, "server", since, now, false)
+	}
 	for range 2 {
-		if _, settled := s.checkPlayers(ctx, "server", due, due); settled {
+		if _, settled := check(due, due); settled {
 			t.Fatal("a reading asked for just now counted as settled")
 		}
 	}
 	for at := due + 15_000; at < due+minute; at += 15_000 {
-		_, first := s.checkPlayers(ctx, "server", due, at)
-		_, second := s.checkPlayers(ctx, "server", due, at)
+		_, first := check(due, at)
+		_, second := check(due, at)
 		if settled := at >= due+readingSettleMs; first != settled || second != settled {
 			t.Fatal(at-due, first, second)
 		}
 	}
 	// The later wait asks first, but the earlier one can use the answer.
 	later := due + minute
-	s.checkPlayers(ctx, "server", later, later)
-	s.checkPlayers(ctx, "server", due, later)
-	if asked, _ := s.checkPlayers(ctx, "server", later, later+29_997); asked != later {
+	check(later, later)
+	check(due, later)
+	if asked, _ := check(later, later+29_997); asked != later {
 		t.Fatal("the later wait discarded a shared answer")
 	}
-	if _, settled := s.checkPlayers(ctx, "server", due+120_000, due+120_000); settled {
+	if _, settled := check(due+120_000, due+120_000); settled {
 		t.Fatal("a reading from before the wait counted")
 	}
 }
@@ -384,6 +387,11 @@ func TestWaitTimelines(t *testing.T) {
 		{name: "slow answer before the deadline", minutes: 1, then: WaitSkip, readAt: ms(2_000), ticks: []waitTick{
 			{at: 0}, {at: 15_000}, {at: 30_000, checks: 2}, {at: 45_000},
 			{at: 59_997, readAt: ms(50_000), checks: 2, operations: 1}}},
+		{name: "each count takes twenty seconds", minutes: 2, then: WaitSkip, readAt: ms(-1), ticks: []waitTick{
+			{at: 0}, {at: 15_000}, {at: 30_000, readAt: ms(20_000), checks: 2}, {at: 45_000},
+			{at: 60_000, readAt: ms(50_000), checks: 2, operations: 1}}},
+		{name: "empty count over a tick old", minutes: 2, then: WaitSkip, readAt: ms(-1), ticks: []waitTick{
+			{at: 0}, {at: 30_000}, {at: 60_000, readAt: ms(44_999), checks: 3}}},
 		// A stopped server busy with other work keeps the run's whole wait,
 		// and the run goes ahead once the work finishes.
 		{name: "stopped server busy for a while", minutes: 30, then: WaitSkip, stopped: true, busy: true, ticks: []waitTick{
