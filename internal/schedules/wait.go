@@ -136,7 +136,7 @@ func (s *Service) playersReady(ctx context.Context, r *row, data Input, user *db
 		asked, settled := s.checkPlayers(ctx, r.serverID, r.lastRunAt.Int64, now)
 		return occupancy.Stopped || (occupancy.Known && occupancy.Online == 0 && settled && occupancy.ReadAt >= asked), nil
 	case data.WaitForEmpty.Then == WaitRun || occupancy.Stopped:
-		// Only other work held a stopped server. Nobody is there to disconnect.
+		// A stopped server has nobody to disconnect.
 		return true, nil
 	case occupancy.Known && occupancy.Online > 0:
 		return false, SkipPlayersOnline
