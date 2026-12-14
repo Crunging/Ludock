@@ -661,10 +661,18 @@ version, such as `1.2.3`, and moves the shorter tags `1.2` and `1`. To stay
 on one major version, set `image: ghcr.io/crunging/ludock:1` in
 `compose.yaml`. `nightly` is the newest unreleased build.
 
-Ludock can't use data from a newer version than the one starting, from a
-pre-1.0 build, or from another program. It says which in its log and on its
-address, leaves the data as it was, and waits instead of exiting, so a
-container that restarts on its own doesn't repeat the message.
+Ludock won't open a newer database format, data from a pre-1.0 build or
+another program's database. It leaves the data untouched, shows the reason
+in the browser and in its log, and waits so Docker won't keep restarting it.
+
+To go back after a successful update, stop Ludock, set its image in
+`compose.yaml` to the exact version you ran before (for example,
+`ghcr.io/crunging/ludock:1.1.0`) and run `docker compose up -d ludock`.
+If that version reports newer data, as 1.1.0 does after an upgrade to 1.2.0,
+[restore the last Ludock save from before the update](#restore-ludocks-data).
+Accounts, sharing and schedules return to the time of that save. Game
+worlds stay as they are. If you don't have that save, switch back to the
+newer image and run `docker compose up -d ludock` again.
 
 ### Remove Ludock
 
@@ -724,31 +732,48 @@ tokens, and the key that protects them. Keep the backup folder and the second
 folder as private as Ludock's data volume. A save doesn't include game worlds;
 those are the game backups.
 
+To keep a save beyond the automatic cleanup, copy it to a private folder.
+With the example Compose file, run `docker compose exec ludock ls /backups`
+and use your save's filename in place of the example.
+
+```bash
+mkdir -m 700 "$HOME/ludock-saves"
+docker compose cp ludock:/backups/ludock-data-20261120-031500.tar "$HOME/ludock-saves/"
+```
+
 ### Restore Ludock's data
 
-`restore-data` restores into a data folder that has no database yet. Stop
-Ludock, list the saves, and restore the newest:
+Stop Ludock and list the saves. If you kept a save elsewhere, put a copy
+back in the backup folder first. Choose the newest `ludock-data-*.tar`
+from this installation that the version you're starting can read.
 
 ```bash
 docker compose stop ludock
 docker compose run --rm --entrypoint ls ludock /backups
-docker compose run --rm ludock restore-data /backups/ludock-data-20261120-031500.tar
-docker compose start ludock
 ```
 
-If the data volume still has a database you want to replace, move it and its
-key (`ludock.db*`) aside after stopping Ludock and before `restore-data`:
+`restore-data` needs a data folder without a database or identity key.
+If you're replacing an existing database, move it and its key aside first.
+Use a new folder name if `replaced` already exists.
 
 ```bash
-docker compose run --rm --entrypoint sh ludock -c 'mkdir /data/replaced && mv /data/ludock.db* /data/replaced/'
+docker compose run --rm --entrypoint sh ludock -c 'mkdir -m 700 /data/replaced && mv /data/ludock.db* /data/replaced/'
 ```
 
-`restore-data` checks that the file is complete and that its key matches the
-database before putting anything in place.
+Restore the save using its filename in place of the example below.
+
+```bash
+docker compose run --rm ludock restore-data /backups/ludock-data-20261120-031500.tar
+```
+
+`restore-data` checks that the file is complete and its key matches the
+database before putting anything in place. Once it reports the time of the
+restored save, run `docker compose start ludock`.
 
 If the whole host was lost, set up Docker and Ludock's `compose.yaml` on the
 new host, mount the second folder (or a copy of its files) at `/backups`, and
-run the commands above, ending with `docker compose up -d`. If you mounted the
+follow the steps above. Use `docker compose up -d ludock` in place of
+`docker compose start ludock` on the new host. If you mounted the
 second folder as the backup folder, choose a new second folder in
 **Settings**. Without Ludock, `tar -xpf` a save into an empty data folder, as
 the user Ludock runs as.

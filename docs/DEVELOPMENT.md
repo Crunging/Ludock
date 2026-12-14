@@ -125,9 +125,13 @@ delivery of warnings.
 [Release](../.github/workflows/release.yaml) publishes `nightly` from
 `main`. Merging the Release Please PR tags the version and publishes the
 image. Stable releases also move the minor, major and `latest` tags.
-For CI on release PRs, configure `RELEASE_PLEASE_TOKEN` with repository
-Contents, Issues and Pull requests write access. PRs opened with the
-default GitHub token do not trigger CI.
+
+With the default `GITHUB_TOKEN`, checks on the release PR wait for approval.
+Review the changes and choose
+[**Approve workflows to run**](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)
+when prompted. A new push can require approval again. To start checks
+automatically, configure `RELEASE_PLEASE_TOKEN` with repository Contents,
+Issues and Pull requests write access.
 
 ## Dependency updates
 
