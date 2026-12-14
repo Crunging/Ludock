@@ -8,6 +8,19 @@ import { asContainerAdmin, docker, gameImage, ludock, game, stack, gameContainer
 
 asContainerAdmin();
 
+// Both updates pull from a registry on the runner's loopback interface.
+let registryID;
+test.beforeAll(async () => {
+  registryID = docker("run", "--detach", "--publish", "127.0.0.1:5000:5000",
+    "registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373");
+  await expect.poll(async () => (await fetch("http://127.0.0.1:5000/v2/").catch(() => ({ ok: false }))).ok, { timeout: 30_000 }).toBe(true);
+  docker("push", gameImage);
+});
+
+test.afterAll(() => {
+  if (registryID) docker("rm", "--force", "--volumes", registryID);
+});
+
 test("the shell runs commands and logs follow the container", async ({ page, baseURL }) => {
   await openServer(page, "Test Game");
   await page.locator(".detail-actions").getByRole("link", { name: "Logs", exact: true }).click();
@@ -127,10 +140,7 @@ test("Ludock updates itself, and puts itself back when the new version fails", a
     ...["create", "start", "die", "kill", "stop", "destroy", "rename", "health_status"].flatMap((event) => ["--filter", `event=${event}`]),
     "--format", "{{.TimeNano}} {{.Action}} {{.Actor.ID}} {{.Actor.Attributes.name}} {{.Actor.Attributes.image}} exit={{.Actor.Attributes.exitCode}}"],
   { stdio: ["ignore", eventsOut, eventsOut] });
-  docker("run", "--detach", "--name", "ludocktest-registry", "--publish", "127.0.0.1:5000:5000",
-    "registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373");
   try {
-    await expect.poll(async () => (await fetch("http://127.0.0.1:5000/v2/").catch(() => ({ ok: false }))).ok, { timeout: 30_000 }).toBe(true);
     for (const [local, tag] of [[ludockImage, "e2e"], [nextImage, "next"]]) {
       docker("tag", local, `${registry}:${tag}`);
       docker("push", `${registry}:${tag}`);
@@ -200,7 +210,6 @@ test("Ludock updates itself, and puts itself back when the new version fails", a
   } finally {
     events.kill();
     closeSync(eventsOut);
-    docker("rm", "--force", "ludocktest-registry");
   }
 });
 
@@ -234,8 +243,8 @@ function diagnose(eventsFile) {
 test("a file helper left by an interrupted run is removed when Ludock starts", async ({ page }) => {
   docker(...ludock(), "stop", "ludock");
   const leftover = docker("run", "--detach", "--label", "ludock.enable=false", "--label", "ludock.internal=file-helper",
-    "--volume", `${join(stack(), "data")}:/data`, gameImage, "sh", "-c", "while true; do date > /data/leftover; sleep 1; done");
-  const unrelated = docker("run", "--detach", "--label", "ludock.internal=other", gameImage, "sleep", "600");
+    "--volume", `${join(stack(), "data")}:/data`, "--entrypoint", "sh", gameImage, "-c", "while true; do date > /data/leftover; sleep 1; done");
+  const unrelated = docker("run", "--detach", "--label", "ludock.internal=other", "--entrypoint", "sleep", gameImage, "600");
   try {
     docker(...ludock(), "start", "ludock");
     await expect.poll(healthy, { timeout: 60_000 }).toBe(true);
@@ -244,7 +253,7 @@ test("a file helper left by an interrupted run is removed when Ludock starts", a
     expect(docker("inspect", "--format", "{{.State.Running}}", gameContainer())).toBe("true");
     await openServer(page, "Test Game");
   } finally {
-    docker("rm", "--force", unrelated);
+    docker("rm", "--force", "--volumes", unrelated);
   }
 });
 
