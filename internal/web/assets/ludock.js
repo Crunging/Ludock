@@ -42,18 +42,20 @@
     }
   });
 
-  // Morphing a live region keeps what only the page knows: a server's open
-  // menu, a disclosure opened in it (data-keep-open), and times already
-  // written in local form.
+  // Live refreshes keep drafts, open disclosures and locally formatted times.
+  // Keep open menus only on rows keyed by server, player or backup. A file
+  // menu uses its position, which might now belong to another file.
   if (window.htmx) {
     htmx.registerExtension("ludock", {
       htmx_before_morph_attr: function (elt, detail) {
-        if (detail.attrName === "hidden" && elt.matches(".server-row .action-menu__content, .player-menu .action-menu__content")) return false;
-        if (detail.attrName === "aria-expanded" && elt.matches(".server-row [data-action-menu] > button, .player-menu > button")) return false;
+        if (detail.attrName === "hidden" && elt.matches(":is(.server-row, .player-menu, .backup-row__actions) .action-menu__content")) return false;
+        if (detail.attrName === "aria-expanded" && elt.matches(":is(.server-row, .backup-row__actions) [data-action-menu] > button, .player-menu > button")) return false;
         if (detail.attrName === "open" && elt.matches("details[data-keep-open]")) return false;
       },
       htmx_before_morph_node: function (elt, detail) {
         var incoming = detail.newNode;
+        // The next copy poll can catch up without re-enabling a pending action.
+        if (elt.id === "backup-list" && elt.querySelector("button[data-idle-label]")) return false;
         if (elt.matches?.("details[data-keep-draft][open]") && elt.id === incoming.id) return false;
         if (elt.tagName === "TIME" && elt.getAttribute("datetime") === incoming.getAttribute("datetime") &&
           elt.getAttribute("data-relative") === incoming.getAttribute("data-relative")) return false;

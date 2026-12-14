@@ -26,6 +26,7 @@ type BackupsView struct {
 	DeletedOnStop        bool
 	LatestBackup         *servers.BackupSummary
 	Backups              []backups.Backup
+	CopyTag, CopyTrigger string
 	HistoryError         string
 	FolderIssue          string
 	Restore              *backups.Backup
@@ -259,6 +260,7 @@ templ BackupReadiness(r ReadinessView) {
 	}
 }
 
+// Replacing the list detaches any copy poll sent before the change.
 templ BackupOutcome(message string, b BackupsView) {
 	@Alert("success", message)
 	@Partial("#backup-list", "outerHTML") {
@@ -268,6 +270,16 @@ templ BackupOutcome(message string, b BackupsView) {
 
 templ BackupList(b BackupsView) {
 	<div id="backup-list" hx-get={ "/fragments/servers/" + b.ServerID + "/backups" } hx-trigger="backups-changed from:document" hx-swap="outerHTML">
+		if b.CopyTrigger != "" {
+			<div
+				id="backup-copies"
+				hidden
+				hx-get={ "/fragments/servers/" + b.ServerID + "/backups?copies=" + b.CopyTag }
+				hx-trigger={ b.CopyTrigger }
+				hx-target="#backup-list"
+				hx-swap="outerMorph"
+			></div>
+		}
 		if usage := b.usage(); usage != "" {
 			<p class="backup-usage" id="backup-usage">{ usage }</p>
 		}
@@ -318,7 +330,7 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 	// A backup whose archive is gone can only be removed, and one whose only
 	// intact copy is out of reach can't be read until its folder is back.
 	{{ readable := complete && !backup.Missing && !backup.CopyAway }}
-	<tr class={ templ.KV("backup-row--kept", kept) }>
+	<tr id={ "backup-" + backup.ID } class={ templ.KV("backup-row--kept", kept) }>
 		<td>
 			@Time(backup.CreatedAt, "", "")
 			<small class="table-detail">@Time(backup.CreatedAt, "sentence", "")</small>

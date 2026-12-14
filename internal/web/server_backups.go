@@ -3,8 +3,11 @@ package web
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"hash/maphash"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -111,9 +114,13 @@ func (s *Server) readBackups(r *http.Request, b *views.BackupsView) {
 	list, err := s.App.Backups.List(r.Context(), b.ServerID)
 	if err != nil {
 		b.HistoryError = publicMessage(err)
+		// An unreadable queue can still have copies in progress.
+		b.CopyTrigger = "every 30s"
+		return
 	}
 	// A removed backup that waits only for its second copy to go is gone.
 	b.Backups = slices.DeleteFunc(list, func(backup backups.Backup) bool { return backup.CopyState == "removing" })
+	b.CopyTag, b.CopyTrigger = copyProgress(b.Backups)
 	if len(b.Backups) != 0 {
 		if b.Checks, err = s.App.Runner.BackupChecks(r.Context(), b.ServerID); err != nil {
 			log.Warn("Could not read backup check results")
@@ -122,6 +129,28 @@ func (s *Server) readBackups(r *http.Request, b *views.BackupsView) {
 	if err := s.App.Backups.Locate(b.Backups); err != nil {
 		b.FolderIssue = publicMessage(err)
 	}
+}
+
+// Watch the whole queue with one request. Failed copies retry after a
+// delay, so check less often when all that's left is retries.
+func copyProgress(list []backups.Backup) (tag, trigger string) {
+	var hash maphash.Hash
+	hash.SetSeed(fragmentSeed)
+	for _, backup := range list {
+		if backup.State != "complete" || (backup.CopyState != "pending" && backup.CopyState != "failed") {
+			continue
+		}
+		fmt.Fprintf(&hash, "%s/%t/%s\n", backup.ID, backup.Copying, backup.CopyError)
+		if backup.Copying || backup.CopyError == "" {
+			trigger = "every 5s"
+		} else if trigger == "" {
+			trigger = "every 30s"
+		}
+	}
+	if trigger == "" {
+		return "", ""
+	}
+	return strconv.FormatUint(hash.Sum64(), 36), trigger
 }
 
 // backupFits compares each backup with the server as discovery last saw it,
@@ -146,6 +175,15 @@ func (s *Server) backupList(w http.ResponseWriter, r *http.Request, request *Req
 	if _, err := s.App.Authz.Assert(r.Context(), request.User(), id, authz.BackupsRead); err != nil {
 		s.fail(w, r, request, err)
 		return
+	}
+	// A large copy can take hours. Leave the archive folders alone until
+	// the copier moves on or the queue changes.
+	if progress := r.URL.Query().Get("copies"); progress != "" {
+		list, err := s.App.Backups.List(r.Context(), id)
+		if tag, _ := copyProgress(list); err == nil && tag == progress {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 	}
 	d, err := s.detail(r, request, id, "backups", servers.SnapshotOptions{})
 	if err != nil {
