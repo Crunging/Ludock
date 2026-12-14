@@ -291,11 +291,11 @@ limits are in [Updates](REFERENCE.md#updates).
 
 ### Update Ludock
 
-When an update is available, **Settings** says so at the top. With backups
-on, **Settings → Backups** shows when Ludock last saved its own data.
-Before updating, keep a private copy of the latest
-[`ludock-data-*.tar` save](REFERENCE.md#ludocks-own-data) outside the backup
-folder. You may need it to go back later.
+When an update is available, **Settings** says so at the top. Before
+updating, note the version in **Settings → System** and keep a private copy
+of your latest [`ludock-data-*.tar` save](REFERENCE.md#ludocks-own-data).
+You may need both to go back later. **Settings → Backups** shows when
+Ludock last saved its own data. With backups off, Ludock makes no such saves.
 
 Choose **Update Ludock** and confirm. Your games keep running and the page
 comes back by itself, usually within a few minutes. If the new version fails

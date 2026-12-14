@@ -671,8 +671,9 @@ To go back after a successful update, stop Ludock, set its image in
 If that version reports newer data, as 1.1.0 does after an upgrade to 1.2.0,
 [restore the last Ludock save from before the update](#restore-ludocks-data).
 Accounts, sharing and schedules return to the time of that save. Game
-worlds stay as they are. If you don't have that save, switch back to the
-newer image and run `docker compose up -d ludock` again.
+worlds stay as they are. If you don't have that save, leave the data in
+place, set the image back to the newer version (for example,
+`ghcr.io/crunging/ludock:1.2.0`) and run `docker compose up -d ludock` again.
 
 ### Remove Ludock
 
@@ -743,9 +744,12 @@ docker compose cp ludock:/backups/ludock-data-20261120-031500.tar "$HOME/ludock-
 
 ### Restore Ludock's data
 
-Stop Ludock and list the saves. If you kept a save elsewhere, put a copy
-back in the backup folder first. Choose the newest `ludock-data-*.tar`
-from this installation that the version you're starting can read.
+On a new host, set up Docker and Ludock's `compose.yaml` first. Bring over
+the private copy or mount the second folder at `/backups`.
+
+Stop Ludock and choose this installation's newest `ludock-data-*.tar`.
+If you're going back to an older version, choose the last save from before
+the update. If you kept a private copy, you can skip the second command.
 
 ```bash
 docker compose stop ludock
@@ -760,23 +764,31 @@ Use a new folder name if `replaced` already exists.
 docker compose run --rm --entrypoint sh ludock -c 'mkdir -m 700 /data/replaced && mv /data/ludock.db* /data/replaced/'
 ```
 
-Restore the save using its filename in place of the example below.
+Run **one** of the next two commands with the filename you chose.
+The first restores a save from the backup folder.
 
 ```bash
 docker compose run --rm ludock restore-data /backups/ludock-data-20261120-031500.tar
 ```
 
-`restore-data` checks that the file is complete and its key matches the
-database before putting anything in place. Once it reports the time of the
-restored save, run `docker compose start ludock`.
+For a [private copy](#ludocks-own-data), mount its folder read-only for
+the restore.
 
-If the whole host was lost, set up Docker and Ludock's `compose.yaml` on the
-new host, mount the second folder (or a copy of its files) at `/backups`, and
-follow the steps above. Use `docker compose up -d ludock` in place of
-`docker compose start ludock` on the new host. If you mounted the
-second folder as the backup folder, choose a new second folder in
-**Settings**. Without Ludock, `tar -xpf` a save into an empty data folder, as
-the user Ludock runs as.
+```bash
+docker compose run --rm -v "$HOME/ludock-saves:/saves:ro" ludock restore-data /saves/ludock-data-20261120-031500.tar
+```
+
+`restore-data` checks that the file is complete and its key matches the
+database before putting anything in place. If it says the save is too new,
+choose an older one. If no save works, put the database and key you moved
+aside back in place before starting Ludock again.
+
+Once `restore-data` reports the time of the restored save, run
+`docker compose start ludock` on the original host or
+`docker compose up -d ludock` on a new host. If you mounted the second folder
+as the backup folder, choose a new second folder in **Settings**.
+Without Ludock, `tar -xpf` a save into an empty data folder, as the user
+Ludock runs as.
 
 Afterwards, game backups are listed again and read from the backup folder as
 before. Archives made after the save aren't listed, and records of archives
