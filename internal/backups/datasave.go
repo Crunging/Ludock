@@ -136,8 +136,8 @@ func retryData(ctx context.Context, tx *sql.Tx, settings Settings) (bool, error)
 
 var errDataSnapshot = fail("BACKUP_DATA_SNAPSHOT", "Ludock couldn’t read its own data to save it. Check free space where Ludock keeps its data.")
 
-// dataProblem says why a save into the backup folder failed. CopyFile's
-// messages name the second folder, which this isn't.
+// copyFile's messages assume the second folder. A save can fail in the
+// backup folder too.
 func dataProblem(err error) string {
 	switch {
 	case apperr.Is(err, "BACKUP_DATA_SNAPSHOT"):
@@ -312,7 +312,7 @@ func (s *Service) CopyData(ctx context.Context) error {
 			return err
 		}
 		progress()
-		// CopyFile checks the save against the snapshot it was made from.
+		// copyFile checks the save against the snapshot it was made from.
 		source, err := s.Storage.openNamed(saved.Folder, saved.Name)
 		if err != nil {
 			return errCopySource
@@ -459,11 +459,12 @@ func (s *Storage) publishData(ctx context.Context, source io.Reader, directory, 
 	if err := owner.begin(partial); err != nil {
 		return "", err
 	}
-	name, err := s.copyFile(ctx, source, directory, name, size, checksum, reserve, progress, time.Time{},
+	saved, err := s.copyFile(ctx, source, directory, name, size, checksum, reserve, progress, time.Time{},
 		&nameClaim{next: nextDataName, partial: partial})
 	if err != nil {
 		return "", err
 	}
+	name = saved.name
 	names, err := s.dataSaves(directory)
 	if err != nil {
 		return name, nil
