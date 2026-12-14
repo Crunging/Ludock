@@ -159,18 +159,18 @@ func (s *Service) playersReady(ctx context.Context, r *row, data Input, user *db
 	return true, nil
 }
 
-// checkPlayers asks for a reading of a waiting run's server at once if
-// none was asked for since the wait began, then every playerCheckMs, since
-// readings otherwise run only while someone watches. It reports whether a
-// reading asked for since then has had readingSettleMs to land, and when
-// the latest was asked for. Runs on one server share the asks.
+// Waiting runs share requests for player counts even when no page is open.
+// Keep the previous request so every run on the same tick can tell whether
+// it had time to finish.
 func (s *Service) checkPlayers(ctx context.Context, serverID string, since, now int64) (int64, bool) {
 	s.mu.Lock()
 	if s.checked == nil {
 		s.checked = map[string][2]int64{}
 	}
 	asks := s.checked[serverID]
-	due := asks[0] < since || now-asks[0] >= playerCheckMs || now < asks[0]
+	// Allow a second of variation in discovery. Losing a 15-second tick
+	// can leave a one-minute wait no time to use the next reading.
+	due := asks[0] < since || now-asks[0] >= playerCheckMs-1_000 || now < asks[0]
 	if due {
 		asks = [2]int64{now, asks[0]}
 		s.checked[serverID] = asks
