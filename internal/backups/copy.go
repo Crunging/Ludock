@@ -621,10 +621,6 @@ func (s *Service) copyBatch(ctx context.Context, after *copyCursor) (bool, error
 	if err := rows.Err(); err != nil {
 		return false, err
 	}
-	reserve := int64(DefaultReserve)
-	if settings, _, err := s.SavedSettings(ctx); err == nil && settings != nil {
-		reserve = settings.ReserveBytes
-	}
 	for _, backup := range due {
 		if ctx.Err() != nil {
 			return false, ctx.Err()
@@ -632,7 +628,7 @@ func (s *Service) copyBatch(ctx context.Context, after *copyCursor) (bool, error
 		if s.Locks != nil && s.Locks.ServerBusy(backup.ServerID) {
 			continue
 		}
-		if err := s.copyOne(ctx, backup, reserve); err != nil {
+		if err := s.copyOne(ctx, backup); err != nil {
 			return false, err
 		}
 	}
@@ -641,7 +637,7 @@ func (s *Service) copyBatch(ctx context.Context, after *copyCursor) (bool, error
 
 // copyOne makes one attempt at a backup's second copy. Only a database
 // error is returned; a failed copy is recorded on the backup.
-func (s *Service) copyOne(ctx context.Context, backup *Backup, reserve int64) error {
+func (s *Service) copyOne(ctx context.Context, backup *Backup) error {
 	// The provisional deadline below is for an interrupted copy. It must
 	// not offer a manual retry while the attempt is running.
 	s.copies.set(backup.ID)
@@ -657,7 +653,7 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup, reserve int64) er
 	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
 		return err
 	}
-	err = s.makeCopy(ctx, backup, reserve)
+	err = s.makeCopy(ctx, backup)
 	if err == nil {
 		result, err := s.DB.ExecContext(ctx, `UPDATE backups SET copy_state='complete', copy_error='', copy_previous=''
       WHERE id=? AND state='complete' AND copy_destination=?`, backup.ID, backup.copyDestination)
@@ -685,12 +681,12 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup, reserve int64) er
 	if attempt >= copyAttemptsBeforeAlert {
 		state = "failed"
 	}
-	// The wait counts from the failure, however long the attempt took. The
-	// first change to failed queues its alert in the same transaction.
+	// The wait starts at failure unless saving settings already cleared
+	// the provisional deadline to request an immediate retry.
 	alerted := false
 	err = s.DB.Tx(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `UPDATE backups SET copy_error=?, copy_next_at=?, copy_state=?
-      WHERE id=? AND state='complete' AND copy_state=? AND copy_destination=? AND copy_attempts=?`,
+      WHERE id=? AND state='complete' AND copy_state=? AND copy_destination=? AND copy_attempts=? AND copy_next_at<>0`,
 			problem.Message, time.Now().Add(wait).UnixMilli(), state, backup.ID, backup.CopyState, backup.copyDestination, attempt)
 		if err != nil {
 			return err
@@ -708,13 +704,18 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup, reserve int64) er
 	return err
 }
 
-func (s *Service) makeCopy(ctx context.Context, backup *Backup, reserve int64) error {
+func (s *Service) makeCopy(ctx context.Context, backup *Backup) error {
 	// A removal marks the row deleting before the copier next looks, so a
 	// copy starting after that sees it here.
 	var state, destination string
 	err := s.DB.QueryRowContext(ctx, "SELECT state,copy_destination FROM backups WHERE id=?", backup.ID).Scan(&state, &destination)
 	if err != nil || state != "complete" || destination != backup.copyDestination {
 		return context.Canceled
+	}
+	// Earlier copies in this batch can take hours.
+	reserve := int64(DefaultReserve)
+	if settings, _, err := s.SavedSettings(ctx); err == nil && settings != nil {
+		reserve = settings.ReserveBytes
 	}
 	if testHook != nil {
 		testHook("copying")
