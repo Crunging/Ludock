@@ -92,9 +92,10 @@ jobs:
       - name: Start comparing Docker with the recorded trace
         id: start-parity
         env:
+          BASE: ${{ github.event.pull_request.base.sha }}
           LUDOCK_DOCKER_E2E: disposable-daemon
           LUDOCK_DOCKER_TRACE: ${{ runner.temp }}/docker.trace
-        run: scripts/background.sh start parity go test -count=1 -timeout=3m -run '^TestMatchesRealDocker$/^real$' ./internal/docker/fakedocker
+        run: scripts/background.sh start parity node scripts/test-go.mjs "$BASE" --real-docker
       - run: go vet ./...
       - run: go tool staticcheck ./...
       - name: Test affected packages with race detection
