@@ -52,7 +52,7 @@ async function gameConsole(context, id, observer) {
       const offset = messages.length;
       await page.getByRole("button", { name: "Send", exact: true }).click();
       sent++;
-      // RCON waits for a quiet gap between reply packets before Activity can show a result.
+      // Skip the 100 ms retry. Source RCON usually waits longer for more reply packets.
       await expect.poll(completed, {
         ...wait, intervals: [250, 500, 1_000], message: `game answered ${command}`,
       }).toBe(sent);
