@@ -72,6 +72,9 @@ type Backup struct {
 	// copyPrevious holds a verified copy made before the second folder
 	// changed, until the new folder has one.
 	copyPrevious string
+	// A verified copy promoted to the backup folder survives later changes
+	// of the second disk. Retention still needs the original destination.
+	copyPromoted string
 }
 
 type Service struct {
@@ -126,7 +129,7 @@ var (
 )
 
 const backupColumns = "id,server_id,binding_fingerprint,destination,roots_json,size,checksum,created_at,state,COALESCE(kept_at,0),note,reason," +
-	"copy_destination,copy_state,copy_error,copy_attempts,copy_next_at,copy_previous,game_type"
+	"copy_destination,copy_state,copy_error,copy_attempts,copy_next_at,copy_previous,copy_promoted,game_type"
 
 func scanBackup(s interface{ Scan(...any) error }) (*Backup, error) {
 	var backup Backup
@@ -134,7 +137,7 @@ func scanBackup(s interface{ Scan(...any) error }) (*Backup, error) {
 	if err := s.Scan(&backup.ID, &backup.ServerID, &backup.fingerprint, &backup.destination, &roots, &backup.Size,
 		&backup.Checksum, &backup.CreatedAt, &backup.State, &backup.KeptAt, &backup.Note, &backup.Reason,
 		&backup.copyDestination, &backup.CopyState, &backup.CopyError, &backup.copyAttempts, &backup.copyNextAt,
-		&backup.copyPrevious, &backup.GameType); err != nil {
+		&backup.copyPrevious, &backup.copyPromoted, &backup.GameType); err != nil {
 		return nil, err
 	}
 	json.Unmarshal([]byte(roots), &backup.Roots)
@@ -602,14 +605,10 @@ func (s *Service) foundBytes(ctx context.Context, budget time.Duration, latest m
 		return sizes
 	}
 	for _, backup := range list {
-		copied := ""
-		if backup.CopyState == "complete" {
-			copied = backup.copyDestination
-		}
 		_, seen := latest[backup.ServerID]
 		newest := latest != nil && !seen
 		var found, unchecked, fromCopy bool
-		for i, folder := range [...]string{backup.destination, copied, backup.copyPrevious} {
+		for i, folder := range backup.archiveFolders() {
 			if folder == "" {
 				continue
 			}

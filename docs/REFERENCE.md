@@ -474,6 +474,7 @@ the original before it's named `<id>.tar`.
   if the original comes back.
   Browsing and downloading don't repeat the checksum check.
   If the backup disk is lost, choose the second folder as the backup folder.
+  Ludock keeps using the backups there even after you add a new second disk.
   If the whole host is lost,
   [restore Ludock's data](#restore-ludocks-data)
   from it first.
