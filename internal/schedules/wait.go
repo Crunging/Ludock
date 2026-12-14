@@ -159,18 +159,23 @@ func (s *Service) playersReady(ctx context.Context, r *row, data Input, user *db
 	return true, nil
 }
 
-// Waiting runs share requests for player counts even when no page is open.
-// Keep the previous request so every run on the same tick can tell whether
-// it had time to finish.
+// checkPlayers requests counts shared by waiting runs on this server.
+// It returns the latest request time and whether a request during this
+// wait has had time to finish.
 func (s *Service) checkPlayers(ctx context.Context, serverID string, since, now int64) (int64, bool) {
 	s.mu.Lock()
 	if s.checked == nil {
 		s.checked = map[string][2]int64{}
 	}
 	asks := s.checked[serverID]
-	// Allow a second of variation in discovery. Losing a 15-second tick
-	// can leave a one-minute wait no time to use the next reading.
-	due := asks[0] < since || now-asks[0] >= playerCheckMs-1_000 || now < asks[0]
+	interval := int64(playerCheckMs)
+	// If discovery finishes slightly earlier, the first recheck can slip
+	// by 15 seconds and miss a one-minute wait. On later ticks an early
+	// request could discard a usable answer.
+	if asks[1] < since {
+		interval -= 1_000
+	}
+	due := asks[0] < since || now-asks[0] >= interval || now < asks[0]
 	if due {
 		asks = [2]int64{now, asks[0]}
 		s.checked[serverID] = asks
