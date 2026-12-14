@@ -34,21 +34,28 @@ async function gameConsole(context, id, observer) {
   page.on("websocket", socket => socket.on("framereceived", ({ payload }) => messages.push(JSON.parse(payload))));
   await page.goto("/console/" + id + "?mode=game");
   await expect(page.locator("[data-console-status]")).toHaveText("Connected", wait);
-  const audit = await context.newPage();
-  const completed = async () => {
-    await audit.goto("/activity?show=everything&action=Ran+a+console+command&serverId=" + id);
-    return audit.locator(".audit-entry").filter({ hasText: "Ran a console command" })
-      .filter({ hasText: /Succeeded|Failed/ }).count();
-  };
+  const completed = () => page.evaluate(async id => {
+    const response = await fetch("/activity?show=everything&action=Ran+a+console+command&serverId=" + id,
+      { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new Error("Activity returned HTTP " + response.status);
+    const audit = new DOMParser().parseFromString(await response.text(), "text/html");
+    return [...audit.querySelectorAll(".audit-entry")].filter(entry =>
+      entry.textContent.includes("Ran a console command") && /Succeeded|Failed/.test(entry.textContent)).length;
+  }, id);
+  // Each recording starts with a fresh installation and sends commands only here.
+  let sent = 0;
   return {
     page,
     async send(command, listFromLog) {
-      const count = await completed();
       await page.getByLabel("Game command").fill(command);
       const since = Date.now();
       const offset = messages.length;
       await page.getByRole("button", { name: "Send", exact: true }).click();
-      await expect.poll(completed, { ...wait, message: `game answered ${command}` }).toBeGreaterThan(count);
+      sent++;
+      // RCON waits for a quiet gap between reply packets before Activity can show a result.
+      await expect.poll(completed, {
+        ...wait, intervals: [250, 500, 1_000], message: `game answered ${command}`,
+      }).toBe(sent);
       let stdin, reply;
       await expect.poll(async () => {
         const output = messages.slice(offset);
@@ -171,7 +178,8 @@ export async function record({ page, line, observer, ready, bot, commandsBin, fi
   const player = "RigPlayer";
   const guest = "RigGuest";
   const populated = async expectedNames => {
-    await expect.poll(async () => (await texts(names)).sort(), wait).toEqual(expectedNames.toSorted());
+    await expect.poll(async () => (await texts(names)).sort(), { ...wait, intervals: [100, 250] })
+      .toEqual(expectedNames.toSorted());
   };
   if (bot) {
     await bot.join(player, terminal);
