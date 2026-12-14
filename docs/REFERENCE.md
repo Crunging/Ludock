@@ -668,12 +668,16 @@ in the browser and in its log, and waits so Docker won't keep restarting it.
 To go back after a successful update, stop Ludock, set its image in
 `compose.yaml` to the exact version you ran before (for example,
 `ghcr.io/crunging/ludock:1.1.0`) and run `docker compose up -d ludock`.
-If that version reports newer data, as 1.1.0 does after an upgrade to 1.2.0,
-[restore the last Ludock save from before the update](#restore-ludocks-data).
+If it reports newer data, as 1.1.0 does after an upgrade to 1.2.0, you'll
+need to [restore a Ludock save from before the update](#restore-ludocks-data).
 Accounts, sharing and schedules return to the time of that save. Game
-worlds stay as they are. If you don't have that save, leave the data in
-place, set the image back to the newer version (for example,
-`ghcr.io/crunging/ludock:1.2.0`) and run `docker compose up -d ludock` again.
+worlds stay as they are. Without a compatible save, leave the data in place
+and switch back to your usual tag.
+
+**Settings** checks only the tag you run. On an exact version like `1.1.0`,
+it won't offer later releases. To resume updates, put your usual image
+(such as `ghcr.io/crunging/ludock:latest`) back in `compose.yaml` and run
+`docker compose pull ludock` followed by `docker compose up -d ludock`.
 
 ### Remove Ludock
 
@@ -738,7 +742,7 @@ With the example Compose file, run `docker compose exec ludock ls /backups`
 and use your save's filename in place of the example.
 
 ```bash
-mkdir -m 700 "$HOME/ludock-saves"
+mkdir -p -m 700 "$HOME/ludock-saves"
 docker compose cp ludock:/backups/ludock-data-20261120-031500.tar "$HOME/ludock-saves/"
 ```
 
@@ -780,8 +784,7 @@ docker compose run --rm -v "$HOME/ludock-saves:/saves:ro" ludock restore-data /s
 
 `restore-data` checks that the file is complete and its key matches the
 database before putting anything in place. If it says the save is too new,
-choose an older one. If no save works, put the database and key you moved
-aside back in place before starting Ludock again.
+choose an older one.
 
 Once `restore-data` reports the time of the restored save, run
 `docker compose start ludock` on the original host or
@@ -803,6 +806,22 @@ container, such as `/data`. A backup that doesn't match says why;
 running, or not yet undone, when the save was taken is never undone from the
 restored data: its **Activity** entry says so and which `.ludock-restore-<id>`
 folder to look for.
+
+**If every save is too new** and you moved your database aside, keep Ludock
+stopped. Put the original files back using the folder name you chose. This
+command stops if a database or key is already there.
+
+```bash
+docker compose run --rm --entrypoint sh ludock -c '
+  for path in /data/ludock.db*; do
+    [ ! -e "$path" ] || exit 1
+  done
+  mv /data/replaced/ludock.db* /data/
+'
+```
+
+Once the files are back, [switch back to your usual tag](#update-ludock)
+to run a version that can open them.
 
 ### Restore a backup without Ludock
 
