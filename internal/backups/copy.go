@@ -77,16 +77,9 @@ var (
 // fileName is a plain file name inside a backup folder.
 var fileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)
 
-// CopyFile copies source, which must be size bytes with the SHA-256
-// checksum, to name in directory. The source is checked as it is read; the
-// copy is written under a name of this attempt's own, synced, read back from
-// disk and checked, then published as name without replacing a valid file
-// already there. It leaves the reserve free, and once ctx ends it stops and
-// never publishes; progress is called after each write.
-func (s *Storage) CopyFile(ctx context.Context, source io.Reader, directory, name string, size int64, checksum string,
-	reserve int64, progress func(), modified time.Time) error {
-	_, err := s.copyFile(ctx, source, directory, name, size, checksum, reserve, progress, modified, nil)
-	return err
+type publishedCopy struct {
+	name    string
+	created bool
 }
 
 // nameClaim lets a copy keep off a name another file of the folder holds.
@@ -98,21 +91,21 @@ type nameClaim struct {
 	partial string
 }
 
-// copyFile is CopyFile, returning the name the copy was published as: with
-// claim, a different file at name is kept, and the copy takes claim's next
-// name.
+// copyFile checks the source as it writes and verifies the partial file
+// from disk before publishing it. A claim lets Ludock's own saves take
+// another name when a different file already holds the requested one.
 func (s *Storage) copyFile(ctx context.Context, source io.Reader, directory, name string, size int64, checksum string,
-	reserve int64, progress func(), modified time.Time, claim *nameClaim) (string, error) {
+	reserve int64, progress func(), modified time.Time, claim *nameClaim) (publishedCopy, error) {
 	if !copyName(name) {
-		return "", fail("INVALID_REQUEST", "Invalid file name.")
+		return publishedCopy{}, fail("INVALID_REQUEST", "Invalid file name.")
 	}
 	dir, err := s.pin(directory)
 	if err != nil {
-		return "", errCopyMissing
+		return publishedCopy{}, errCopyMissing
 	}
 	defer dir.close()
 	if unix.Faccessat(dir.fd, ".", unix.W_OK|unix.X_OK, 0) != nil {
-		return "", errCopyReadOnly
+		return publishedCopy{}, errCopyReadOnly
 	}
 	// Partial files of interrupted attempts don't count against the space
 	// this one needs. No earlier attempt is still writing: isolate starts no
@@ -121,17 +114,17 @@ func (s *Storage) copyFile(ctx context.Context, source io.Reader, directory, nam
 	if claim != nil {
 		partial = claim.partial
 	} else if err := removePartials(dir, name); err != nil {
-		return "", errCopyFailed
+		return publishedCopy{}, errCopyFailed
 	}
 	if _, err := budget(dir, reserve, size); err != nil {
-		return "", errCopySpace
+		return publishedCopy{}, errCopySpace
 	}
 	fd, err := unix.Openat(dir.fd, partial, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		if errors.Is(err, unix.EROFS) || errors.Is(err, unix.EACCES) {
-			return "", errCopyReadOnly
+			return publishedCopy{}, errCopyReadOnly
 		}
-		return "", errCopyFailed
+		return publishedCopy{}, errCopyFailed
 	}
 	file := os.NewFile(uintptr(fd), partial)
 	published := false
@@ -154,10 +147,10 @@ func (s *Storage) copyFile(ctx context.Context, source io.Reader, directory, nam
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return publishedCopy{}, err
 	}
 	if written != size || sum != checksum {
-		return "", errCopySource
+		return publishedCopy{}, errCopySource
 	}
 	// A copy keeps its backup's time, so the newest file in either folder is
 	// the newest backup. Best effort: some network folders refuse it.
@@ -166,32 +159,32 @@ func (s *Storage) copyFile(ctx context.Context, source io.Reader, directory, nam
 		unix.Futimes(fd, []unix.Timeval{stamp, stamp})
 	}
 	if file.Sync() != nil {
-		return "", errCopyFailed
+		return publishedCopy{}, errCopyFailed
 	}
 	// Dropping the cached pages makes the check below read the disk.
 	unix.Fadvise(fd, 0, 0, unix.FADV_DONTNEED)
 	if err := verifyFile(ctx, dir, partial, size, checksum); err != nil {
-		return "", err
+		return publishedCopy{}, err
 	}
 	if ctx.Err() != nil {
-		return "", errCopyStalled
+		return publishedCopy{}, errCopyStalled
 	}
-	name, err = publish(ctx, dir, partial, name, size, checksum, claim)
+	result, err := publish(ctx, dir, partial, name, size, checksum, claim)
 	if err != nil {
-		return "", err
+		return publishedCopy{}, err
 	}
 	published = true
 	if unix.Fsync(dir.fd) != nil {
-		return "", errCopyFailed
+		return publishedCopy{}, errCopyFailed
 	}
-	return name, nil
+	return result, nil
 }
 
 // publish gives a verified partial file its final name and returns it. A
 // valid file already there is kept, so an attempt that wakes after a newer
 // one never replaces its file; an invalid one is replaced, unless there is a
 // claim, which moves the copy on to claim's next name.
-func publish(ctx context.Context, dir pinned, partial, name string, size int64, checksum string, claim *nameClaim) (string, error) {
+func publish(ctx context.Context, dir pinned, partial, name string, size int64, checksum string, claim *nameClaim) (publishedCopy, error) {
 	for attempt := 0; ; attempt++ {
 		err := unix.Renameat2(dir.fd, partial, dir.fd, name, unix.RENAME_NOREPLACE)
 		if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS) {
@@ -213,14 +206,14 @@ func publish(ctx context.Context, dir pinned, partial, name string, size int64, 
 		if errors.Is(err, unix.EEXIST) {
 			if verifyFile(ctx, dir, name, size, checksum) == nil {
 				unix.Unlinkat(dir.fd, partial, 0)
-				return name, nil
+				return publishedCopy{name: name}, nil
 			}
 			if ctx.Err() != nil {
-				return "", errCopyStalled
+				return publishedCopy{}, errCopyStalled
 			}
 			if claim != nil {
 				if attempt == 60 {
-					return "", errCopyFailed
+					return publishedCopy{}, errCopyFailed
 				}
 				name = claim.next(name)
 				continue
@@ -234,9 +227,9 @@ func publish(ctx context.Context, dir pinned, partial, name string, size int64, 
 			}
 		}
 		if err != nil {
-			return "", errCopyFailed
+			return publishedCopy{}, errCopyFailed
 		}
-		return name, nil
+		return publishedCopy{name: name, created: true}, nil
 	}
 }
 
@@ -653,15 +646,19 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup) error {
 	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
 		return err
 	}
-	err = s.makeCopy(ctx, backup)
+	created, err := s.makeCopy(ctx, backup)
 	if err == nil {
 		result, err := s.DB.ExecContext(ctx, `UPDATE backups SET copy_state='complete', copy_error='', copy_previous=''
       WHERE id=? AND state='complete' AND copy_destination=?`, backup.ID, backup.copyDestination)
 		if err != nil {
 			return err
 		}
-		// Removed or sent elsewhere while copying: the copy isn't wanted.
-		if changed, _ := result.RowsAffected(); changed == 0 {
+		// A change of folders can race verification. Keep files we found
+		// there and repairs to a previous copy that's still tracked.
+		if changed, err := result.RowsAffected(); err != nil || changed != 0 || !created {
+			return err
+		}
+		if filepath.Clean(backup.copyDestination) != filepath.Clean(backup.copyPrevious) {
 			s.isolate(ctx, backup.copyDestination, func(context.Context, func()) error {
 				return s.Storage.RemoveCopy(backup.copyDestination, backup.ID+".tar")
 			})
@@ -704,13 +701,13 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup) error {
 	return err
 }
 
-func (s *Service) makeCopy(ctx context.Context, backup *Backup) error {
+func (s *Service) makeCopy(ctx context.Context, backup *Backup) (bool, error) {
 	// A removal marks the row deleting before the copier next looks, so a
 	// copy starting after that sees it here.
 	var state, destination string
 	err := s.DB.QueryRowContext(ctx, "SELECT state,copy_destination FROM backups WHERE id=?", backup.ID).Scan(&state, &destination)
 	if err != nil || state != "complete" || destination != backup.copyDestination {
-		return context.Canceled
+		return false, context.Canceled
 	}
 	// Earlier copies in this batch can take hours.
 	reserve := int64(DefaultReserve)
@@ -720,7 +717,8 @@ func (s *Service) makeCopy(ctx context.Context, backup *Backup) error {
 	if testHook != nil {
 		testHook("copying")
 	}
-	return s.isolate(ctx, backup.copyDestination, func(ctx context.Context, progress func()) error {
+	var result publishedCopy
+	err = s.isolate(ctx, backup.copyDestination, func(ctx context.Context, progress func()) error {
 		if err := s.assertCopyFolder(ctx, backup.copyDestination, backup.destination); err != nil {
 			if apperr.Is(err, "BACKUP_DESTINATION") {
 				if _, missing := s.Storage.ApprovedDirectory(backup.copyDestination); missing != nil {
@@ -734,8 +732,8 @@ func (s *Service) makeCopy(ctx context.Context, backup *Backup) error {
 		if s.Storage.HasCopy(ctx, backup.copyDestination, backup.ID+".tar", backup.Size, backup.Checksum) {
 			return nil
 		}
-		// The previous second copy stands in for an archive missing from the
-		// backup folder; CopyFile checks it against the original's checksum.
+		// A previous copy can stand in for a missing archive. copyFile
+		// checks it against the original's checksum.
 		folder, err := s.ArchiveFolder(backup)
 		if errors.Is(err, errArchiveMissing) {
 			return errCopySource
@@ -748,9 +746,12 @@ func (s *Service) makeCopy(ctx context.Context, backup *Backup) error {
 			return errCopySource
 		}
 		defer source.Close()
-		return s.Storage.CopyFile(ctx, source, backup.copyDestination, backup.ID+".tar", backup.Size, backup.Checksum, reserve, progress,
-			time.UnixMilli(backup.CreatedAt))
+		result, err = s.Storage.copyFile(ctx, source, backup.copyDestination, backup.ID+".tar", backup.Size, backup.Checksum, reserve, progress,
+			time.UnixMilli(backup.CreatedAt), nil)
+		return err
 	})
+	// An abandoned call may still be writing its result.
+	return err == nil && result.created, err
 }
 
 // markCopyRemoval hands a removed backup's second copies to the copier,

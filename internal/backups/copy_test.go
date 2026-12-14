@@ -177,6 +177,45 @@ func TestCopyResumesAfterRestart(t *testing.T) {
 	}
 }
 
+// A copy can finish after the owner turns copies off. Only a file written
+// by that attempt is disposable. An earlier copy may be all that's left.
+func TestTurningOffCopiesDuringVerification(t *testing.T) {
+	for _, when := range []string{"existing", "appears during the write", "new"} {
+		t.Run(when, func(t *testing.T) {
+			f := newCopyFixture(t)
+			backup := f.add(t, "world data", 1)
+			name := backup.ID + ".tar"
+			original, second := filepath.Join(f.main, name), filepath.Join(f.copies, name)
+			if when == "existing" {
+				if err := os.Rename(original, second); err != nil {
+					t.Fatal(err)
+				}
+			}
+			testHook = func(point string) {
+				if point != "verifying" {
+					return
+				}
+				testHook = nil
+				if when == "appears during the write" {
+					if err := os.Rename(original, second); err != nil {
+						t.Error(err)
+					}
+				}
+				if err := f.s.DB.Tx(ctx, func(tx *sql.Tx) error { return retarget(ctx, tx, "") }); err != nil {
+					t.Error(err)
+				}
+			}
+			defer func() { testHook = nil }()
+			if err := f.s.CopyDue(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if state, _, _, _ := f.row(t, backup.ID); state != "" || exists(second) != (when != "new") {
+				t.Fatal("copy state", state, "file present", exists(second))
+			}
+		})
+	}
+}
+
 // A missing second folder never touches the backup: each attempt records
 // why, the copy is reported once after several attempts, and it is made
 // once the folder is back.
@@ -258,7 +297,7 @@ func TestCopyVerification(t *testing.T) {
 		cancel()
 		return 0, nil
 	}), bytes.NewReader([]byte(" data")))
-	err = f.s.Storage.CopyFile(stalled, source, f.copies, backup.ID+".tar", backup.Size, backup.Checksum, 0, nil, time.Time{})
+	_, err = f.s.Storage.copyFile(stalled, source, f.copies, backup.ID+".tar", backup.Size, backup.Checksum, 0, nil, time.Time{}, nil)
 	if !apperr.Is(err, "BACKUP_COPY_STALLED") || exists(filepath.Join(f.copies, backup.ID+".tar.partial")) {
 		t.Fatal(err)
 	}
