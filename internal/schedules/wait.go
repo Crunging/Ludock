@@ -136,6 +136,7 @@ func (s *Service) playersReady(ctx context.Context, r *row, data Input, user *db
 		empty := occupancy.Known && occupancy.Online == 0
 		recentEmpty := empty && now-occupancy.ReadAt <= 15_000
 		asked, settled := s.checkPlayers(ctx, r.serverID, r.lastRunAt.Int64, now, recentEmpty)
+		// A skipped reading can leave a zero from before someone joined.
 		return occupancy.Stopped || (empty && settled && occupancy.ReadAt >= asked), nil
 	case data.WaitForEmpty.Then == WaitRun || occupancy.Stopped:
 		// A stopped server has nobody to disconnect.
@@ -176,8 +177,9 @@ func (s *Service) checkPlayers(ctx context.Context, serverID string, since, now 
 	}
 	recheck := !recentEmpty && now-asks.latest >= playerCheckMs
 	if asks.first {
-		// Always confirm the first count in case someone joined. Allow
-		// for discovery finishing slightly earlier on a one-minute wait.
+		// If this was every waiting run's first count, confirm it in case
+		// someone joined. Allow for discovery finishing slightly earlier
+		// so a one-minute wait doesn't miss the recheck.
 		recheck = now-asks.latest >= playerCheckMs-1_000
 	}
 	due := asks.latest < since || recheck || now < asks.latest
