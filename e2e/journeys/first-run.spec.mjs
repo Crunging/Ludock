@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -219,31 +219,51 @@ test("a new install lists what's left to set up, and does it in a click", async 
   }
 });
 
-test("a folder mounted for second copies is used without asking, until an administrator turns it off", async ({ session }) => {
+test("second copies start on the mounted disk, stay off when disabled and can be retried in a new folder", async ({ session }) => {
   const page = await adminPage(session);
-  const found = join(stack.env.LUDOCK_E2E_DIR, "found");
+  const dir = stack.env.LUDOCK_E2E_DIR;
+  const found = join(dir, "found");
   await page.goto("/settings");
   const storage = page.locator("#backup-storage");
   await expect(storage).toContainText(`Second copy in${found}`);
   await expect(storage).toContainText("Ludock found this folder mounted, so it copies every backup there.");
   const data = storage.locator("#ludock-data-save");
   await expect(data).toContainText("Copied to the second folder", { timeout: 20_000 });
-  expect(dataSaves(found).length).toBeGreaterThan(0);
+  const [archive] = dataSaves(found);
+  expect(archive).toBeDefined();
 
   // Turned off under Advanced, it stays off.
   await page.getByRole("link", { name: "Advanced" }).first().click();
   const form = page.locator("#backup-settings-form");
-  await expect(form.getByLabel("Also copy backups to")).toHaveValue(found);
-  await form.getByLabel("Also copy backups to").selectOption({ label: "No second copy" });
-  await form.getByRole("button", { name: "Save backup settings" }).click();
+  const folder = form.getByLabel("Also copy backups to");
+  const save = form.getByRole("button", { name: "Save backup settings" });
+  await expect(folder).toHaveValue(found);
+  await folder.selectOption({ label: "No second copy" });
+  await save.click();
   await expect(form.locator(".alert--success")).toHaveText("Backup settings saved.");
   await expect(storage).not.toContainText("Second copy in");
   // The choice is saved; the Go tests cover it holding as Ludock looks again.
-  await page.reload();
+  await page.goto("/settings");
   await expect(data).toBeVisible();
   await expect(data).not.toContainText("Copied to the second folder");
   await expect(storage).not.toContainText("Second copy in");
-  await expect(page.locator("#backup-settings-form").getByLabel("Also copy backups to")).toHaveValue("");
+  await expect(folder).toHaveValue("");
+
+  // On a fresh install another automatic save can't replace the missing archive yet.
+  const source = join(dir, "backups", archive);
+  const copies = join(dir, "copies");
+  await page.locator("#advanced-settings > summary").click();
+  await folder.selectOption({ label: copies });
+  renameSync(source, `${source}.away`);
+  try {
+    await save.click();
+    await expect(storage).toContainText("The original archive is missing or changed.", { timeout: 20_000 });
+  } finally {
+    renameSync(`${source}.away`, source);
+  }
+  await storage.getByRole("button", { name: "Retry now" }).click();
+  await expect(data).toContainText("Copied to the second folder", { timeout: 20_000 });
+  expect(readFileSync(join(copies, archive))).toEqual(readFileSync(source));
 });
 
 // A server whose data no backup can reach says so in plain words and
