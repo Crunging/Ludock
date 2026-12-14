@@ -372,7 +372,8 @@ func (s *Service) SaveSettings(ctx context.Context, settings Settings, admin *db
 	if err == nil && settings.CopyTo != "" {
 		s.WakeCopies()
 	}
-	// Another administrator can change the backup folder while we check the second one.
+	// Wake on either change in case another administrator moved the backup
+	// folder while we checked the second one.
 	if err == nil && !unchanged && s.OnFoldersChanged != nil {
 		s.OnFoldersChanged()
 	}
