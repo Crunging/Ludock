@@ -52,8 +52,8 @@ func (f *fixture) withPlayers(online int, known bool) *fakePlayers {
 }
 
 // A restart due with players online waits from its scheduled minute, asks
-// for readings at most every 30 seconds, and runs once the server empties;
-// with players still online at the end, it skips without notifying, and the
+// for readings about every 30 seconds, and runs once the server empties.
+// With players still online at the end, it skips without notifying, and the
 // next day's run starts afresh.
 func TestWaitForEmptyWindow(t *testing.T) {
 	f := setup(t)
@@ -303,12 +303,19 @@ func TestWaitingRunsShareReadings(t *testing.T) {
 			t.Fatal("a reading asked for just now counted as settled")
 		}
 	}
-	for at := due + 15_000; at <= due+90_000; at += 15_000 {
+	for at := due + 15_000; at < due+minute; at += 15_000 {
 		_, first := s.checkPlayers(ctx, "server", due, at)
 		_, second := s.checkPlayers(ctx, "server", due, at)
 		if settled := at >= due+readingSettleMs; first != settled || second != settled {
 			t.Fatal(at-due, first, second)
 		}
+	}
+	// The later wait asks first, but the earlier one can use the answer.
+	later := due + minute
+	s.checkPlayers(ctx, "server", later, later)
+	s.checkPlayers(ctx, "server", due, later)
+	if asked, _ := s.checkPlayers(ctx, "server", later, later+29_997); asked != later {
+		t.Fatal("the later wait discarded a shared answer")
 	}
 	if _, settled := s.checkPlayers(ctx, "server", due+120_000, due+120_000); settled {
 		t.Fatal("a reading from before the wait counted")
@@ -364,12 +371,16 @@ func TestWaitTimelines(t *testing.T) {
 		{name: "empty reading from before the wait", minutes: 1, then: WaitSkip, readAt: ms(-20_000), ticks: []waitTick{
 			{at: 0}, {at: 45_000, result: WaitingResult},
 			{at: 55_000, readAt: ms(50_000), operations: 1}}},
-		// The first reading finds nobody, and someone joins before the next:
-		// that reading is older than the check just asked for, so the run
-		// waits for the new one instead of kicking whoever joined.
-		{name: "reading older than the latest check", minutes: 10, then: WaitRun, readAt: ms(2_000), ticks: []waitTick{
-			{at: 0}, {at: 15_000}, {at: 30_000, checks: 2},
-			{at: 45_000, readAt: ms(32_000), operations: 1}}},
+		// Discovery finishes three milliseconds earlier on the first
+		// recheck. Waiting another tick would miss the deadline.
+		{name: "one minute with faster discovery", minutes: 1, then: WaitSkip, ticks: []waitTick{
+			{at: 4_000}, {at: 19_000, readAt: ms(6_000), checks: 1}, {at: 33_997, checks: 2},
+			{at: 49_000, readAt: ms(36_000), operations: 1}}},
+		// Wait for the latest answer even if the first count was zero.
+		// A later tick arriving early must not discard that answer.
+		{name: "slow answer before the deadline", minutes: 1, then: WaitSkip, readAt: ms(2_000), ticks: []waitTick{
+			{at: 0}, {at: 15_000}, {at: 30_000, checks: 2}, {at: 45_000},
+			{at: 59_997, readAt: ms(50_000), checks: 2, operations: 1}}},
 		// A stopped server busy with other work keeps the run's whole wait,
 		// and the run goes ahead once the work finishes.
 		{name: "stopped server busy for a while", minutes: 30, then: WaitSkip, stopped: true, busy: true, ticks: []waitTick{

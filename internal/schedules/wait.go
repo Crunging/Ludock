@@ -159,28 +159,41 @@ func (s *Service) playersReady(ctx context.Context, r *row, data Input, user *db
 	return true, nil
 }
 
-// checkPlayers asks for a reading of a waiting run's server at once if
-// none was asked for since the wait began, then every playerCheckMs, since
-// readings otherwise run only while someone watches. It reports whether a
-// reading asked for since then has had readingSettleMs to land, and when
-// the latest was asked for. Runs on one server share the asks.
+type playerChecks struct {
+	latest, previous int64
+	first            bool // the latest request is the first for every run sharing it
+}
+
+// checkPlayers requests counts shared by waiting runs on this server.
+// It returns the latest request time and whether a request during this
+// wait has had time to finish.
 func (s *Service) checkPlayers(ctx context.Context, serverID string, since, now int64) (int64, bool) {
 	s.mu.Lock()
 	if s.checked == nil {
-		s.checked = map[string][2]int64{}
+		s.checked = map[string]playerChecks{}
 	}
 	asks := s.checked[serverID]
-	due := asks[0] < since || now-asks[0] >= playerCheckMs || now < asks[0]
-	if due {
-		asks = [2]int64{now, asks[0]}
-		s.checked[serverID] = asks
+	if asks.previous >= since {
+		asks.first = false
 	}
+	// If discovery finishes slightly earlier, the first recheck can slip
+	// by 15 seconds and miss a one-minute wait. On later ticks an early
+	// request could discard a usable answer.
+	interval := int64(playerCheckMs)
+	if asks.first {
+		interval -= 1_000
+	}
+	due := asks.latest < since || now-asks.latest >= interval || now < asks.latest
+	if due {
+		asks = playerChecks{latest: now, previous: asks.latest, first: asks.latest < since}
+	}
+	s.checked[serverID] = asks
 	s.mu.Unlock()
 	if due && s.Players != nil {
 		s.Players.Check(ctx, serverID)
 	}
 	settled := func(at int64) bool { return at >= since && now-at >= readingSettleMs }
-	return asks[0], settled(asks[0]) || settled(asks[1])
+	return asks.latest, settled(asks.latest) || settled(asks.previous)
 }
 
 var errWaitOver = apperr.New("SCHEDULE_WAIT_OVER", 409, "The wait already ended, so there’s nothing to cancel. The schedule shows what happened.")
