@@ -44,7 +44,7 @@ const copyAttemptsBeforeAlert = 3
 var copyRetry = []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute, 6 * time.Hour}
 
 // copyStall ends a copy that makes no progress for this long.
-var copyStall = 2 * time.Minute
+const copyStall = 2 * time.Minute
 
 // measureWait is how long the storage summary waits for a backup folder,
 // and saveWait how long saving settings waits to check them.

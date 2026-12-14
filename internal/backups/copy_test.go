@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Crunging/Ludock/internal/apperr"
@@ -75,6 +76,18 @@ func newCopyFixture(t *testing.T) *copyFixture {
 		t.Fatal(err)
 	}
 	return f
+}
+
+// Cache the mounts before entering synctest. An idle Docker connection
+// inside the test would prevent its clock from advancing.
+func (f *copyFixture) withVirtualTime(t *testing.T, run func(*testing.T)) {
+	t.Helper()
+	if _, err := f.s.Storage.Own.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A stalled call can still read the hook until synctest joins its goroutine.
+	defer func() { testHook = nil }()
+	synctest.Test(t, run)
 }
 
 // add records a backup whose archive holds content.
@@ -534,73 +547,69 @@ func TestChangingTheSecondFolderCopiesAgain(t *testing.T) {
 func TestStuckSecondFolderIsAbandoned(t *testing.T) {
 	f := newCopyFixture(t)
 	backup := f.add(t, "world data", 1)
-	previous := copyStall
-	copyStall = 100 * time.Millisecond
-	t.Cleanup(func() { copyStall = previous })
-	release := make(chan struct{})
-	var blocked atomic.Int32
-	testHook = func(point string) {
-		if point == "writing" && blocked.Add(1) <= 2 {
-			<-release
-		}
-	}
-	t.Cleanup(func() { testHook = nil })
-	within := func(what string, run func() error) {
-		t.Helper()
-		done := make(chan error, 1)
-		go func() { done <- run() }()
-		select {
-		case err := <-done:
-			if err != nil && !errors.Is(err, context.Canceled) {
-				t.Fatal(what, err)
+	f.withVirtualTime(t, func(t *testing.T) {
+		release := make(chan struct{})
+		defer close(release)
+		var writes atomic.Int32
+		testHook = func(point string) {
+			if point == "writing" && writes.Add(1) <= 2 {
+				<-release
 			}
-		case <-time.After(5 * time.Second):
-			t.Fatal(what, "waited on a stuck write")
 		}
-	}
-	stuck := func() bool { return f.s.Storage.folders.busyIn(f.copies, laneWork) > 0 }
 
-	within("copying", func() error { return f.s.CopyDue(ctx) })
-	if state, attempts, _, problem := f.row(t, backup.ID); state != "pending" || attempts != 1 || problem != errCopyStalled.Message {
-		t.Fatal(state, attempts, problem)
-	}
-	f.due(t)
-	within("retrying", func() error { return f.s.CopyDue(ctx) })
-	if _, attempts, _, problem := f.row(t, backup.ID); attempts != 2 || problem != errCopyStalled.Message || blocked.Load() != 1 {
-		t.Fatal("started more I/O in a stuck folder", attempts, problem, blocked.Load())
-	}
-	close(release)
-	for deadline := time.Now().Add(5 * time.Second); stuck(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the abandoned write never finished")
+		started := time.Now()
+		if err := f.s.CopyDue(ctx); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if entries, _ := os.ReadDir(f.copies); len(entries) != 0 {
-		t.Fatal("the abandoned attempt left files", entries)
-	}
+		if waited := time.Since(started); waited < copyStall || waited > 2*copyStall {
+			t.Fatal("unexpected wait for the stalled copy", waited)
+		}
+		if state, attempts, _, problem := f.row(t, backup.ID); state != "pending" || attempts != 1 || problem != errCopyStalled.Message {
+			t.Fatal(state, attempts, problem)
+		}
 
-	// A shutdown doesn't wait for a stuck write either.
-	release = make(chan struct{})
-	f.due(t)
-	stopping, stop := context.WithCancel(ctx)
-	time.AfterFunc(20*time.Millisecond, stop)
-	short := copyStall
-	copyStall = time.Hour
-	within("stopping", func() error { return f.s.CopyDue(stopping) })
-	copyStall = short
-	close(release)
-	for deadline := time.Now().Add(5 * time.Second); stuck(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the abandoned write never finished")
+		f.due(t)
+		if err := f.s.CopyDue(ctx); err != nil {
+			t.Fatal(err)
 		}
-	}
-	f.due(t)
-	// The copy that works isn't timed: a slow machine isn't a stuck folder.
-	copyStall = previous
-	within("copying again", func() error { return f.s.CopyDue(ctx) })
-	if state, _, _, _ := f.row(t, backup.ID); state != "complete" {
-		t.Fatal(state)
-	}
+		if _, attempts, _, problem := f.row(t, backup.ID); attempts != 2 || problem != errCopyStalled.Message || writes.Load() != 1 {
+			t.Fatal("started more I/O in a stuck folder", attempts, problem, writes.Load())
+		}
+		release <- struct{}{}
+		synctest.Wait()
+		if entries, err := os.ReadDir(f.copies); err != nil || len(entries) != 0 {
+			t.Fatal("the abandoned attempt left files", entries, err)
+		}
+
+		// Shut down while the second write is blocked.
+		f.due(t)
+		stopping, stop := context.WithCancel(ctx)
+		defer stop()
+		done := make(chan error, 1)
+		go func() { done <- f.s.CopyDue(stopping) }()
+		synctest.Wait()
+		if writes.Load() != 2 {
+			t.Fatal("the next write never started")
+		}
+		started = time.Now()
+		stop()
+		if err := <-done; err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+		if waited := time.Since(started); waited != 0 {
+			t.Fatal("shutdown waited on a stuck write", waited)
+		}
+		release <- struct{}{}
+		synctest.Wait()
+
+		f.due(t)
+		if err := f.s.CopyDue(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if state, _, _, _ := f.row(t, backup.ID); state != "complete" {
+			t.Fatal(state)
+		}
+	})
 }
 
 // Publishing keeps a valid copy already in place, as an attempt waking after
@@ -646,25 +655,24 @@ func TestPublishNeverReplacesAValidCopy(t *testing.T) {
 // reading is ever left waiting on it.
 func TestStuckFolderIsMeasuredOnce(t *testing.T) {
 	f := newCopyFixture(t)
-	previous := measureWait
-	measureWait = 50 * time.Millisecond
-	release := make(chan struct{})
-	var started atomic.Int32
-	testHook = func(point string) {
-		if point == "measuring" {
-			started.Add(1)
-			<-release
+	f.withVirtualTime(t, func(t *testing.T) {
+		var started atomic.Int32
+		testHook = func(point string) {
+			if point == "measuring" {
+				started.Add(1)
+				<-t.Context().Done()
+			}
 		}
-	}
-	t.Cleanup(func() { close(release); testHook = nil; measureWait = previous })
-	for range 3 {
-		if status := f.s.Status(ctx); status.CopyIssue != errCopyStalled.Message {
-			t.Fatal(status.CopyIssue)
+		start := time.Now()
+		for range 3 {
+			if status := f.s.Status(ctx); status.CopyIssue != errCopyStalled.Message {
+				t.Fatal(status.CopyIssue)
+			}
 		}
-	}
-	if started.Load() != 1 {
-		t.Fatal("readings piled up on a stuck folder", started.Load())
-	}
+		if waited := time.Since(start); waited != measureWait || started.Load() != 1 {
+			t.Fatal("readings piled up on a stuck folder", started.Load(), waited)
+		}
+	})
 }
 
 // Backups were saved in five folders over time, and every share has stopped
@@ -672,36 +680,25 @@ func TestStuckFolderIsMeasuredOnce(t *testing.T) {
 // counts the rest as recorded.
 func TestStuckFoldersBoundTheStorageSummary(t *testing.T) {
 	f := newCopyFixture(t)
-	previous := measureWait
-	measureWait = 200 * time.Millisecond
-	release := make(chan struct{})
-	testHook = func(point string) {
-		if point == "reaching" {
-			<-release
-		}
-	}
-	t.Cleanup(func() {
-		close(release)
-		// Calls given up on read the hook until they return.
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-			f.s.Storage.folders.mu.Lock()
-			idle := len(f.s.Storage.folders.busy) == 0
-			f.s.Storage.folders.mu.Unlock()
-			if idle {
-				break
-			}
-		}
-		testHook, measureWait = nil, previous
-	})
 	for index := range 5 {
 		backup := f.add(t, "world data", int64(index))
-		f.s.DB.Exec("UPDATE backups SET destination=? WHERE id=?", filepath.Join(f.other, string(rune('a'+index))), backup.ID)
+		folder := filepath.Join(f.other, string(rune('a'+index)))
+		if _, err := f.s.DB.Exec("UPDATE backups SET destination=? WHERE id=?", folder, backup.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
-	started := time.Now()
-	status := f.s.Status(ctx)
-	if elapsed := time.Since(started); elapsed > 3*measureWait || !status.Unlisted || status.ArchiveBytes != 50 {
-		t.Fatal(elapsed, status.Unlisted, status.ArchiveBytes)
-	}
+	f.withVirtualTime(t, func(t *testing.T) {
+		testHook = func(point string) {
+			if point == "reaching" {
+				<-t.Context().Done()
+			}
+		}
+		started := time.Now()
+		status := f.s.Status(ctx)
+		if elapsed := time.Since(started); elapsed > 3*measureWait || !status.Unlisted || status.ArchiveBytes != 50 {
+			t.Fatal(elapsed, status.Unlisted, status.ArchiveBytes)
+		}
+	})
 }
 
 // Reading a large copy back to verify it takes longer than the stall limit
@@ -710,18 +707,23 @@ func TestStuckFoldersBoundTheStorageSummary(t *testing.T) {
 func TestSlowVerificationIsNotAStall(t *testing.T) {
 	f := newCopyFixture(t)
 	backup := f.add(t, strings.Repeat("world data ", 20_000), 1)
-	previous := copyStall
-	// Wide enough that only the slowed verification outlasts it.
-	copyStall = 500 * time.Millisecond
-	testHook = func(point string) {
-		if point == "verifying" {
-			time.Sleep(200 * time.Millisecond)
+	f.withVirtualTime(t, func(t *testing.T) {
+		testHook = func(point string) {
+			if point == "verifying" {
+				select {
+				case <-time.After(copyStall / 2):
+				case <-t.Context().Done():
+				}
+			}
 		}
-	}
-	t.Cleanup(func() { testHook = nil; copyStall = previous })
-	if err := f.s.CopyDue(ctx); err != nil {
-		t.Fatal(err)
-	}
+		started := time.Now()
+		if err := f.s.CopyDue(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if time.Since(started) <= copyStall {
+			t.Fatal("verification finished before the stall limit")
+		}
+	})
 	if state, _, _, problem := f.row(t, backup.ID); state != "complete" {
 		t.Fatal(state, problem)
 	}
@@ -998,66 +1000,57 @@ func TestRetentionCountsReadableBackups(t *testing.T) {
 func TestStalledBackupFolderIsGivenUp(t *testing.T) {
 	f := newCopyFixture(t)
 	backup := f.add(t, "world data", 60_000)
-	defer func(wait, stall time.Duration) { measureWait, copyStall = wait, stall }(measureWait, copyStall)
-	measureWait, copyStall = 50*time.Millisecond, 50*time.Millisecond
-	release := make(chan struct{})
-	var looks atomic.Int32
-	testHook = func(point string) {
-		if point == "reaching" && looks.Add(1) == 1 {
-			<-release
-		}
-	}
-	defer func() { testHook = nil }()
-
-	listed, _ := f.s.List(ctx, f.serverID)
-	started := time.Now()
-	if err := f.s.Locate(listed); !errors.Is(err, errFolderStalled) {
+	listed, err := f.s.List(ctx, f.serverID)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.ArchiveFolder(&listed[0]); !errors.Is(err, errFolderStalled) || !listed[0].FolderAway {
-		t.Fatal("a stuck folder isn't offered for removal", err)
-	}
-	if _, err := f.s.Delete(ctx, f.serverID, backup.ID, false, nil); !errors.Is(err, errFolderStalled) {
-		t.Fatal(err)
-	}
-	if waited := time.Since(started); waited > time.Second || looks.Load() != 1 {
-		t.Fatal("looks waited on a stuck folder", waited, looks.Load())
-	}
-	close(release)
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if folder, err := f.s.ArchiveFolder(&listed[0]); err == nil {
-			if folder != f.main {
-				t.Fatal(folder)
+	f.withVirtualTime(t, func(t *testing.T) {
+		release := make(chan struct{})
+		defer close(release)
+		var looks atomic.Int32
+		testHook = func(point string) {
+			if point == "reaching" && looks.Add(1) == 1 {
+				<-release
 			}
-			break
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the folder stayed stuck after its look returned")
+		started := time.Now()
+		if err := f.s.Locate(listed); !errors.Is(err, errFolderStalled) {
+			t.Fatal(err)
 		}
-	}
-	if found, _ := f.s.Exists(ctx, backup.ID, true); !found {
-		t.Fatal("a stuck folder changed the backup")
-	}
+		if waited := time.Since(started); waited < measureWait || waited > 2*measureWait {
+			t.Fatal("unexpected wait for the backup folder", waited)
+		}
+		started = time.Now()
+		if _, err := f.s.ArchiveFolder(&listed[0]); !errors.Is(err, errFolderStalled) || !listed[0].FolderAway {
+			t.Fatal("a stuck folder isn't offered for removal", err)
+		}
+		if _, err := f.s.Delete(ctx, f.serverID, backup.ID, false, nil); !errors.Is(err, errFolderStalled) {
+			t.Fatal(err)
+		}
+		if waited := time.Since(started); waited != 0 || looks.Load() != 1 {
+			t.Fatal("looks waited on a stuck folder", waited, looks.Load())
+		}
+		release <- struct{}{}
+		synctest.Wait()
+		if folder, err := f.s.ArchiveFolder(&listed[0]); err != nil || folder != f.main {
+			t.Fatal(folder, err)
+		}
+		if found, _ := f.s.Exists(ctx, backup.ID, true); !found {
+			t.Fatal("a stuck folder changed the backup")
+		}
 
-	// A restore's check of the archive gives up when reading stalls, and
-	// one that keeps reading is not a stall.
-	stall := make(chan struct{})
-	testHook = func(point string) {
-		if point == "reaching" {
-			<-stall
+		// A restore must also give up if reading the archive stalls.
+		testHook = func(point string) {
+			if point == "reaching" {
+				<-t.Context().Done()
+			}
 		}
-	}
-	if _, err := f.s.validateIn(&listed[0], f.main, "", ""); !errors.Is(err, errFolderStalled) {
-		t.Fatal(err)
-	}
-	close(stall)
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if f.s.Storage.folders.busyIn(f.main, laneLook) == 0 {
-			break
+		if _, err := f.s.validateIn(&listed[0], f.main, "", ""); !errors.Is(err, errFolderStalled) {
+			t.Fatal(err)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the stalled read never returned")
-		}
+	})
+	if f.s.Storage.folders.busyIn(f.main, laneLook) != 0 {
+		t.Fatal("the stalled read never returned")
 	}
 }
 
@@ -1068,32 +1061,18 @@ func TestStalledBackupFolderIsGivenUp(t *testing.T) {
 func TestStalledRemovalIsGivenUp(t *testing.T) {
 	f := newCopyFixture(t)
 	backup := f.add(t, "world data", 60_000)
-	stall := copyStall
-	defer func() { copyStall = stall }()
-	copyStall = 50 * time.Millisecond
-	release := make(chan struct{})
-	var looks atomic.Int32
-	testHook = func(point string) {
-		if point == "reaching" && looks.Add(1) == 2 {
-			<-release
-		}
-	}
-	defer func() { testHook = nil }()
 	allowed := func(*sql.Tx) error { return nil }
-	if _, err := f.s.Delete(ctx, f.serverID, backup.ID, false, allowed); !errors.Is(err, errFolderStalled) {
-		t.Fatal(err)
-	}
-	// The second deletion isn't timed: a slow machine isn't a stalled folder.
-	copyStall = stall
-	close(release)
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if f.s.Storage.folders.busyIn(f.main, laneLook) == 0 {
-			break
+	f.withVirtualTime(t, func(t *testing.T) {
+		var looks atomic.Int32
+		testHook = func(point string) {
+			if point == "reaching" && looks.Add(1) == 2 {
+				<-t.Context().Done()
+			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the stalled removal never returned")
+		if _, err := f.s.Delete(ctx, f.serverID, backup.ID, false, allowed); !errors.Is(err, errFolderStalled) {
+			t.Fatal(err)
 		}
-	}
+	})
 	if found, _ := f.s.Exists(ctx, backup.ID, true); !found {
 		t.Fatal("a removal given up on marked the backup")
 	}
@@ -1115,48 +1094,46 @@ func TestStalledRemovalIsGivenUp(t *testing.T) {
 func TestStalledArchiveReadIsGivenUp(t *testing.T) {
 	f := newCopyFixture(t)
 	backup := f.add(t, "world data", 300_000)
-	defer func(stall time.Duration, read func(*os.File, []byte) (int, error)) {
-		readStall, readArchive = stall, read
-	}(readStall, readArchive)
-	readStall = 50 * time.Millisecond
-	release := make(chan struct{})
-	var reads atomic.Int32
-	readArchive = func(file *os.File, p []byte) (int, error) {
-		if reads.Add(1) == 2 {
-			<-release
+	previous := readArchive
+	t.Cleanup(func() { readArchive = previous })
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var reads int
+		readArchive = func(file *os.File, p []byte) (int, error) {
+			reads++
+			if reads == 2 {
+				<-release
+			}
+			return file.Read(p)
 		}
-		return file.Read(p)
-	}
-	archive, err := f.s.Storage.Open(f.main, backup.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	started := time.Now()
-	if _, err := io.Copy(io.Discard, struct{ io.Reader }{archive}); !errors.Is(err, errFolderStalled) {
-		t.Fatal(err)
-	}
-	if _, err := archive.Read(make([]byte, 1)); !errors.Is(err, errFolderStalled) {
-		t.Fatal(err)
-	}
-	archive.Close()
-	if waited := time.Since(started); waited > 5*time.Second {
-		t.Fatal("a stuck read held its reader", waited)
-	}
-	close(release)
-	select {
-	case <-archive.exited:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the stuck read never let go of the file")
-	}
-	whole, err := f.s.Storage.Open(f.main, backup.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer whole.Close()
-	info, _ := os.Stat(filepath.Join(f.main, backup.ID+".tar"))
-	if n, err := io.Copy(io.Discard, struct{ io.Reader }{whole}); err != nil || n != info.Size() || n == 0 {
-		t.Fatal(n, err)
-	}
+		archive, err := f.s.Storage.Open(f.main, backup.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		started := time.Now()
+		if _, err := io.Copy(io.Discard, struct{ io.Reader }{archive}); !errors.Is(err, errFolderStalled) {
+			t.Fatal(err)
+		}
+		if _, err := archive.Read(make([]byte, 1)); !errors.Is(err, errFolderStalled) {
+			t.Fatal(err)
+		}
+		archive.Close()
+		close(release)
+		<-archive.exited
+		if waited := time.Since(started); waited != readStall {
+			t.Fatal("a stuck read held its reader", waited)
+		}
+
+		whole, err := f.s.Storage.Open(f.main, backup.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer whole.Close()
+		if n, err := io.Copy(io.Discard, struct{ io.Reader }{whole}); err != nil || n != backup.Size || n == 0 {
+			t.Fatal(n, err)
+		}
+	})
 }
 
 // busyIn reports the claims and abandoned calls in a folder's lane.
@@ -1174,65 +1151,58 @@ func (g *folderGuard) busyIn(folder string, l lane) int {
 // within a few seconds, and the save fails with that reason, changing
 // nothing.
 func TestSettingsGiveUpOnStuckFoldersAndDocker(t *testing.T) {
-	defer func(measure, save time.Duration) { measureWait, saveWait = measure, save }(measureWait, saveWait)
-	measureWait, saveWait = 200*time.Millisecond, 200*time.Millisecond
 	for _, c := range []struct {
 		name string
 		// stuck is which look into a folder never returns, 0 for none.
 		stuck  int32
-		docker bool
 		status string
 		save   error
+		limit  time.Duration
 	}{
-		{"backup folder", 1, false, errFolderStalled.Message, errFolderStalled},
-		{"second folder", 2, false, "", errCopyStalled},
-		{"Docker", 0, true, errDockerStalled.Message, errDockerStalled},
+		{"backup folder", 1, errFolderStalled.Message, errFolderStalled, 2 * measureWait},
+		{"second folder", 2, "", errCopyStalled, 2 * saveWait},
+		{"Docker", 0, errDockerStalled.Message, errDockerStalled, 2 * time.Second},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newCopyFixture(t)
-			settings := Settings{Destination: f.main, CopyTo: f.other}
-			release := make(chan struct{})
-			var looks atomic.Int32
-			testHook = func(point string) {
-				if point == "reaching" && looks.Add(1) == c.stuck {
-					<-release
-				}
-			}
-			t.Cleanup(func() {
-				close(release)
-				// Calls given up on read the hook until they return.
-				for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-					f.s.Storage.folders.mu.Lock()
-					idle := len(f.s.Storage.folders.busy) == 0
-					f.s.Storage.folders.mu.Unlock()
-					if idle {
-						break
+			check := func(t *testing.T) {
+				started := time.Now()
+				if c.status != "" {
+					status := f.s.Status(ctx)
+					if len(status.Issues) != 1 || status.Issues[0].Message != c.status {
+						t.Fatalf("%+v", status.Issues)
 					}
 				}
-				testHook = nil
-			})
-			if c.docker {
+				settings := Settings{Destination: f.main, CopyTo: f.other}
+				before, _, _ := f.s.SavedSettings(ctx)
+				if _, err := f.s.SaveSettings(ctx, settings, &db.SessionUser{ID: "admin", Role: db.RoleAdmin}, "token"); !errors.Is(err, c.save) {
+					t.Fatal(err)
+				}
+				if after, _, _ := f.s.SavedSettings(ctx); *after != *before {
+					t.Fatal("changed settings:", after)
+				}
+				if waited := time.Since(started); waited > c.limit {
+					t.Fatal("waited", waited)
+				}
+			}
+			if c.stuck == 0 {
+				// The silent socket needs a real clock.
+				defer func(measure, save time.Duration) { measureWait, saveWait = measure, save }(measureWait, saveWait)
+				measureWait, saveWait = 200*time.Millisecond, 200*time.Millisecond
 				client := docker.New(silentSocket(t))
 				f.s.Docker, f.s.Storage.Own = client, self.New(client, "ludock")
+				check(t)
+				return
 			}
-			started := time.Now()
-			if c.status != "" {
-				status := f.s.Status(ctx)
-				if len(status.Issues) != 1 || status.Issues[0].Message != c.status {
-					t.Fatalf("%+v", status.Issues)
+			f.withVirtualTime(t, func(t *testing.T) {
+				var looks atomic.Int32
+				testHook = func(point string) {
+					if point == "reaching" && looks.Add(1) == c.stuck {
+						<-t.Context().Done()
+					}
 				}
-				looks.Store(0)
-			}
-			before, _, _ := f.s.SavedSettings(ctx)
-			if _, err := f.s.SaveSettings(ctx, settings, &db.SessionUser{ID: "admin", Role: db.RoleAdmin}, "token"); !errors.Is(err, c.save) {
-				t.Fatal(err)
-			}
-			if after, _, _ := f.s.SavedSettings(ctx); *after != *before {
-				t.Fatal("changed settings:", after)
-			}
-			if waited := time.Since(started); waited > 2*time.Second {
-				t.Fatal("waited", waited)
-			}
+				check(t)
+			})
 		})
 	}
 }

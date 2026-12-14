@@ -163,10 +163,8 @@ func (s *Storage) endRead(id string) {
 	}
 }
 
-// readStall is how long one read of an archive may take. It is apart from
-// copyStall so that tests shortening a copy's patience don't also fail
-// ordinary reads on a slow machine.
-var readStall = 2 * time.Minute
+// readStall bounds a single read, even during a long restore.
+const readStall = 2 * time.Minute
 
 // Archive is an open backup archive; retention leaves it alone until it
 // is closed. A read blocked in the kernel can't be interrupted, so reads run
