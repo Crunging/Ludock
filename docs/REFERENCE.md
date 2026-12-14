@@ -689,9 +689,9 @@ whether it reaches Docker, and which container labels it couldn't use.
 ### Ludock's own data
 
 With backup storage on, Ludock makes its first save after you create the
-first administrator. It saves accounts, sharing, schedules, settings,
-notifications and game backup records in the backup folder. This includes
-server names, join addresses and notes for players.
+first administrator. Choosing a new backup folder starts a save there too.
+Ludock saves accounts, sharing, schedules, settings, notifications and game
+backup records, including server names, join addresses and notes for players.
 
 Ludock saves daily and within about 10 minutes of a new game backup or a
 change to your setup or accounts. For example, it saves after you rename

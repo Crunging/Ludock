@@ -403,6 +403,10 @@ func (s *Server) saveBackupSettings(w http.ResponseWriter, r *http.Request, requ
 }
 
 func (s *Server) backupStorage(w http.ResponseWriter, r *http.Request, request *Request) {
+	if r.URL.Query().Has("first") && s.App.Backups.FirstSavePending(r.Context()) {
+		s.renderAdmin(w, r, request, http.StatusNoContent)
+		return
+	}
 	status := s.App.Backups.Status(r.Context())
 	s.renderAdmin(w, r, request, http.StatusOK, views.BackupStorage(status, s.backupCoverage(r.Context(), request.User(), status.Latest)))
 }

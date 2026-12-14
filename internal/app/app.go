@@ -200,7 +200,7 @@ func (a *App) Start(ctx context.Context) {
 		}
 	}
 	a.Auth.OnSetup = wake
-	a.Backups.OnEnabled = wake
+	a.Backups.OnFoldersChanged = wake
 
 	// A page opening or a watched game starting needn't wait for the next tick.
 	a.Events.Watching = func() {
