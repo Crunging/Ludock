@@ -403,10 +403,8 @@ test("Ludock saving its own data beside the backups without being asked", async 
   const backupFolder = join(process.env.LUDOCK_E2E_DIR, "backups");
   const storage = page.locator("#backup-storage");
   const line = storage.locator("#ludock-data-save");
-  await expect(async () => {
-    await page.goto("/settings");
-    await expect(line).toContainText(/Saved (just now|\d+ minutes? ago)/, { timeout: 1_000 });
-  }).toPass({ timeout: 45_000 });
+  await page.goto("/settings");
+  await expect(line).toContainText(/Saved (just now|\d+ minutes? ago)/);
   await expect(line).toContainText("Ludock’s own data");
   await expect(storage.locator(".backup-storage__issues")).toHaveCount(0);
 
@@ -569,6 +567,8 @@ test("removing a backup whose folder was lost", async ({ page, stoppedServer: ow
     await settings.getByLabel("Backup folder").fill(folder);
     await settings.getByRole("button", { name: "Save backup settings" }).click();
     await expect(settings.locator(".alert--success")).toContainText("Backup settings saved.");
+    await expect(page.locator("#backup-storage")).toContainText(`Saved in${folder}`);
+    await expect(page.locator("#ludock-data-save time")).toBeVisible();
   };
   // A backup saved in a folder on a disk that is later lost.
   await saveIn(oldFolder);

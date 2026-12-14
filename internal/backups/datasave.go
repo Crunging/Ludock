@@ -353,6 +353,17 @@ func (s *Service) finishData(ctx context.Context, key string, track, done dataTr
 	return err
 }
 
+// FirstSavePending lets Settings follow the first save in a new folder
+// without measuring the disks and listing every archive again.
+func (s *Service) FirstSavePending(ctx context.Context) bool {
+	settings, _, err := s.SavedSettings(ctx)
+	if err != nil || settings == nil {
+		return false
+	}
+	at, problem := s.dataStatus(ctx, *settings)
+	return at == 0 && problem == ""
+}
+
 // dataStatus is when Ludock's own data was last saved, 0 if never, and why
 // saving it or its second copy is failing.
 func (s *Service) dataStatus(ctx context.Context, settings Settings) (savedAt int64, problem string) {
@@ -362,6 +373,9 @@ func (s *Service) dataStatus(ctx context.Context, settings Settings) (savedAt in
 	}
 	if saved.Folder == settings.Destination {
 		savedAt = saved.At
+	} else if saved.Failures == 0 {
+		// Until the first save here, any copy failure belongs to the old folder.
+		return 0, ""
 	}
 	if saved.Failures > 0 {
 		return savedAt, "Ludock couldn’t save its own data: " + saved.Problem + " It tries again shortly."

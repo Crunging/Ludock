@@ -606,13 +606,19 @@ templ BackupStorage(status backups.StorageStatus, coverage BackupCoverage) {
 			if status.Destination != "" {
 				<div class="backup-storage__folder" id="ludock-data-save">
 					<dt>Ludock’s own data</dt>
-					<dd>
-						if status.DataSavedAt > 0 {
-							Saved @Time(status.DataSavedAt, "plain", "")
-						} else {
-							Saved here every day and after changes, starting shortly
-						}
-					</dd>
+					if status.DataSavedAt > 0 {
+						<dd>Saved @Time(status.DataSavedAt, "plain", "")</dd>
+					} else if status.DataProblem != "" {
+						<dd>No save confirmed here yet</dd>
+					} else {
+						<dd
+							hx-get="/fragments/settings/backup-storage?first"
+							hx-trigger="load delay:500ms, every 5s"
+							hx-target="#backup-storage"
+							hx-sync="#backup-storage:drop"
+							hx-swap="outerMorph"
+						>Waiting for the first save here</dd>
+					}
 				</div>
 			}
 		</dl>

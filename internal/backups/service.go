@@ -86,7 +86,8 @@ type Service struct {
 	// second copy, failing again and again; message is public text.
 	DataFailed func(ctx context.Context, tx *sql.Tx, key, message string) error
 	Alerted    func()
-	OnEnabled  func()
+	// OnFoldersChanged asks whether the backup folder needs its first save.
+	OnFoldersChanged func()
 
 	copies copies
 
@@ -371,8 +372,9 @@ func (s *Service) SaveSettings(ctx context.Context, settings Settings, admin *db
 	if err == nil && settings.CopyTo != "" {
 		s.WakeCopies()
 	}
-	if err == nil && saved == nil && s.OnEnabled != nil {
-		s.OnEnabled()
+	// Another administrator can change the backup folder while we check the second one.
+	if err == nil && !unchanged && s.OnFoldersChanged != nil {
+		s.OnFoldersChanged()
 	}
 	return settings, authz.AdminMutationError(err)
 }
@@ -399,8 +401,8 @@ func (s *Service) Initialize(ctx context.Context) error {
 	if saved == nil {
 		return nil
 	}
-	if !found && s.OnEnabled != nil {
-		s.OnEnabled()
+	if !found && s.OnFoldersChanged != nil {
+		s.OnFoldersChanged()
 	}
 	return s.startCopies(ctx, *saved)
 }

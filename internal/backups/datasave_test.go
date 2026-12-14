@@ -425,6 +425,10 @@ func TestCopyDataFollowsSaves(t *testing.T) {
 	if status := f.s.Status(ctx); !strings.Contains(status.DataProblem, "second copy") {
 		t.Fatal("status", status.DataProblem)
 	}
+	f.settings.Destination = f.other
+	if at, problem := f.s.dataStatus(ctx, f.settings); at != 0 || problem != "" {
+		t.Fatal("a new backup folder inherited the lost folder's copy failure", at, problem)
+	}
 }
 
 // A backup folder that a game server mounts, even read-only, would let it and
@@ -480,7 +484,15 @@ func TestSaveDataNewFolderSavesAtOnce(t *testing.T) {
 	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.s.DB.Exec(`UPDATE settings SET value_json=json_set(value_json,'$.destination',?,'$.copyTo','') WHERE key='backups'`, f.other)
+	woke := false
+	f.s.OnFoldersChanged = func() { woke = true }
+	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
+	if _, err := f.s.SaveSettings(ctx, Settings{Destination: f.other}, admin, dbtest.Session(t, f.s.DB, admin.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if !woke || !f.s.FirstSavePending(ctx) {
+		t.Fatal("choosing a new folder did not request its first save")
+	}
 	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
 	}
