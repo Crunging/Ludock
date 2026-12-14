@@ -114,6 +114,9 @@ func (s *Server) readBackups(r *http.Request, b *views.BackupsView) {
 	list, err := s.App.Backups.List(r.Context(), b.ServerID)
 	if err != nil {
 		b.HistoryError = publicMessage(err)
+		// An unreadable queue can still have copies in progress.
+		b.CopyTrigger = "every 30s"
+		return
 	}
 	// A removed backup that waits only for its second copy to go is gone.
 	b.Backups = slices.DeleteFunc(list, func(backup backups.Backup) bool { return backup.CopyState == "removing" })

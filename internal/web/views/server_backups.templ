@@ -270,7 +270,7 @@ templ BackupOutcome(message string, b BackupsView) {
 
 templ BackupList(b BackupsView) {
 	<div id="backup-list" hx-get={ "/fragments/servers/" + b.ServerID + "/backups" } hx-trigger="backups-changed from:document" hx-swap="outerHTML">
-		if b.CopyTag != "" {
+		if b.CopyTrigger != "" {
 			<div
 				id="backup-copies"
 				hidden
