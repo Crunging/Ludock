@@ -165,7 +165,8 @@ func TestBackupFolderTakesOverTheCopyFolder(t *testing.T) {
 		chosen              bool
 		wantCopy            string
 		wantChosen          bool
-	}{{"/backups-copy", "/backups-copy", false, "", true}, {"/backups", "/backups-copy", false, "/backups-copy", false},
+	}{{"/backups-copy", "/backups-copy", false, "", true}, {"/backups-copy/", "/backups-copy", true, "", true},
+		{"/backups", "/backups-copy", false, "/backups-copy", false},
 		{"/backups", "", true, "", true}} {
 		if copyTo, chosen := copyBeside(c.destination, c.copyTo, c.chosen); copyTo != c.wantCopy || chosen != c.wantChosen {
 			t.Errorf("%+v: %q %v", c, copyTo, chosen)

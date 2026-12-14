@@ -8,6 +8,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -354,7 +355,7 @@ func (s *Server) saveProxies(w http.ResponseWriter, r *http.Request, request *Re
 // folder, which is how backups are reached after the first folder is lost;
 // the choice sticks, so the folder isn't picked up again as a found one.
 func copyBeside(destination, copyTo string, chosen bool) (string, bool) {
-	if copyTo != "" && copyTo == destination {
+	if copyTo != "" && path.Clean(copyTo) == path.Clean(destination) {
 		return "", true
 	}
 	return copyTo, chosen

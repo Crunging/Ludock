@@ -648,7 +648,13 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup) error {
 	}
 	created, err := s.makeCopy(ctx, backup)
 	if err == nil {
-		result, err := s.DB.ExecContext(ctx, `UPDATE backups SET copy_state='complete', copy_error='', copy_previous=''
+		// The owner can switch folders while a copy runs. Keep an older
+		// verified copy only if its folder is now the backup folder.
+		result, err := s.DB.ExecContext(ctx, `UPDATE backups SET copy_state='complete', copy_error='',
+      copy_promoted=CASE (
+        SELECT rtrim(value_json->>'destination','/') FROM settings WHERE key='backups' AND json_valid(value_json)
+      ) WHEN copy_previous THEN copy_previous WHEN copy_promoted THEN copy_promoted ELSE '' END,
+      copy_previous=''
       WHERE id=? AND state='complete' AND copy_destination=?`, backup.ID, backup.copyDestination)
 		if err != nil {
 			return err
@@ -658,7 +664,8 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup) error {
 		if changed, err := result.RowsAffected(); err != nil || changed != 0 || !created {
 			return err
 		}
-		if filepath.Clean(backup.copyDestination) != filepath.Clean(backup.copyPrevious) {
+		folder := filepath.Clean(backup.copyDestination)
+		if folder != filepath.Clean(backup.copyPrevious) && folder != filepath.Clean(backup.copyPromoted) {
 			s.isolate(ctx, backup.copyDestination, func(context.Context, func()) error {
 				return s.Storage.RemoveCopy(backup.copyDestination, backup.ID+".tar")
 			})
@@ -759,8 +766,10 @@ func (s *Service) makeCopy(ctx context.Context, backup *Backup) (bool, error) {
 // none. A copy never attempted wrote nothing, and one starting now finds no
 // row.
 func (s *Service) markCopyRemoval(ctx context.Context, id string) (bool, error) {
-	result, err := s.DB.ExecContext(ctx, `UPDATE backups SET copy_state='removing'
-    WHERE id=? AND (copy_state='removing' OR copy_previous<>'' OR (copy_destination<>'' AND (copy_attempts>0 OR copy_state='complete')))`, id)
+	result, err := s.DB.ExecContext(ctx, `UPDATE backups SET copy_state='removing',
+    copy_destination=CASE WHEN copy_state='pending' AND copy_attempts=0 THEN '' ELSE copy_destination END
+    WHERE id=? AND (copy_state='removing' OR copy_previous<>'' OR copy_promoted<>''
+      OR (copy_destination<>'' AND (copy_attempts>0 OR copy_state='complete')))`, id)
 	if err != nil {
 		return false, err
 	}
@@ -776,24 +785,26 @@ func (s *Service) markCopyRemoval(ctx context.Context, id string) (bool, error) 
 func (s *Service) finishCopyRemovals(ctx context.Context) error {
 	// All of them each pass: removals stuck on a folder that is away must not
 	// hold back the rest.
-	type removal struct{ id, folder, previous string }
+	type removal struct{ id, folder, previous, promoted string }
 	pending, err := db.Collect(ctx, s.DB, func(row db.Scanner) (r removal, err error) {
-		err = row.Scan(&r.id, &r.folder, &r.previous)
+		err = row.Scan(&r.id, &r.folder, &r.previous, &r.promoted)
 		return r, err
-	}, `SELECT id,copy_destination,copy_previous FROM backups WHERE state='deleting' AND copy_state='removing'
+	}, `SELECT id,copy_destination,copy_previous,copy_promoted FROM backups WHERE state='deleting' AND copy_state='removing'
     ORDER BY created_at,id`)
 	if err != nil {
 		return err
 	}
 	for _, r := range pending {
 		removed := true
-		for _, folder := range []string{r.folder, r.previous} {
-			if folder == "" || !removed {
+		for _, folder := range []string{r.folder, r.previous, r.promoted} {
+			if folder == "" {
 				continue
 			}
-			removed = s.isolate(ctx, folder, func(context.Context, func()) error {
+			if err := s.isolate(ctx, folder, func(context.Context, func()) error {
 				return s.Storage.RemoveCopy(folder, r.id+".tar")
-			}) == nil
+			}); err != nil {
+				removed = false
+			}
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -874,13 +885,19 @@ func (s *Service) ArchiveFolder(backup *Backup) (string, error) {
 	return s.copyFolder(backup)
 }
 
+// archiveFolders lists the original and only copies that passed verification.
+func (b *Backup) archiveFolders() [4]string {
+	current := ""
+	if b.CopyState == "complete" {
+		current = b.copyDestination
+	}
+	return [4]string{b.destination, current, b.copyPrevious, b.copyPromoted}
+}
+
 func (s *Service) copyFolder(backup *Backup) (string, error) {
 	looked := !backup.FolderAway
-	var copies []string
-	if backup.CopyState == "complete" {
-		copies = append(copies, backup.copyDestination)
-	}
-	for _, folder := range append(copies, backup.copyPrevious) {
+	folders := backup.archiveFolders()
+	for _, folder := range folders[1:] {
 		if folder == "" {
 			continue
 		}
@@ -946,7 +963,7 @@ func archiveDamaged(err error) bool {
 // CanTryCopy reports whether a failed read of the original can be retried
 // from a completed copy, including one kept when the second folder changed.
 func (b *Backup) CanTryCopy(err error) bool {
-	return !b.FromCopy && !b.FolderAway && (b.CopyState == "complete" || b.copyPrevious != "") && archiveDamaged(err)
+	return !b.FromCopy && !b.FolderAway && (b.CopyState == "complete" || b.copyPrevious != "" || b.copyPromoted != "") && archiveDamaged(err)
 }
 
 // ValidateRestore returns the folder that passed validation and the space

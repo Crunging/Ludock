@@ -269,6 +269,10 @@ var Migrations = []Migration{
 		SQL: `CREATE INDEX operations_backup_check_idx ON operations(server_id, json_extract(input_json, '$.backupId'), created_at DESC, id DESC)
 			WHERE kind='backup_check' AND status IN ('succeeded','failed','interrupted') AND json_valid(input_json);`,
 	},
+	{
+		Version: 7,
+		SQL:     `ALTER TABLE backups ADD COLUMN copy_promoted TEXT NOT NULL DEFAULT '';`,
+	},
 }
 
 func LatestVersion() int { return Migrations[len(Migrations)-1].Version }

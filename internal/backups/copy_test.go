@@ -801,75 +801,91 @@ func TestSlowVerificationIsNotAStall(t *testing.T) {
 	}
 }
 
-// The disk a backup folder was on is lost, and the owner makes the second
-// folder the backup folder. Retention leaves those backups listed with their
-// copies, since the folder may only be unmounted for now. Deleting one by
-// hand asks first, then removes it from Ludock with its second copy,
-// leaving whatever is still in the old folder.
+// After the owner chooses the surviving disk as the backup folder, the
+// original may still come back. Retention must leave its archives alone.
 func TestBackupsInALostFolder(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	var list []Backup
 	for index := range 5 {
 		list = append(list, f.add(t, "world data", int64(index+1)*60_000))
 	}
-	if err := f.s.CopyDue(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must(f.s.CopyDue(ctx))
 	lost := f.main + "-lost"
-	if err := os.Rename(f.main, lost); err != nil {
-		t.Fatal(err)
-	}
+	must(os.Rename(f.main, lost))
 	// An unmounted disk can leave its folder empty, not gone.
-	os.Mkdir(f.main, 0o755)
-	if err := f.s.Prune(ctx, f.serverID, Settings{Destination: f.copies, CopyChosen: true}, list[4].ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.CopyDue(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must(os.Mkdir(f.main, 0o755))
+	must(f.s.Prune(ctx, f.serverID, Settings{Destination: f.copies, CopyChosen: true}, list[4].ID))
+	must(f.s.CopyDue(ctx))
 	for _, backup := range list {
 		if found, _ := f.s.Exists(ctx, backup.ID, true); !found {
 			t.Fatal("retention removed a backup missing from an empty folder", backup.ID)
 		}
 	}
-	os.Remove(f.main)
-	f.settings = Settings{Destination: f.copies, CopyChosen: true}
-	if _, err := f.s.DB.Exec(`UPDATE settings SET value_json=? WHERE key='backups'`,
-		`{"destination":"`+f.copies+`","maxBytes":0,"reserveBytes":0,"copyTo":"","copyChosen":true}`); err != nil {
-		t.Fatal(err)
+	must(os.Remove(f.main))
+	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
+	token := dbtest.Session(t, f.s.DB, admin.ID)
+	choose := func(main, second string) Settings {
+		t.Helper()
+		saved, err := f.s.SaveSettings(ctx, Settings{Destination: main, CopyTo: second, CopyChosen: true}, admin, token)
+		must(err)
+		return saved
 	}
+	settings := choose(f.copies+"/.", f.other)
 	copyOf := func(backup Backup) string { return filepath.Join(f.copies, backup.ID+".tar") }
 
-	if err := f.s.Prune(ctx, f.serverID, f.settings, list[4].ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.FinishDeletions(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.CopyDue(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must(f.s.Prune(ctx, f.serverID, settings, list[4].ID))
+	must(f.s.FinishDeletions(ctx))
+	must(f.s.CopyDue(ctx))
 	for _, backup := range list {
 		if found, _ := f.s.Exists(ctx, backup.ID, true); !found || !exists(copyOf(backup)) {
 			t.Fatal("retention hid or removed a backup it couldn't reach", backup.ID)
 		}
 	}
 
+	// Unplug the new second disk. Older backups must still open on the
+	// disk that became the backup folder, even after turning copies off.
+	if !exists(filepath.Join(f.other, list[4].ID+".tar")) {
+		t.Fatal("the new second copy was never made")
+	}
+	must(os.Rename(f.other, f.other+"-away"))
 	listed, err := f.s.List(ctx, f.serverID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.s.Locate(listed); err != nil {
-		t.Fatal(err)
-	}
+	must(err)
+	must(f.s.Locate(listed))
 	if !listed[0].FolderAway || !listed[0].FromCopy {
-		t.Fatalf("%+v", listed[0])
+		t.Fatal("lost access to the archive in the new backup folder")
 	}
+	choose(f.copies, "")
 	status := f.s.Status(ctx)
 	latest := status.Latest[f.serverID]
 	if latest.CreatedAt != listed[0].CreatedAt || latest.Missing || latest.Unchecked || !latest.FromCopy || !status.Unlisted {
 		t.Fatal("coverage missed the second copy or the unavailable folder", latest, status.Unlisted)
 	}
+	must(os.Rename(f.other+"-away", f.other))
+
+	// The next disk needs a file that only the previous copy can supply.
+	must(os.Remove(copyOf(list[2])))
+	next := filepath.Join(f.other, "next")
+	must(os.Mkdir(next, 0o755))
+	choose(f.copies, next)
+	// The copier has never written to this folder.
+	unrelated := filepath.Join(next, list[3].ID+".tar")
+	must(os.WriteFile(unrelated, []byte("unrelated"), 0o600))
+	_, err = f.s.Delete(ctx, f.serverID, list[3].ID, true, nil)
+	must(err)
+	must(f.s.CopyDue(ctx))
+	if !exists(unrelated) {
+		t.Fatal("deleted a file before attempting any copy there")
+	}
+	if !exists(filepath.Join(next, list[2].ID+".tar")) {
+		t.Fatal("lost the source of the next copy")
+	}
+	must(os.Rename(next, next+"-away"))
 
 	if _, err := f.s.Delete(ctx, f.serverID, list[0].ID, false, nil); !apperr.Is(err, "BACKUP_FOLDER_AWAY") {
 		t.Fatal("deleted without saying the archive stays behind", err)
@@ -881,21 +897,30 @@ func TestBackupsInALostFolder(t *testing.T) {
 	if err != nil || !left {
 		t.Fatal(left, err)
 	}
-	if err := f.s.CopyDue(ctx); err != nil {
-		t.Fatal(err)
+	must(f.s.CopyDue(ctx))
+	if exists(copyOf(list[0])) {
+		t.Fatal("kept the archive in the backup folder while the second disk was away")
 	}
-	if found, _ := f.s.Exists(ctx, list[0].ID, false); found || exists(copyOf(list[0])) {
+	must(os.Rename(next+"-away", next))
+	must(f.s.CopyDue(ctx))
+	if found, _ := f.s.Exists(ctx, list[0].ID, false); found || exists(filepath.Join(next, list[0].ID+".tar")) {
 		t.Fatal("kept the record or the second copy")
 	}
 	if !exists(filepath.Join(lost, list[0].ID+".tar")) {
 		t.Fatal("touched the old folder")
 	}
-	// A backup whose folder is back is deleted as usual.
-	if err := os.Rename(lost, f.main); err != nil {
-		t.Fatal(err)
-	}
+
+	// Switch back to the original disk. Once the new pair is verified,
+	// deleting a backup leaves the former copy alone.
+	must(os.Rename(lost, f.main))
+	choose(f.main, f.other)
+	must(f.s.CopyDue(ctx))
 	if left, err := f.s.Delete(ctx, f.serverID, list[1].ID, true, nil); err != nil || left || exists(filepath.Join(f.main, list[1].ID+".tar")) {
 		t.Fatal(left, err)
+	}
+	must(f.s.CopyDue(ctx))
+	if !exists(copyOf(list[1])) {
+		t.Fatal("removed a copy in a folder no longer in use")
 	}
 }
 
