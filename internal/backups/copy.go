@@ -681,8 +681,8 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup) error {
 	if attempt >= copyAttemptsBeforeAlert {
 		state = "failed"
 	}
-	// The wait starts at failure, unless saving settings already cleared
-	// the provisional deadline to request a retry under the new reserve.
+	// The wait starts at failure unless saving settings already cleared
+	// the provisional deadline to request an immediate retry.
 	alerted := false
 	err = s.DB.Tx(ctx, func(tx *sql.Tx) error {
 		result, err := tx.ExecContext(ctx, `UPDATE backups SET copy_error=?, copy_next_at=?, copy_state=?

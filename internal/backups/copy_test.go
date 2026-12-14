@@ -486,6 +486,7 @@ func TestCopyFailureAfterRetargetIsDropped(t *testing.T) {
 	}
 }
 
+// Lower the reserve after the first copy has read it but before it fails.
 func TestCopyUsesNewReserve(t *testing.T) {
 	f := newDataFixture(t)
 	full := f.settings
@@ -508,8 +509,8 @@ func TestCopyUsesNewReserve(t *testing.T) {
 	if err := f.s.CopyDue(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, retry, problem := f.row(t, first.ID); retry != 0 || problem != "" {
-		t.Error("an old failure delayed the requested retry", retry, problem)
+	if state, attempts, retry, problem := f.row(t, first.ID); state != "pending" || attempts != 1 || retry != 0 || problem != "" {
+		t.Error("first copy should be ready to retry", state, attempts, retry, problem)
 	}
 	if state, _, _, problem := f.row(t, next.ID); state != "complete" {
 		t.Error("the next backup still used the old reserve", state, problem)
