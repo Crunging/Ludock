@@ -433,9 +433,10 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await expect(page.locator("#backup-storage")).toContainText(`Second copy in${copyFolder}`);
   // A folder chosen by hand isn't one Ludock found.
   await expect(page.locator("#backup-storage")).not.toContainText("Ludock found this folder");
-  // Ludock's own data goes there too, the newest save first.
-  await expect.poll(() => dataSaves(copyFolder).length, { timeout: 45_000 }).toBeGreaterThan(0);
+  // The copier works through game backups before Ludock's own data.
+  await expect(page.locator("#ludock-data-save")).toContainText("Copied to the second folder", { timeout: 45_000 });
   const saved = dataSaves(copyFolder).at(-1);
+  expect(saved).toBeDefined();
   expect(readFileSync(join(copyFolder, saved))).toEqual(readFileSync(join(backupFolder, saved)));
 
   mkdirSync(join(ownServer.data, "village"));
@@ -568,7 +569,7 @@ test("removing a backup whose folder was lost", async ({ page, stoppedServer: ow
     await settings.getByRole("button", { name: "Save backup settings" }).click();
     await expect(settings.locator(".alert--success")).toContainText("Backup settings saved.");
     await expect(page.locator("#backup-storage")).toContainText(`Saved in${folder}`);
-    await expect(page.locator("#ludock-data-save time")).toBeVisible();
+    await expect(page.locator("#ludock-data-save").getByText(/^Saved /)).toBeVisible();
   };
   // A backup saved in a folder on a disk that is later lost.
   await saveIn(oldFolder);

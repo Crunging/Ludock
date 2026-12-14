@@ -703,10 +703,7 @@ type StorageStatus struct {
 	CopyFound          bool
 	CopyAvailableBytes int64 // -1 when unknown
 	CopyIssue          string
-	// DataSavedAt is when Ludock last saved its own data, 0 if not yet, and
-	// DataProblem why that or its second copy is failing.
-	DataSavedAt int64
-	DataProblem string
+	Data               DataSaveStatus
 	// Removed are the servers removed from Ludock that still have backups,
 	// which no server list shows.
 	Removed []RemovedServer
@@ -746,7 +743,7 @@ func (s *Service) inspect(ctx context.Context, serverID string, measure bool) (S
 		return status, nil
 	}
 	status.Destination, status.MaxBytes, status.ReserveBytes = settings.Destination, settings.MaxBytes, settings.ReserveBytes
-	status.DataSavedAt, status.DataProblem = s.dataStatus(ctx, *settings)
+	status.Data = s.dataStatus(ctx, *settings)
 	status.CopyFound = settings.CopyTo != "" && !settings.CopyChosen
 	if status.CopyTo = settings.CopyTo; status.CopyTo != "" {
 		// A share that stops responding mustn't hold up the page, and each

@@ -118,9 +118,9 @@ func TestSaveDataWritesOwnerOnlyArchive(t *testing.T) {
 	if used, _, _ := f.s.ArchiveBytes(ctx); rows != 0 || used != 0 {
 		t.Fatal("the save counts as a game backup", rows, used)
 	}
-	status := f.s.Status(ctx)
-	if status.DataSavedAt == 0 || status.DataProblem != "" {
-		t.Fatal("status", status.DataSavedAt, status.DataProblem)
+	data := f.s.Status(ctx).Data
+	if data.SavedAt == 0 || data.Problem != "" || !data.NeedsCopy || data.CopiedAt != 0 {
+		t.Fatal("status", data)
 	}
 
 	// Not due again yet, even after a change, until dataSoonest has passed.
@@ -284,8 +284,8 @@ func TestSaveDataFailingFolder(t *testing.T) {
 		t.Fatal("alerts", alerts)
 	}
 	status := f.s.Status(ctx)
-	if !strings.Contains(status.DataProblem, "couldn’t save its own data") {
-		t.Fatal("status", status.DataProblem)
+	if !strings.Contains(status.Data.Problem, "couldn’t save its own data") {
+		t.Fatal("status", status.Data)
 	}
 	os.Mkdir(f.main, 0o755)
 	status = f.s.Status(ctx)
@@ -422,12 +422,12 @@ func TestCopyDataFollowsSaves(t *testing.T) {
 	if track, _ := f.s.dataTrack(ctx, dataCopyKey, f.copies); track.Failures != 1 || track.Problem != errCopySource.Message {
 		t.Fatal(track)
 	}
-	if status := f.s.Status(ctx); !strings.Contains(status.DataProblem, "second copy") {
-		t.Fatal("status", status.DataProblem)
+	if data := f.s.Status(ctx).Data; !strings.Contains(data.Problem, "second copy") {
+		t.Fatal("status", data)
 	}
 	f.settings.Destination = f.other
-	if at, problem := f.s.dataStatus(ctx, f.settings); at != 0 || problem != "" {
-		t.Fatal("a new backup folder inherited the lost folder's copy failure", at, problem)
+	if data := f.s.dataStatus(ctx, f.settings); data != (DataSaveStatus{}) {
+		t.Fatal("a new backup folder inherited the lost folder's copy failure", data)
 	}
 }
 
@@ -458,6 +458,7 @@ func TestCopyDataChecksTheSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := dataFiles(t, f.copies)
+	copied := f.s.Status(ctx).Data.CopiedAt
 	nextSecond(t)
 	f.forceDue(t, dataSaveKey)
 	if err := f.s.SaveData(ctx); err != nil {
@@ -473,6 +474,9 @@ func TestCopyDataChecksTheSnapshot(t *testing.T) {
 	}
 	if after := dataFiles(t, f.copies); !slices.Equal(after, first) {
 		t.Fatal("second folder after a damaged save", after)
+	}
+	if data := f.s.Status(ctx).Data; copied == 0 || data.CopiedAt != copied || !data.NeedsCopy || data.Problem == "" || data.Waiting() {
+		t.Fatal("missing previous copy or failure", data)
 	}
 }
 
@@ -490,7 +494,7 @@ func TestSaveDataNewFolderSavesAtOnce(t *testing.T) {
 	if _, err := f.s.SaveSettings(ctx, Settings{Destination: f.other}, admin, dbtest.Session(t, f.s.DB, admin.ID)); err != nil {
 		t.Fatal(err)
 	}
-	if !woke || !f.s.FirstSavePending(ctx) {
+	if !woke || !f.s.DataSavePending(ctx, 0) {
 		t.Fatal("choosing a new folder did not request its first save")
 	}
 	if err := f.s.SaveData(ctx); err != nil {
@@ -499,8 +503,8 @@ func TestSaveDataNewFolderSavesAtOnce(t *testing.T) {
 	if len(dataFiles(t, f.other)) != 1 {
 		t.Fatal("the new folder waited for the old one's retry")
 	}
-	if status := f.s.Status(ctx); status.DataSavedAt == 0 || status.DataProblem != "" {
-		t.Fatal("status", status.DataSavedAt, status.DataProblem)
+	if data := f.s.Status(ctx).Data; data.SavedAt == 0 || data.Problem != "" || data.Waiting() {
+		t.Fatal("status", data)
 	}
 }
 
@@ -543,16 +547,22 @@ func TestSaveDataKeepsAnotherInstallationsSave(t *testing.T) {
 	if body, _ := os.ReadFile(filepath.Join(f.main, second(1))); !bytes.Equal(body, earlier) {
 		t.Fatal("replaced an earlier save with other data")
 	}
-	if status := f.s.Status(ctx); status.DataProblem != "" {
-		t.Fatal(status.DataProblem)
+	if data := f.s.Status(ctx).Data; data.Problem != "" || data.CopiedAt != at.UnixMilli() || data.NeedsCopy {
+		t.Fatal("first copy", data)
 	}
 
 	f.s.DB.Exec(`UPDATE settings SET value_json=json_set(value_json,'$.destination',?) WHERE key='backups'`, f.other)
 	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if !f.s.DataSavePending(ctx, at.UnixMilli()) || f.s.DataSavePending(ctx, 0) {
+		t.Fatal("the same name with different contents needs a new copy")
+	}
 	if err := f.s.CopyData(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if data := f.s.Status(ctx).Data; data.Problem != "" || data.NeedsCopy {
+		t.Fatal("replacement copy", data)
 	}
 	saved, _ := os.ReadFile(filepath.Join(f.other, second(2)))
 	if copied, _ := os.ReadFile(filepath.Join(f.copies, second(3))); len(saved) == 0 || !bytes.Equal(copied, saved) {

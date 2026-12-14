@@ -248,6 +248,15 @@ func (s *Service) writeData(ctx context.Context, settings Settings, done *dataTr
 	return err
 }
 
+func (saved dataTrack) canCopyFrom(folder string) bool {
+	return saved.Folder == folder && saved.Name != "" && saved.Checksum != ""
+}
+
+// A save from another backup folder can share the name with different bytes.
+func (copied dataTrack) matches(saved dataTrack, folder string) bool {
+	return copied.Folder == folder && copied.Name == saved.Name && copied.Checksum == saved.Checksum
+}
+
 // CopyData puts the newest save in the second folder, if one is chosen and
 // it isn't there yet. The copier calls it after game backups' copies, so it
 // never starts I/O in a folder where theirs is running.
@@ -257,20 +266,18 @@ func (s *Service) CopyData(ctx context.Context) error {
 		return err
 	}
 	saved, err := s.dataTrack(ctx, dataSaveKey, settings.Destination)
-	if err != nil || saved.Name == "" || saved.Folder != settings.Destination || saved.Checksum == "" {
+	if err != nil || !saved.canCopyFrom(settings.Destination) {
 		return err
 	}
 	track, err := s.dataTrack(ctx, dataCopyKey, settings.CopyTo)
 	if err != nil {
 		return err
 	}
-	now := dataNow()
-	// A save from another backup folder can share the name with different
-	// bytes.
-	if track.Folder == settings.CopyTo && track.Name == saved.Name && track.Checksum == saved.Checksum || now.UnixMilli() < track.NextAt {
+	done := dataTrack{At: dataNow().UnixMilli(), Name: saved.Name, Folder: settings.CopyTo, Size: saved.Size, Checksum: saved.Checksum}
+	if track.matches(saved, settings.CopyTo) || done.At < track.NextAt {
 		return nil
 	}
-	owner := s.owner(ctx, dataCopyKey, track, dataTrack{Name: saved.Name, Folder: settings.CopyTo})
+	owner := s.owner(ctx, dataCopyKey, track, done)
 	err = s.isolate(ctx, settings.CopyTo, func(ctx context.Context, progress func()) error {
 		if err := s.assertCopyFolder(ctx, settings.CopyTo, settings.Destination); err != nil {
 			if apperr.Is(err, "BACKUP_DESTINATION") {
@@ -303,9 +310,11 @@ func (s *Service) CopyData(ctx context.Context) error {
 	problem := ""
 	if err != nil {
 		problem = copyProblem(err)
+	} else {
+		// Retry from the start of an attempt, but show when a copy finished.
+		done.At = dataNow().UnixMilli()
 	}
-	return s.finishData(ctx, dataCopyKey, track,
-		dataTrack{At: now.UnixMilli(), Name: saved.Name, Folder: settings.CopyTo, Size: saved.Size, Checksum: saved.Checksum}, problem)
+	return s.finishData(ctx, dataCopyKey, track, done, problem)
 }
 
 // finishData records an attempt's result: done when it succeeded, or a
@@ -353,41 +362,61 @@ func (s *Service) finishData(ctx context.Context, key string, track, done dataTr
 	return err
 }
 
-// FirstSavePending lets Settings follow the first save in a new folder
-// without measuring the disks and listing every archive again.
-func (s *Service) FirstSavePending(ctx context.Context) bool {
+// DataSaveStatus records the last successful save and copy in the chosen
+// folders. The copy can belong to an earlier save while the latest waits.
+type DataSaveStatus struct {
+	SavedAt, CopiedAt int64
+	NeedsCopy         bool
+	Problem           string
+}
+
+// Waiting tells Settings to check again soon. Errors wait for the usual refresh.
+func (d DataSaveStatus) Waiting() bool {
+	return d.Problem == "" && (d.SavedAt == 0 || d.NeedsCopy)
+}
+
+// DataSavePending skips another storage scan while Settings waits. Show a
+// new save as soon as it finishes, even if its copy is still pending.
+func (s *Service) DataSavePending(ctx context.Context, shownAt int64) bool {
 	settings, _, err := s.SavedSettings(ctx)
 	if err != nil || settings == nil {
 		return false
 	}
-	at, problem := s.dataStatus(ctx, *settings)
-	return at == 0 && problem == ""
+	status := s.dataStatus(ctx, *settings)
+	return status.SavedAt == shownAt && status.Waiting()
 }
 
-// dataStatus is when Ludock's own data was last saved, 0 if never, and why
-// saving it or its second copy is failing.
-func (s *Service) dataStatus(ctx context.Context, settings Settings) (savedAt int64, problem string) {
+func (s *Service) dataStatus(ctx context.Context, settings Settings) DataSaveStatus {
 	saved, err := s.dataTrack(ctx, dataSaveKey, settings.Destination)
 	if err != nil {
-		return 0, "Ludock couldn’t read when its own data was last saved."
+		return DataSaveStatus{Problem: "Ludock couldn’t read when its own data was last saved."}
 	}
+	var status DataSaveStatus
 	if saved.Folder == settings.Destination {
-		savedAt = saved.At
-	} else if saved.Failures == 0 {
-		// Until the first save here, any copy failure belongs to the old folder.
-		return 0, ""
+		status.SavedAt = saved.At
 	}
 	if saved.Failures > 0 {
-		return savedAt, "Ludock couldn’t save its own data: " + saved.Problem + " It tries again shortly."
+		status.Problem = "Ludock couldn’t save its own data: " + saved.Problem + " It tries again shortly."
 	}
-	if settings.CopyTo == "" {
-		return savedAt, ""
+	// Until the first save here, any copy failure belongs to the old folder.
+	if settings.CopyTo == "" || !saved.canCopyFrom(settings.Destination) {
+		return status
 	}
 	copied, err := s.dataTrack(ctx, dataCopyKey, settings.CopyTo)
-	if err == nil && copied.Failures > 0 {
-		return savedAt, "The second copy of Ludock’s own data couldn’t be made: " + copied.Problem + " Ludock keeps trying."
+	if err != nil {
+		if status.Problem == "" {
+			status.Problem = "Ludock couldn’t read when it last copied its own data."
+		}
+		return status
 	}
-	return savedAt, ""
+	if copied.Folder == settings.CopyTo {
+		status.CopiedAt = copied.At
+	}
+	status.NeedsCopy = !copied.matches(saved, settings.CopyTo)
+	if copied.Failures > 0 && status.Problem == "" {
+		status.Problem = "The second copy of Ludock’s own data couldn’t be made: " + copied.Problem + " Ludock keeps trying."
+	}
+	return status
 }
 
 // publishData removes the partial files of owner's leftover, writes a save

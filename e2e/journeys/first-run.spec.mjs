@@ -222,11 +222,13 @@ test("a new install lists what's left to set up, and does it in a click", async 
 test("a folder mounted for second copies is used without asking, until an administrator turns it off", async ({ session }) => {
   const page = await adminPage(session);
   const found = join(stack.env.LUDOCK_E2E_DIR, "found");
-  await expect.poll(() => dataSaves(found).length).toBeGreaterThan(0);
   await page.goto("/settings");
   const storage = page.locator("#backup-storage");
   await expect(storage).toContainText(`Second copy in${found}`);
   await expect(storage).toContainText("Ludock found this folder mounted, so it copies every backup there.");
+  const data = storage.locator("#ludock-data-save");
+  await expect(data).toContainText("Copied to the second folder", { timeout: 20_000 });
+  expect(dataSaves(found).length).toBeGreaterThan(0);
 
   // Turned off under Advanced, it stays off.
   await page.getByRole("link", { name: "Advanced" }).first().click();
@@ -238,7 +240,8 @@ test("a folder mounted for second copies is used without asking, until an admini
   await expect(storage).not.toContainText("Second copy in");
   // The choice is saved; the Go tests cover it holding as Ludock looks again.
   await page.reload();
-  await expect(storage.locator("#ludock-data-save")).toBeVisible();
+  await expect(data).toBeVisible();
+  await expect(data).not.toContainText("Copied to the second folder");
   await expect(storage).not.toContainText("Second copy in");
   await expect(page.locator("#backup-settings-form").getByLabel("Also copy backups to")).toHaveValue("");
 });
