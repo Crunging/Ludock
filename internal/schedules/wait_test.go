@@ -133,7 +133,7 @@ func TestWaitForEmptyWindow(t *testing.T) {
 // broken console.
 func TestWaitForEmptyEnds(t *testing.T) {
 	f := setup(t)
-	f.withPlayers(1, true)
+	players := f.withPlayers(1, true)
 	if _, err := f.s.Create(ctx, admin, adminSession, f.serverID, waitingRestart(10, WaitRun)); err != nil {
 		t.Fatal(err)
 	}
@@ -154,6 +154,9 @@ func TestWaitForEmptyEnds(t *testing.T) {
 	f.s.Run(ctx, due+11*minute)
 	if f.operations(t) != 1 {
 		t.Fatal("did not go ahead at the end of the wait")
+	}
+	if players.checks != 1 {
+		t.Fatal("kept asking for players after the wait ended", players.checks)
 	}
 
 	f.s.DB.Exec("DELETE FROM schedules")
@@ -394,7 +397,7 @@ func TestWaitTimelines(t *testing.T) {
 			{at: 15*minute - 15_000, operations: 1, result: busyResult}}},
 		{name: "running server busy to the end", minutes: 10, then: WaitSkip, readAt: ms(1_000), busy: true, ticks: []waitTick{
 			{at: 0, operations: 1}, {at: 30_000, operations: 1, result: WaitingResult},
-			{at: 10 * minute, operations: 1, result: busyResult}}},
+			{at: 10 * minute, operations: 1, checks: 2, result: busyResult}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := setup(t)
