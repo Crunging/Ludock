@@ -15,11 +15,13 @@ export default defineConfig({
   fullyParallel: false,
   workers,
   projects: [
-    // Start journeys that wait on Ludock's clocks first so their waits overlap.
+    // Journeys that wait on Ludock's own clocks: readings, monitoring, the
+    // scheduler, a warning's minute. They mostly wait, so more run at once,
+    // and they are listed first so none starts last.
     { name: "slow", testMatch: "slow/*.spec.mjs", ...share(6) },
     // Two games wait for a player warning. The third worker runs the shorter games.
     { name: "game-parity", testDir: "parity", fullyParallel: true, ...share(3) },
-    // Let short journeys use the CPUs freed as the slower ones finish.
+    // Let quick journeys fill the worker slots freed as slow journeys finish.
     { name: "quick", testIgnore: "slow/**", ...share(Math.max(3, Math.min(6, availableParallelism()))) },
   ],
   // A retry shows whether a failure is flaky, but a flaky journey still fails.
