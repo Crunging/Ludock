@@ -162,7 +162,7 @@ func TestDataSaveAfterSetupChanges(t *testing.T) {
 			now := time.Now()
 			track := dataTrack{At: now.Add(-dataSoonest).UnixMilli()}
 			if due, err := s.dataDue(ctx, track, "", now); err != nil || due != c.due {
-				t.Fatal("save due after ten minutes", due, err)
+				t.Fatalf("save due after ten minutes = %v, want %v (err %v)", due, c.due, err)
 			}
 		})
 	}

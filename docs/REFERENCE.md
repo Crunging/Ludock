@@ -693,9 +693,9 @@ first administrator. It saves accounts, sharing, schedules, settings,
 notifications and game backup records in the backup folder. This includes
 server names, join addresses and notes for players.
 
-Ludock saves daily and within about 10 minutes of a new backup or a setup
-change, such as renaming a server or a friend accepting an invite. Nothing
-stops while it saves.
+Ludock saves daily and within about 10 minutes of a new game backup or a
+change to your setup or accounts. For example, it saves after you rename
+a server or a friend accepts an invite. Nothing stops while it saves.
 
 - Each save is `ludock-data-<date>-<time>.tar` (UTC), a plain tar of the
   database and its identity key. It never appears in a server's **Backups**,
