@@ -291,14 +291,16 @@ limits are in [Updates](REFERENCE.md#updates).
 
 ### Update Ludock
 
-When a newer Ludock is out, **Settings** says so at the top. Choose **Update
-Ludock** and confirm. Ludock downloads the new version and restarts on it
-while your game servers keep running; the page comes back by itself once it
-has, usually within a few minutes.
+When an update is available, **Settings** says so at the top. Before
+updating, note the version in **Settings → System** and keep a private copy
+of your latest [`ludock-data-*.tar` save](REFERENCE.md#ludocks-own-data).
+You may need both to go back later. **Settings → Backups** shows when
+Ludock last saved its own data. With backups off, Ludock makes no such saves.
 
-If anything goes wrong, Ludock puts the version you had back by itself and
-**Settings** says what happened; if it can't update itself in your setup,
-**Settings** says why and what to run instead.
+Choose **Update Ludock** and confirm. Your games keep running and the page
+comes back by itself, usually within a few minutes. If the new version fails
+its startup check, Ludock puts the old one back and says why in **Settings**.
+If Ludock can't update itself, **Settings** says what to run instead.
 [Update Ludock](REFERENCE.md#update-ludock) has the details.
 
 ### Restart a game that hangs
