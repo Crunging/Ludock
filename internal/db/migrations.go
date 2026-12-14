@@ -264,6 +264,11 @@ var Migrations = []Migration{
 		SQL: `ALTER TABLE logical_servers ADD COLUMN custom_name TEXT NOT NULL DEFAULT '';
 			ALTER TABLE logical_servers ADD COLUMN panel_name TEXT GENERATED ALWAYS AS (coalesce(nullif(custom_name,''), display_name)) VIRTUAL;`,
 	},
+	{
+		Version: 6,
+		SQL: `CREATE INDEX operations_backup_check_idx ON operations(server_id, json_extract(input_json, '$.backupId'), created_at DESC, id DESC)
+			WHERE kind='backup_check' AND status IN ('succeeded','failed','interrupted') AND json_valid(input_json);`,
+	},
 }
 
 func LatestVersion() int { return Migrations[len(Migrations)-1].Version }
