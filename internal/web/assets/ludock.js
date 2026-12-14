@@ -54,8 +54,6 @@
       },
       htmx_before_morph_node: function (elt, detail) {
         var incoming = detail.newNode;
-        // The next refresh can catch up without re-enabling a pending action.
-        if (elt.id === "backup-list" && elt.querySelector("button[data-idle-label]")) return false;
         if (elt.matches?.("details[data-keep-draft][open]") && elt.id === incoming.id) return false;
         if (elt.tagName === "TIME" && elt.getAttribute("datetime") === incoming.getAttribute("datetime") &&
           elt.getAttribute("data-relative") === incoming.getAttribute("data-relative")) return false;
@@ -294,6 +292,7 @@
       button.disabled = false;
       if (button.matches("[data-save-changes]") && button.form) updateSave(button);
       if (button.form) confirmations(button.form);
+      if (ctx.response?.status >= 400 && button.closest("#backup-list")) htmx.trigger(button, "backups-changed");
     }
     var form = ctx.request.form;
     if (ctx.response && ctx.response.status < 400 && form && form.matches("dialog form[data-close-on-success]")) {
@@ -676,7 +675,10 @@
     }).map(function (task) { return task.target; });
   }
   document.addEventListener("htmx:before:swap", function (event) {
-    var result = event.detail.ctx.checklistResult;
+    var ctx = event.detail.ctx, result = ctx.checklistResult;
+    // A refresh must leave a pending action disabled. Skipping just the
+    // morph would remember the ETag of a list we never showed.
+    if (ctx.region === "backup-list" && ctx.target.querySelector("button[data-idle-label]")) event.preventDefault();
     if (result && !result.isConnected) {
       event.preventDefault();
       // Read again in case another admin changed the list during the action.

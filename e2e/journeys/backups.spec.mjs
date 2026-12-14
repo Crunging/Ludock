@@ -395,9 +395,22 @@ test("keeping and releasing a backup updates another open tab", async ({ page, s
   const keep = other.locator("#keep-backup");
   await expect(keep).toContainText("Ludock never removes a kept backup");
   await keep.getByLabel(/Note/).fill("before 1.21 update");
+
+  // A list received while Delete is pending must still be shown after its refusal.
+  let capture;
+  const deleting = new Promise(resolve => { capture = resolve; });
+  await page.route("**/backups/*/delete", capture, { times: 1 });
+  await (await menuItem(row, "button", "Delete")).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete backup" }).click();
+  const request = await deleting;
+  const refresh = page.waitForResponse(/\/fragments\/servers\/[^/]+\/backups\?/);
   await keep.getByRole("button", { name: "Keep backup" }).click();
   await expect(keep).toHaveCount(0);
   await expect(otherRow).toContainText("before 1.21 update");
+  await (await refresh).finished();
+  await expect(row.getByRole("button", { name: "Deleting…", includeHidden: true })).toBeDisabled();
+  await request.continue();
+  await expect(page.locator("#detail-status")).toContainText("This backup is kept.");
   await expect(row).toContainText("before 1.21 update");
   await expect(row).toContainText("Kept");
   await expect(remove).toBeDisabled();
