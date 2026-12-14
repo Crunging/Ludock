@@ -14,11 +14,9 @@ export const ludockImage = image;
 export const nextImage = process.env.LUDOCK_TEST_NEXT_IMAGE;
 // That build with a health check that never passes.
 export const unhealthyImage = process.env.LUDOCK_TEST_UNHEALTHY_IMAGE;
-// A game stand-in: it stays up, keeps its data under /data, prints a line
-// every few seconds, and exits cleanly on SIGTERM like a well-behaved server
-// (Ludock refuses backups of servers that need forced termination). Updates
-// need a pullable tag, so the image is not pinned by digest.
-export const gameImage = "alpine:3";
+// Reuse the built image's Alpine shell. The lifecycle journeys push this tag
+// to their local registry so a game update doesn't depend on Docker Hub.
+export const gameImage = "localhost:5000/ludocktest-game:e2e";
 const setupCode = "docker-e2e-setup-code-0123456789abcdef";
 
 export function docker(...args) {
@@ -68,9 +66,12 @@ export default async function setup({ projects }) {
   const stack = join(dir, "stacks", "game");
   mkdirSync(join(stack, "data"), { recursive: true });
   writeFileSync(join(stack, "data", "server.properties"), "motd=Hello from the container test\n");
+  docker("tag", image, gameImage);
   writeFileSync(join(stack, "compose.yaml"), `services:
   game:
     image: ${gameImage}
+    entrypoint: []
+    # Ludock refuses backups of servers that need forced termination.
     command: ["sh", "-c", "trap 'exit 0' TERM; mkdir -p /data/world; while true; do echo tick $$(date +%s); sleep 2 & wait $$!; done"]
     # Like most game images, it reports its health: Ludock shows it starting
     # until it passes, and an update waits for the replacement to pass.
