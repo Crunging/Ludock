@@ -164,16 +164,18 @@ func (s *Service) dataDue(ctx context.Context, track dataTrack, folder string, n
 	return s.changedSince(ctx, track.At)
 }
 
-// changedSince reports a change worth saving soon after: a new game backup,
-// a kept one, or an administrator's change to accounts, sharing, schedules,
-// or settings. Sign-ins, downloads, and server work wait for the daily save.
+// Match server setup changes individually. Starts, stops and other routine
+// activity also use the server.* prefix and can wait for the daily save.
 func (s *Service) changedSince(ctx context.Context, at int64) (bool, error) {
 	var changed bool
 	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM backups WHERE state='complete' AND (created_at>? OR kept_at>?))
     OR EXISTS(SELECT 1 FROM audit_log WHERE created_at>? AND (action LIKE 'user.%' OR action LIKE 'settings.%' OR action LIKE 'schedule.%'
       OR action LIKE 'server.sharing.%' OR action LIKE 'availability.%'
-      OR action IN ('notifications.configured','backup.released','backup.deleted','auth.setup.completed','auth.password.changed',
-        'auth.two-factor.enabled','auth.two-factor.disabled')))`, at, at, at).Scan(&changed)
+      OR action IN ('server.added','server.removed','server.taken-over','server.change.confirmed','server.recovery.enabled',
+        'server.name.changed','server.address.changed','server.note.changed',
+        'checklist.dismissed','checklist.restored','notifications.configured','backup.released','backup.deleted',
+        'auth.setup.completed','auth.link.used','auth.password.changed','auth.two-factor.enabled','auth.two-factor.disabled')))`,
+		at, at, at).Scan(&changed)
 	return changed, err
 }
 
