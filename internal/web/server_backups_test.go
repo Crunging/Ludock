@@ -332,6 +332,8 @@ func TestSecondCopyProgress(t *testing.T) {
 	p.backup(t, id, p.server, "")
 	path := "/servers/" + p.server + "?tab=backups"
 	poll := regexp.MustCompile(`hx-get="([^"]+/backups\?copies=[^"]+)"`)
+	tag := regexp.MustCompile(`name="archives" value="([^"]+)"`)
+	var shown string
 	retry := db.Now() + 60_000
 	for _, c := range []struct {
 		state, problem, want string
@@ -348,16 +350,26 @@ func TestSecondCopyProgress(t *testing.T) {
 			folder, c.state, c.problem, c.retryAt, id); err != nil {
 			t.Fatal(err)
 		}
+		if shown != "" {
+			live := p.do("GET", "/fragments/servers/"+p.server+"/live?tab=backups&archives="+shown, p.admin, nil, nil)
+			if live.Header().Get("HX-Trigger") != "backups-changed" {
+				t.Fatal("header missed", c.want)
+			}
+			shown = ""
+		}
 		response := p.do("GET", path, p.admin, nil, nil)
 		body := response.Body.String()
 		next := poll.FindStringSubmatch(body)
 		if response.Code != http.StatusOK || !strings.Contains(body, c.want) {
 			t.Fatal(c.want, response.Code, body)
 		}
-		if c.state == "complete" {
-			if next != nil {
-				t.Fatal("still polling after the copy finished")
+		if c.state == "complete" || c.retryAt != 0 {
+			match := tag.FindStringSubmatch(body)
+			if next != nil || match == nil {
+				t.Fatal("expected only the live header to watch", c.want)
 			}
+			shown = match[1]
+			path = "/fragments/servers/" + p.server + "/backups"
 			continue
 		}
 		if next == nil {

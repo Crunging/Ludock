@@ -304,8 +304,13 @@ func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Req
 	server := &d.Row.Server
 	was := query.Get("active")
 	ended := was != "" && (server.ActiveOperation == nil || server.ActiveOperation.ID != was)
+	// A backup can finish between header refreshes. Keep, Release and
+	// Delete never show as running work.
 	if ended {
 		w.Header().Set("HX-Trigger", "operation-finished")
+	} else if d.Tab == "backups" && d.Admin && !d.DataActions.Busy && query.Has("archives") &&
+		can(server, authz.BackupsRead) && !s.sameBackups(r.Context(), server.ID, query.Get("archives")) {
+		w.Header().Set("HX-Trigger", "backups-changed")
 	}
 	// Replace the progress panel with its result in this response. An older
 	// poll still in flight can then only update the detached panel.

@@ -260,6 +260,9 @@ templ DetailLive(d ServerDetail) {
 	{{ server := d.Row.Server }}
 	<div
 		id="detail-live"
+		if d.Admin && d.Tab == "backups" {
+			hx-include="#backup-list-tag"
+		}
 		if (d.Tab == "backups" || d.Tab == "update") && !d.DiscoveryUnavailable {
 			if server.BindingStatus == identity.StatusActive {
 				data-disconnect={ DisconnectNote(d.PlayerWarning.Running) }

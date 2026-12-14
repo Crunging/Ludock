@@ -375,7 +375,7 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   }
 });
 
-test("keeping a backup with a note and releasing it", async ({ page, stoppedServer: ownServer }) => {
+test("keeping and releasing a backup updates another open tab", async ({ page, stoppedServer: ownServer }) => {
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   const retention = page.locator("#backup-retention");
@@ -387,13 +387,17 @@ test("keeping a backup with a note and releasing it", async ({ page, stoppedServ
 
   const row = page.locator("#backup-list tbody tr");
   const remove = row.getByRole("button", { name: "Delete", includeHidden: true });
-  await (await menuItem(row, "link", "Keep…")).click();
-  const keep = page.locator("#keep-backup");
+  await expect(remove).toBeEnabled();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  const otherRow = other.locator("#backup-list tbody tr");
+  await (await menuItem(otherRow, "link", "Keep…")).click();
+  const keep = other.locator("#keep-backup");
   await expect(keep).toContainText("Ludock never removes a kept backup");
   await keep.getByLabel(/Note/).fill("before 1.21 update");
   await keep.getByRole("button", { name: "Keep backup" }).click();
   await expect(keep).toHaveCount(0);
-  await page.reload();
+  await expect(otherRow).toContainText("before 1.21 update");
   await expect(row).toContainText("before 1.21 update");
   await expect(row).toContainText("Kept");
   await expect(remove).toBeDisabled();
@@ -404,6 +408,7 @@ test("keeping a backup with a note and releasing it", async ({ page, stoppedServ
   await expect(row).not.toContainText("before 1.21 update");
   await expect(remove).toBeEnabled();
   await expect(page.locator("#backup-usage")).not.toContainText("kept");
+  await expect(otherRow).not.toContainText("before 1.21 update");
 });
 
 test("Ludock saving its own data beside the backups without being asked", async ({ page, ownServer }) => {

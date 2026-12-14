@@ -61,7 +61,10 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 		b.LastFailed = last
 	}
 	if b.Admin && b.CanRead {
-		s.readBackups(r, &b)
+		s.backupHistory(r.Context(), &b)
+		if err := s.App.Backups.Locate(b.Backups); err != nil {
+			b.FolderIssue = publicMessage(err)
+		}
 		if !b.Blocked {
 			b.Fits = s.backupFits(r.Context(), view, b.Backups)
 		}
@@ -110,47 +113,43 @@ func (s *Server) setAside(r *http.Request, request *Request, serverID string) []
 	return names
 }
 
-func (s *Server) readBackups(r *http.Request, b *views.BackupsView) {
-	list, err := s.App.Backups.List(r.Context(), b.ServerID)
+// The live header and second-copy polls check the same records as the
+// list, without touching the archive folders.
+func (s *Server) backupHistory(ctx context.Context, b *views.BackupsView) {
+	list, err := s.App.Backups.List(ctx, b.ServerID)
 	if err != nil {
 		b.HistoryError = publicMessage(err)
-		// An unreadable queue can still have copies in progress.
-		b.CopyTrigger = "every 30s"
 		return
 	}
 	// A removed backup that waits only for its second copy to go is gone.
 	b.Backups = slices.DeleteFunc(list, func(backup backups.Backup) bool { return backup.CopyState == "removing" })
-	b.CopyTag, b.CopyTrigger = copyProgress(b.Backups)
 	if len(b.Backups) != 0 {
-		if b.Checks, err = s.App.Runner.BackupChecks(r.Context(), b.ServerID); err != nil {
+		if b.Checks, err = s.App.Runner.BackupChecks(ctx, b.ServerID); err != nil {
 			log.Warn("Could not read backup check results")
 		}
 	}
-	if err := s.App.Backups.Locate(b.Backups); err != nil {
-		b.FolderIssue = publicMessage(err)
-	}
-}
 
-// Watch the whole queue with one request. Failed copies retry after a
-// delay, so check less often when all that's left is retries.
-func copyProgress(list []backups.Backup) (tag, trigger string) {
 	var hash maphash.Hash
 	hash.SetSeed(fragmentSeed)
-	for _, backup := range list {
-		if backup.State != "complete" || (backup.CopyState != "pending" && backup.CopyState != "failed") {
-			continue
+	for _, backup := range b.Backups {
+		var checked string
+		if check := b.Checks[backup.ID]; check != nil {
+			checked = check.ID
 		}
-		fmt.Fprintf(&hash, "%s/%t/%d/%s\n", backup.ID, backup.Copying, backup.CopyRetryAt, backup.CopyError)
-		if backup.CopyRetryAt == 0 {
-			trigger = "load delay:500ms, every 5s"
-		} else if trigger == "" {
-			trigger = "every 30s"
+		fmt.Fprintf(&hash, "%s/%s/%s/%d/%q/%s/%t/%d/%q\n", backup.ID, backup.State, checked, backup.KeptAt,
+			backup.Note, backup.CopyState, backup.Copying, backup.CopyRetryAt, backup.CopyError)
+		// The live header can follow copies waiting for a later retry.
+		if backup.State == "complete" && backup.CopyRetryAt == 0 && (backup.CopyState == "pending" || backup.CopyState == "failed") {
+			b.PollCopies = true
 		}
 	}
-	if trigger == "" {
-		return "", ""
-	}
-	return strconv.FormatUint(hash.Sum64(), 36), trigger
+	b.ListTag = strconv.FormatUint(hash.Sum64(), 36)
+}
+
+func (s *Server) sameBackups(ctx context.Context, id, shown string) bool {
+	b := views.BackupsView{ServerID: id}
+	s.backupHistory(ctx, &b)
+	return b.ListTag == shown
 }
 
 // backupFits compares each backup with the server as discovery last saw it,
@@ -176,14 +175,9 @@ func (s *Server) backupList(w http.ResponseWriter, r *http.Request, request *Req
 		s.fail(w, r, request, err)
 		return
 	}
-	// A large copy can take hours. Leave the archive folders alone until
-	// the copier moves on or the queue changes.
-	if progress := r.URL.Query().Get("copies"); progress != "" {
-		list, err := s.App.Backups.List(r.Context(), id)
-		if tag, _ := copyProgress(list); err == nil && tag == progress {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
+	if shown := r.URL.Query().Get("copies"); shown != "" && s.sameBackups(r.Context(), id, shown) {
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 	d, err := s.detail(r, request, id, "backups", servers.SnapshotOptions{})
 	if err != nil {
@@ -351,6 +345,7 @@ func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, request *R
 // backupOutcome sends a change's notice with the refreshed archive table, so
 // no row from before the change stays on screen after the notice.
 func (s *Server) backupOutcome(w http.ResponseWriter, r *http.Request, request *Request, id, message string) {
+	go s.App.Events.Changed(context.Background(), id)
 	d, err := s.detail(r, request, id, "backups", servers.SnapshotOptions{})
 	if err != nil {
 		w.Header().Set("HX-Trigger", "backups-changed, servers-changed")
@@ -373,6 +368,7 @@ func (s *Server) keepBackup(w http.ResponseWriter, r *http.Request, request *Req
 		return
 	}
 	s.audit(r, request, "backup.kept", id, map[string]any{"backupId": backupID})
+	go s.App.Events.Changed(context.Background(), id)
 	showInPage(w, "/servers/"+id+"?tab=backups")
 }
 
