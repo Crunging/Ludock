@@ -811,8 +811,9 @@ folder to look for.
 
 ### If the restore fails
 
-Keep Ludock stopped. If you moved your database and key aside, put them
-back. Use the folder name you chose in place of `replaced`.
+Keep Ludock stopped until you restore a usable save or put the original
+files back. If you moved your database and key aside, run the command
+below with the folder name you chose in place of `replaced`.
 
 ```bash
 docker compose run --rm --entrypoint sh ludock -c '
@@ -826,8 +827,9 @@ docker compose run --rm --entrypoint sh ludock -c '
 '
 ```
 
-Once the files are back, [switch back to your usual tag](#update-ludock)
-if you tried an older image. Otherwise run `docker compose start ludock`.
+Once the files are back on the original host, [switch back to your usual
+tag](#update-ludock) if you tried an older image. Otherwise run
+`docker compose start ludock`.
 
 ### Restore a backup without Ludock
 
