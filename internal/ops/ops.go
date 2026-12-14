@@ -424,9 +424,10 @@ func (r *Runner) backupChecks(ctx context.Context, targets, arg string) (map[str
 	records, err := db.Collect(ctx, r.DB, scan, `WITH targets(server,backup) AS (`+targets+`)
     SELECT `+columns+` FROM targets JOIN operations ON operations.rowid=(
       SELECT rowid FROM operations
+      -- Match the partial index operations_backup_check_idx.
       WHERE kind='backup_check' AND status IN ('succeeded','failed','interrupted') AND json_valid(input_json)
-        -- Unary + drops the TEXT affinity of backups.id so SQLite can search the JSON expression index.
-        AND server_id=targets.server AND input_json->>'backupId' = +targets.backup
+        -- Unary + drops the TEXT affinity of backups.id so the lookup uses both keys.
+        AND server_id=targets.server AND json_extract(input_json, '$.backupId') = +targets.backup
       ORDER BY created_at DESC, id DESC LIMIT 1)`, arg)
 	if err != nil {
 		return nil, err
