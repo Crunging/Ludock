@@ -418,6 +418,8 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 								<button
 									class="action-menu__action"
 									type="button"
+									name="keptAt"
+									value={ int64Text(backup.KeptAt) }
 									hx-post={ "/servers/" + b.ServerID + "/backups/" + backup.ID + "/release" }
 									hx-target="#detail-status"
 									data-busy-label="Releasing…"

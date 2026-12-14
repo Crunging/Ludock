@@ -1396,25 +1396,29 @@ func (s *Service) Keep(ctx context.Context, serverID, id, note string, admin *db
 	if textutil.Length(note) > noteLimit {
 		return apperr.New("INVALID_REQUEST", 400, "Keep the note to 100 characters or fewer.")
 	}
-	return s.setKept(ctx, serverID, id, admin, tokenHash, "kept_at=?, note=?", db.Now(), note)
+	now := db.Now()
+	return s.setKept(ctx, serverID, id, admin, tokenHash, nil, &now, note)
 }
 
 // Release lets retention remove a kept backup again.
-func (s *Service) Release(ctx context.Context, serverID, id string, admin *db.SessionUser, tokenHash string) error {
-	return s.setKept(ctx, serverID, id, admin, tokenHash, "kept_at=NULL, note=''")
+func (s *Service) Release(ctx context.Context, serverID, id string, keptAt int64, admin *db.SessionUser, tokenHash string) error {
+	return s.setKept(ctx, serverID, id, admin, tokenHash, &keptAt, nil, "")
 }
 
-func (s *Service) setKept(ctx context.Context, serverID, id string, admin *db.SessionUser, tokenHash, assignments string, values ...any) error {
+// A late Keep must not overwrite a note. Release checks kept_at so it
+// can't undo a later decision to keep the same backup.
+func (s *Service) setKept(ctx context.Context, serverID, id string, admin *db.SessionUser, tokenHash string, shown, next *int64, note string) error {
 	err := s.DB.AdminMutation(ctx, admin.ID, tokenHash, db.Now(), func(tx *sql.Tx) error {
-		result, err := tx.ExecContext(ctx, "UPDATE backups SET "+assignments+" WHERE server_id=? AND id=? AND state='complete'",
-			append(values, serverID, id)...)
+		result, err := tx.ExecContext(ctx, `UPDATE backups SET kept_at=?, note=?
+    WHERE server_id=? AND id=? AND state='complete' AND kept_at IS ?`, next, note, serverID, id, shown)
 		if err != nil {
 			return err
 		}
-		if changed, err := result.RowsAffected(); err != nil || changed == 0 {
-			return errNotFound
+		changed, err := result.RowsAffected()
+		if err == nil && changed == 0 {
+			return fail("BACKUP_KEEP_CHANGED", "This backup changed or was removed. Check the backup list before trying again.")
 		}
-		return nil
+		return err
 	})
 	return authz.AdminMutationError(err)
 }

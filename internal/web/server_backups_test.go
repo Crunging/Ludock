@@ -185,12 +185,29 @@ func TestRestoreRefusesOtherGamesAndServers(t *testing.T) {
 	}
 }
 
-// Only administrators read, check or delete a server's archives, also once its
-// container is gone; then a member's grant gives nothing, and nothing that
-// needs the server is offered or accepted. Removing it from Ludock is
-// refused while it has backups, which nothing could reach once it left the
-// list; one an install removed before that stays on Settings until its
-// backups are gone, and its page says it was removed.
+func TestStaleKeepAndReleasePreserveTheNote(t *testing.T) {
+	t.Parallel()
+	p := newPages(t)
+	const id = "22222222-2222-4222-8222-222222222222"
+	p.backup(t, id, p.server, "")
+	path := "/servers/" + p.server + "/backups/" + id
+	if response := p.action(path+"/keep", p.admin, url.Values{"note": {"Next season"}}); response.StatusCode != http.StatusOK {
+		t.Fatal("keep", response.StatusCode)
+	}
+	if response := p.action(path+"/keep", p.admin, url.Values{"note": {"Old draft"}}); response.StatusCode != http.StatusConflict {
+		t.Error("second note", response.StatusCode)
+	}
+	if response := p.action(path+"/release", p.admin, url.Values{"keptAt": {"1"}}); response.StatusCode != http.StatusConflict {
+		t.Error("earlier release", response.StatusCode)
+	}
+	if backup, err := p.app.Backups.Get(context.Background(), p.server, id); err != nil || backup.KeptAt == 0 || backup.Note != "Next season" {
+		t.Fatal("lost the kept backup or its note", err)
+	}
+}
+
+// Only administrators manage archives. Once the container is gone, the
+// server stays listed until its backups are gone too. Servers removed on
+// older installs still appear in Settings so their backups can be reached.
 func TestArchiveAccessNeedsAnAdministrator(t *testing.T) {
 	t.Parallel()
 	p := newPages(t)
@@ -203,7 +220,7 @@ func TestArchiveAccessNeedsAnAdministrator(t *testing.T) {
 	if response := p.action(backup+"/retry-copy", operator, nil); response.StatusCode != http.StatusForbidden {
 		t.Fatal("retry copy", response.StatusCode)
 	}
-	for _, action := range []string{"/delete", "/check"} {
+	for _, action := range []string{"/delete", "/check", "/keep", "/release"} {
 		if response := p.action(backup+action, operator, nil); response.StatusCode != http.StatusForbidden {
 			t.Fatal(action, response.StatusCode)
 		}
