@@ -184,18 +184,19 @@ test("receiving a newer image alert and updating the server", async ({ page, own
   }
 });
 
-// An owner who pulls a newer image with their own tool, such as
-// `docker compose pull`, without recreating the server keeps it in Ludock,
-// though Docker then lists the container by its image's ID.
-test("pulling a newer image outside Ludock keeps the server", async ({ page, ownServer }) => {
-  await fake("/fake/registry", { image: ownServer.image, id: "sha256:" + "5".repeat(64) });
-  await fake("/v1.41/images/create", { fromImage: ownServer.image });
+// Docker lists the container by image ID once the tag points to a newer image.
+test("updating a stopped server after another tool pulls its image", async ({ page, stoppedServer: server }) => {
+  await fake("/fake/registry", { image: server.image, id: "sha256:" + "5".repeat(64) });
+  await fake("/v1.41/images/create", { fromImage: server.image });
   await page.goto("/");
-  await expect(serverRow(page, ownServer.name)).toContainText("Running");
+  const row = serverRow(page, server.name);
+  await expect(row).toContainText("Stopped");
   await expect(page.getByText("Server missing in Docker")).toHaveCount(0);
-  await openServer(page, ownServer.name);
+  await row.getByRole("link", { name: server.name, exact: true }).click();
   await page.locator(".section-tabs").getByRole("link", { name: "Update" }).click();
-  await update(page, ownServer.name);
+  await expect(page.locator("#update-panel .metadata-list")).toContainText(server.image);
+  await update(page, server.name);
+  await expect(page.locator(".detail-actions").getByRole("button", { name: "Start", exact: true })).toBeEnabled();
 });
 
 test("a registry that refuses the check", async ({ page, ownServer }) => {
@@ -257,10 +258,8 @@ test("updating Ludock and rolling back an unhealthy version", async ({ page }) =
   const hook = await webhook(page);
   await fake("/fake/recreate", { container: "ludock-dev", image: tagged });
   try {
-    await openChecks();
-    await checkTag(check, "Ludock runs the newest image its tag points to.");
-    await expect(check.locator(".alert")).toHaveCount(0);
     await fake("/fake/registry", { image: tagged, id: "sha256:" + "5".repeat(64) });
+    await openChecks();
     await checkTag(check, "A newer Ludock is available.");
     // The everyday tab leads with the button that updates it.
     await expect(notice.getByRole("button", { name: "Update Ludock" })).toBeVisible();
@@ -321,6 +320,7 @@ test("updating Ludock and rolling back an unhealthy version", async ({ page }) =
     await openChecks();
     // Only a check started after the update finished clears the outcome.
     await checkTag(check, "Ludock runs the newest image its tag points to.", notice);
+    await expect(check.locator(".alert")).toHaveCount(0);
 
     // A version whose health check fails is put back, said where the update
     // was offered and in Needs attention until dismissed.
