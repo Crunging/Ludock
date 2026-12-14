@@ -28,7 +28,8 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
     await dockerAction(ownServer.container, "start");
     await route.continue();
   }, { times: 1 });
-  await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
+  const tab = page.locator(".section-tabs").getByRole("link", { name: "Backups" });
+  await tab.click();
   // A server that is ready says nothing about readiness.
   await expect(page.locator("#create-backup")).toBeEnabled();
   await expect(page.locator("#detail-live .server-state")).toContainText("Keeps restarting");
@@ -56,13 +57,14 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await preflight;
   await page.unroute("**/backups/preflight");
   await confirm.getByRole("button", { name: "Create backup" }).click();
-  // Progress shows where the backup started, and the tab catches up once
-  // it finishes.
   await expect(page).toHaveURL(/\?tab=backups&operation=/);
-  await expect(page.locator(".section-tabs").getByRole("link", { name: "Backups" })).toHaveAttribute("aria-current", "page");
-  await expectOperationSucceeded(page);
-  // The copy holds what the game last saved, so it is asked to save first.
-  await expect(page.locator("#selected-operation")).toContainText("Save command sent before stopping.");
+  await expect(tab).toHaveAttribute("aria-current", "page");
+  // Reopening Backups without an operation ID still follows the running backup.
+  await tab.click();
+  await expect(page).toHaveURL(/\?tab=backups$/);
+  const details = page.locator("#selected-operation");
+  await expect(details).toContainText("Succeeded", { timeout: 45_000 });
+  await expect(details).toContainText("Save command sent before stopping.");
   const rows = page.locator("#backup-list tbody tr");
   await expect(rows).toHaveCount(1);
   // A complete backup needs no state of its own; the stored value never shows.
@@ -78,7 +80,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   expect(archive.subarray(257, 262).toString()).toBe("ustar");
 
   await page.getByRole("link", { name: "Dismiss" }).click();
-  await expect(page.locator("#selected-operation")).toHaveCount(0);
+  await expect(details).toHaveCount(0);
   await expect(page).toHaveURL(/\?tab=backups$/);
 
   // Checking the archive leaves the data alone. A restore replaces the
@@ -86,8 +88,8 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   const aside = "ludock-set-aside-6f9619ff-8b86-4011-b42d-00c04fc964ff";
   mkdirSync(join(ownServer.data, aside));
   await checkBackup(page, rows.first());
-  await expect(page.locator("#selected-operation")).toContainText("Ludock verified the original archive");
-  await expect(page.locator("#selected-operation")).toContainText("Backup from");
+  await expect(details).toContainText("Ludock verified the original archive");
+  await expect(details).toContainText("Backup from");
   expect(existsSync(join(ownServer.data, aside))).toBe(true);
   const check = page.url();
   await page.getByRole("link", { name: "Dismiss" }).click();
@@ -126,7 +128,11 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(warn).not.toBeChecked();
   await expect(typed).toHaveValue(ownServer.name);
   // A replacement needs a fresh restore form, even when its new name is already visible.
-  await fake("/fake/recreate", { container: ownServer.container, label: `ludock.name=${ownServer.name}   world` });
+  await fake("/fake/recreate", [
+    ["container", ownServer.container],
+    ["label", `ludock.name=${ownServer.name}   world`],
+    ["label", "ludock.console=disabled"],
+  ]);
   ownServer.name += " world";
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(ownServer.name);
   await submit.click();
@@ -134,10 +140,13 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(restore).toHaveCount(0);
   await rows.first().getByRole("link", { name: "Restore…" }).click();
   await expect(submit).toBeDisabled();
+  await expect(disconnect).toBeVisible();
+  await expect(warn).toBeHidden();
   await restore.getByLabel(`Type ${ownServer.name} to confirm`).fill(ownServer.name);
   await submit.click();
   await expect(page).toHaveURL(/\?tab=backups&operation=/);
   await expectOperationSucceeded(page);
+  await expect(details).toContainText("Save skipped: console unavailable.");
   expect(existsSync(join(ownServer.data, aside))).toBe(false);
 
   // The restore kept a safety backup of the replaced data.
@@ -146,9 +155,9 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(rows.first()).toContainText("Taken before a restore");
   const safety = await rows.first().locator('a[href$="/download"]').getAttribute("href");
   const offered = (scope) => scope.getByRole("link", { name: "Download the backup taken before this restore" });
-  await expect(offered(page.locator("#selected-operation"))).toHaveAttribute("href", safety);
+  await expect(offered(details)).toHaveAttribute("href", safety);
   const backupsTab = page.url();
-  await page.locator("#selected-operation").getByRole("link", { name: "Open on its own page" }).click();
+  await details.getByRole("link", { name: "Open on its own page" }).click();
   await expect(offered(page.locator("#operation-summary"))).toHaveAttribute("href", safety);
   await page.goto(backupsTab);
   // The overview's last backup is the owner's own, not the newer safety backup.
@@ -159,11 +168,8 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(page.locator("form.danger-panel")).toHaveCount(0);
   // Each backup has one button; the rest are in its menu.
   await expect(rows.last().locator(".backup-row__actions > .secondary-btn")).toHaveText(["Restore…"]);
-  // The notice comes with the refreshed list, not ahead of a slower read of it.
-  await page.route(/\/fragments\/servers\/[^/]+\/backups$/, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    await route.continue();
-  });
+  // The delete response itself must update both the notice and the list.
+  await page.route(/\/fragments\/servers\/[^/]+\/backups$/, route => route.fulfill({ status: 204 }));
   await (await menuItem(rows.last(), "button", "Delete")).click();
   await page.getByRole("dialog", { name: "Delete this backup?" }).getByRole("button", { name: "Delete backup" }).click();
   await expect(page.locator("#detail-status")).toHaveText("Backup deleted.");
@@ -186,7 +192,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await restart.getByRole("button", { name: "Restart server" }).click();
   expect((await queued).ok()).toBe(true);
   await openServer(page, ownServer.name);
-  await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
+  await tab.click();
   await expect(page).toHaveURL(/\?tab=backups$/);
   await expect(rows).toHaveCount(2, { timeout: 45_000 });
   await expect(page.locator("#create-backup")).toBeEnabled();
@@ -212,7 +218,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(page.locator('section[aria-labelledby=availability-title] dt:has-text("Last seen") + dd')).toHaveText(
     "Ludock can’t find this server’s container in Docker.");
   await expect(remove.getByRole("button", { name: "Remove from Ludock" })).toHaveCount(0);
-  await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
+  await tab.click();
   await (await menuItem(rows.first(), "button", "Delete")).click();
   await page.getByRole("dialog", { name: "Delete this backup?" }).getByRole("button", { name: "Delete backup" }).click();
   await expect(rows).toHaveText(["No backups yet."]);
@@ -247,8 +253,10 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   // Docker stops the game after the page loads and starts it again while
   // the owner is deciding whether to restore the link.
   const actions = page.locator(".detail-actions");
+  const stop = actions.getByRole("button", { name: "Stop", exact: true });
+  const start = actions.getByRole("button", { name: "Start", exact: true });
   await dockerAction(ownServer.container, "stop");
-  await expect(actions.getByRole("button", { name: "Start", exact: true })).toBeVisible();
+  await expect(start).toBeEnabled();
   await page.getByRole("button", { name: "Create backup" }).click();
   const backup = page.getByRole("dialog", { name: `Back up ${ownServer.name}?` });
   await expect(backup.getByLabel("Warn players and wait 1 minute")).toHaveCount(0);
@@ -260,9 +268,8 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   unlinkSync(link);
   symlinkSync("changed", link);
 
-  // Browsing a backup changes nothing and walks it folder by folder.
-  const backupCount = await page.locator("#backup-list tbody tr").count();
-  await (await menuItem(page.locator("#backup-list tbody tr").first(), "link", "Browse files")).click();
+  const rows = page.locator("#backup-list tbody tr");
+  await (await menuItem(rows, "link", "Browse files")).click();
   await expect(page.getByRole("heading", { name: /^Backup from/ })).toBeVisible();
   const names = page.locator("#backup-folder .file-row__name");
   await expect(names.filter({ hasText: "restore-one" })).toContainText("506 items");
@@ -280,7 +287,7 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   const restoreLink = page.getByRole("dialog", { name: "Restore the symbolic link “current”?" });
   await expect(restoreLink).not.toContainText("Connected players will be disconnected.");
   await dockerAction(ownServer.container, "start");
-  await expect(actions.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  await expect(stop).toBeEnabled();
   await restoreLink.getByRole("button", { name: "Restore symbolic link" }).click();
   await expect(page.locator("#detail-status")).toContainText("The server is running now.");
   expect(readlinkSync(link)).toBe("changed");
@@ -300,6 +307,9 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   await expect(linkRow).toBeVisible();
   await expect(page.getByRole("link", { name: "Dismiss" })).toHaveCount(0);
   expect(readlinkSync(link)).toBe("private-world-target");
+  await expect(stop).toBeEnabled();
+  await dockerAction(ownServer.container, "stop");
+  await expect(start).toBeEnabled();
 
   // Items past the first page can be restored too.
   await page.getByRole("link", { name: "chunks", exact: true }).click();
@@ -327,24 +337,22 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   expect(readFileSync(await download.path(), "utf8")).toBe("yesterday's world");
   const fileURL = await row.locator("a[download]").getAttribute("href");
 
-  // Restoring one file names it in the usual confirmation, backs up the
-  // server first unless told not to, replaces only that file, and starts
-  // the server again.
   await row.getByRole("button", { name: "Actions for level.dat" }).click();
   await row.getByRole("button", { name: "Restore…" }).click();
   const confirm = page.getByRole("dialog", { name: "Restore the file “level.dat”?" });
   await expect(confirm).toContainText(`replaces ${level}`);
+  await expect(confirm).not.toContainText("Connected players will be disconnected.");
   await expect(confirm.getByLabel("Back up first")).toBeChecked();
   await confirm.getByRole("button", { name: "Restore file" }).click();
   await expectOperationSucceeded(page);
   await expect(page.locator("#selected-operation")).toContainText("restore-one/world/level.dat");
   expect(readFileSync(level, "utf8")).toBe("yesterday's world");
   expect(readFileSync(notes, "utf8")).toBe("today's notes");
-  await expect(page.locator(".detail-header")).toContainText("Running");
-  // The backup it took first is the newest; retention may have removed an
-  // older one.
+  await expect(start).toBeEnabled();
+  // Only the file restore asked for a safety backup.
   await page.getByRole("link", { name: "Dismiss" }).click();
-  await expect(page.locator("#backup-list tbody tr").first()).toContainText("Taken before a restore");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("Taken before a restore");
 
   // Someone who may create backups but isn't an administrator is offered
   // none of a backup's contents.
@@ -365,7 +373,6 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
     const refused = await operator.request.get(path, { maxRedirects: 0 });
     expect(refused.status()).not.toBe(200);
   }
-  expect(backupCount).toBeGreaterThan(0);
 });
 
 test("keeping a backup with a note and releasing it", async ({ page, stoppedServer: ownServer }) => {
