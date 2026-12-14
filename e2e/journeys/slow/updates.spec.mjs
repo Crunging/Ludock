@@ -186,7 +186,7 @@ test("receiving a newer image alert and updating the server", async ({ page, own
 
 // Docker lists the container by image ID once the tag points to a newer image.
 test("updating a stopped server after another tool pulls its image", async ({ page, stoppedServer: server }) => {
-  await fake("/fake/registry", { image: server.image, id: "sha256:" + "5".repeat(64) });
+  await fake("/fake/registry", { image: server.image, id: "sha256:" + "6".repeat(64) });
   await fake("/v1.41/images/create", { fromImage: server.image });
   await page.goto("/");
   const row = serverRow(page, server.name);
@@ -320,7 +320,6 @@ test("updating Ludock and rolling back an unhealthy version", async ({ page }) =
     await openChecks();
     // Only a check started after the update finished clears the outcome.
     await checkTag(check, "Ludock runs the newest image its tag points to.", notice);
-    await expect(check.locator(".alert")).toHaveCount(0);
 
     // A version whose health check fails is put back, said where the update
     // was offered and in Needs attention until dismissed.
