@@ -303,12 +303,19 @@ func TestWaitingRunsShareReadings(t *testing.T) {
 			t.Fatal("a reading asked for just now counted as settled")
 		}
 	}
-	for at := due + 15_000; at <= due+90_000; at += 15_000 {
+	for at := due + 15_000; at < due+minute; at += 15_000 {
 		_, first := s.checkPlayers(ctx, "server", due, at)
 		_, second := s.checkPlayers(ctx, "server", due, at)
 		if settled := at >= due+readingSettleMs; first != settled || second != settled {
 			t.Fatal(at-due, first, second)
 		}
+	}
+	// The later wait asks first, but the earlier one can use the answer.
+	later := due + minute
+	s.checkPlayers(ctx, "server", later, later)
+	s.checkPlayers(ctx, "server", due, later)
+	if asked, _ := s.checkPlayers(ctx, "server", later, later+29_997); asked != later {
+		t.Fatal("the later wait discarded a shared answer")
 	}
 	if _, settled := s.checkPlayers(ctx, "server", due+120_000, due+120_000); settled {
 		t.Fatal("a reading from before the wait counted")

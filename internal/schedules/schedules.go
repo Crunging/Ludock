@@ -103,10 +103,8 @@ type Service struct {
 
 	mu         sync.Mutex
 	announcing map[string]bool
-	// checked is when waiting runs last asked for each server's players,
-	// latest first.
-	checked  map[string][2]int64
-	warnings sync.WaitGroup
+	checked    map[string]playerChecks
+	warnings   sync.WaitGroup
 	// calledOff, set by tests, observes call-offs instead of sending them.
 	calledOff func(serverID, action string, binding int64)
 }
