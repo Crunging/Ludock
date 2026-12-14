@@ -60,7 +60,7 @@ type Backup struct {
 	found bool
 
 	// FromCopy is set by ArchiveFolder when the archive is read from the
-	// second copy, and Copying by Locate while the copy is being made.
+	// second copy, and Copying by List while the copy is being made.
 	FromCopy, Copying bool
 	fingerprint       string
 	destination       string
@@ -139,11 +139,13 @@ func scanBackup(s interface{ Scan(...any) error }) (*Backup, error) {
 
 // List lists a server's backups, newest first.
 func (s *Service) List(ctx context.Context, serverID string) ([]Backup, error) {
+	copying := s.copies.active()
 	return db.Collect(ctx, s.DB, func(row db.Scanner) (Backup, error) {
 		backup, err := scanBackup(row)
 		if err != nil {
 			return Backup{}, err
 		}
+		backup.Copying = backup.ID == copying
 		return *backup, nil
 	}, "SELECT "+backupColumns+" FROM backups WHERE server_id=? ORDER BY created_at DESC,id", serverID)
 }

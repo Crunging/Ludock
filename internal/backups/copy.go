@@ -519,6 +519,12 @@ func (c *copies) set(id string) {
 	c.mu.Unlock()
 }
 
+func (c *copies) active() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.current
+}
+
 // isolate runs fn, file work in folder, through the folder guard. It gives
 // fn up when ctx ends or when fn makes no progress for copyStall
 // (errCopyStalled). The folder stays claimed until fn returns, so later
@@ -526,13 +532,6 @@ func (c *copies) set(id string) {
 func (s *Service) isolate(ctx context.Context, folder string, fn func(ctx context.Context, progress func()) error) error {
 	return s.Storage.folders.run(ctx, folder, guardOptions{lane: laneWork, claim: true, limit: copyStall, check: copyStall / 4,
 		stalled: errCopyStalled}, func(c *folderCall) error { return fn(c.ctx, c.progress) })
-}
-
-// Copying reports whether a backup's second copy is being made.
-func (s *Service) Copying(id string) bool {
-	s.copies.mu.Lock()
-	defer s.copies.mu.Unlock()
-	return s.copies.current == id
 }
 
 // WakeCopies asks the copier to look for due copies now.
@@ -892,8 +891,8 @@ func (s *Service) readable(backup *Backup) bool {
 	return err == nil && backup.found
 }
 
-// Locate sets FromCopy and FolderAway on backups and Copying on complete
-// ones. It returns the first folder that isn't responding.
+// Locate sets FromCopy and FolderAway on backups and returns the first
+// folder that isn't responding.
 func (s *Service) Locate(list []Backup) error {
 	var stalled error
 	for index := range list {
@@ -903,7 +902,6 @@ func (s *Service) Locate(list []Backup) error {
 			if _, err := s.ArchiveFolder(backup); err != nil && !errors.Is(err, errArchiveMissing) && stalled == nil {
 				stalled = err
 			}
-			backup.Copying = s.Copying(backup.ID)
 		case "deleting":
 			err := s.reach(backup.destination, errFolderStalled, measureWait, func(func()) error {
 				return s.Storage.reachable(backup.destination)

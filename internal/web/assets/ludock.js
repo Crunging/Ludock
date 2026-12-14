@@ -42,14 +42,13 @@
     }
   });
 
-  // Morphing a live region keeps what only the page knows: a server's open
-  // menu, a disclosure opened in it (data-keep-open), and times already
-  // written in local form.
+  // Keep open menus on rows keyed by server, player or backup. A menu
+  // keyed by position could belong to a different file after a refresh.
   if (window.htmx) {
     htmx.registerExtension("ludock", {
       htmx_before_morph_attr: function (elt, detail) {
-        if (detail.attrName === "hidden" && elt.matches(".server-row .action-menu__content, .player-menu .action-menu__content")) return false;
-        if (detail.attrName === "aria-expanded" && elt.matches(".server-row [data-action-menu] > button, .player-menu > button")) return false;
+        if (detail.attrName === "hidden" && elt.matches(":is(.server-row, .player-menu, .backup-row__actions) .action-menu__content")) return false;
+        if (detail.attrName === "aria-expanded" && elt.matches(":is(.server-row, .backup-row__actions) [data-action-menu] > button, .player-menu > button")) return false;
         if (detail.attrName === "open" && elt.matches("details[data-keep-open]")) return false;
       },
       htmx_before_morph_node: function (elt, detail) {

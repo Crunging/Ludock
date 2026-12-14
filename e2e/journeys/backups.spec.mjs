@@ -450,10 +450,7 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   const href = await rows.first().getByRole("link", { name: "Download", includeHidden: true }).getAttribute("href");
   const id = href.split("/")[4];
   const row = page.locator("#backup-list tbody tr", { has: page.locator(`a[href^="${href}"]`) });
-  await expect(async () => {
-    await page.reload();
-    await expect(row).toContainText("Second copy saved", { timeout: 1_000 });
-  }).toPass({ timeout: 30_000 });
+  await expect(row).toContainText("Second copy saved", { timeout: 30_000 });
   const original = join(backupFolder, `${id}.tar`);
   const copy = join(copyFolder, `${id}.tar`);
   expect(readFileSync(copy)).toEqual(readFileSync(original));
