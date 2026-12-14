@@ -343,16 +343,13 @@ func (s *Service) SaveSettings(ctx context.Context, settings Settings, admin *db
 	if !settings.valid() {
 		return s.Storage.ValidateSettings(ctx, settings)
 	}
-	var destination string
 	err := s.checkFolder(ctx, settings.Destination, saveWait, func(ctx context.Context) error {
-		var err error
-		destination, err = s.Storage.validateFolder(ctx, settings.Destination)
+		_, err := s.Storage.ValidateSettings(ctx, settings)
 		return err
 	})
 	if err != nil {
 		return settings, err
 	}
-	settings.Destination = destination
 	// A second folder that is away doesn't block other changes; the copier
 	// checks it before every copy.
 	saved, _, err := s.SavedSettings(ctx)

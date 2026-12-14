@@ -811,6 +811,15 @@ func TestBackupsInALostFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
+	token := dbtest.Session(t, f.s.DB, admin.ID)
+	choose := func(main, second string) Settings {
+		t.Helper()
+		saved, err := f.s.SaveSettings(ctx, Settings{Destination: main, CopyTo: second, CopyChosen: true}, admin, token)
+		must(err)
+		return saved
+	}
+	choose(f.main, f.copies+"/")
 	var list []Backup
 	for index := range 5 {
 		list = append(list, f.add(t, "world data", int64(index+1)*60_000))
@@ -828,14 +837,6 @@ func TestBackupsInALostFolder(t *testing.T) {
 		}
 	}
 	must(os.Remove(f.main))
-	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
-	token := dbtest.Session(t, f.s.DB, admin.ID)
-	choose := func(main, second string) Settings {
-		t.Helper()
-		saved, err := f.s.SaveSettings(ctx, Settings{Destination: main, CopyTo: second, CopyChosen: true}, admin, token)
-		must(err)
-		return saved
-	}
 	settings := choose(f.copies+"/.", f.other)
 	copyOf := func(backup Backup) string { return filepath.Join(f.copies, backup.ID+".tar") }
 

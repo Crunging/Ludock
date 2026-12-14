@@ -648,24 +648,13 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup) error {
 	}
 	created, err := s.makeCopy(ctx, backup)
 	if err == nil {
-		// The owner can switch folders while a copy runs. Keep an older
-		// verified copy only if its folder is now the backup folder.
-		result, err := s.DB.ExecContext(ctx, `UPDATE backups SET copy_state='complete', copy_error='',
-      copy_promoted=CASE (
-        SELECT rtrim(value_json->>'destination','/') FROM settings WHERE key='backups' AND json_valid(value_json)
-      ) WHEN copy_previous THEN copy_previous WHEN copy_promoted THEN copy_promoted ELSE '' END,
-      copy_previous=''
-      WHERE id=? AND state='complete' AND copy_destination=?`, backup.ID, backup.copyDestination)
-		if err != nil {
-			return err
-		}
+		saved, err := s.recordCopy(ctx, backup)
 		// A change of folders can race verification. Keep files we found
 		// there and repairs to a previous copy that's still tracked.
-		if changed, err := result.RowsAffected(); err != nil || changed != 0 || !created {
+		if err != nil || saved || !created {
 			return err
 		}
-		folder := filepath.Clean(backup.copyDestination)
-		if folder != filepath.Clean(backup.copyPrevious) && folder != filepath.Clean(backup.copyPromoted) {
+		if backup.priorCopyIn(backup.copyDestination) == "" {
 			s.isolate(ctx, backup.copyDestination, func(context.Context, func()) error {
 				return s.Storage.RemoveCopy(backup.copyDestination, backup.ID+".tar")
 			})
@@ -706,6 +695,39 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup) error {
 		s.Alerted()
 	}
 	return err
+}
+
+// Compare paths without changing the spelling saved with older archives.
+func (b *Backup) priorCopyIn(folder string) string {
+	for _, previous := range []string{b.copyPrevious, b.copyPromoted} {
+		if previous != "" && filepath.Clean(previous) == filepath.Clean(folder) {
+			return previous
+		}
+	}
+	return ""
+}
+
+// The owner can switch folders while a copy runs. Keep an older verified
+// copy if its folder is the backup folder when the new copy is recorded.
+func (s *Service) recordCopy(ctx context.Context, backup *Backup) (bool, error) {
+	var saved bool
+	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		var settings Settings
+		if backup.copyPrevious != "" || backup.copyPromoted != "" {
+			if _, err := db.ReadSetting(ctx, tx, settingsKey, &settings); err != nil {
+				return err
+			}
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE backups SET copy_state='complete', copy_error='', copy_promoted=?, copy_previous=''
+      WHERE id=? AND state='complete' AND copy_destination=?`, backup.priorCopyIn(settings.Destination), backup.ID, backup.copyDestination)
+		if err != nil {
+			return err
+		}
+		changed, err := result.RowsAffected()
+		saved = changed != 0
+		return err
+	})
+	return saved, err
 }
 
 func (s *Service) makeCopy(ctx context.Context, backup *Backup) (bool, error) {
@@ -896,6 +918,7 @@ func (b *Backup) archiveFolders() [4]string {
 
 func (s *Service) copyFolder(backup *Backup) (string, error) {
 	looked := !backup.FolderAway
+	var stalled error
 	folders := backup.archiveFolders()
 	for _, folder := range folders[1:] {
 		if folder == "" {
@@ -903,14 +926,17 @@ func (s *Service) copyFolder(backup *Backup) (string, error) {
 		}
 		found, err := s.look(folder, backup, errCopyStalled)
 		if errors.Is(err, errCopyStalled) {
-			backup.CopyAway = !backup.FolderAway
-			return "", err
+			stalled = err
 		}
 		if found {
 			backup.FromCopy, backup.found = true, true
 			return folder, nil
 		}
 		looked = looked && err == nil
+	}
+	if stalled != nil {
+		backup.CopyAway = !backup.FolderAway
+		return "", stalled
 	}
 	backup.Missing = looked
 	if !backup.FolderAway {
