@@ -1069,8 +1069,12 @@ func TestStalledRemovalIsGivenUp(t *testing.T) {
 				<-t.Context().Done()
 			}
 		}
+		started := time.Now()
 		if _, err := f.s.Delete(ctx, f.serverID, backup.ID, false, allowed); !errors.Is(err, errFolderStalled) {
 			t.Fatal(err)
+		}
+		if waited := time.Since(started); waited < copyStall || waited > 2*copyStall {
+			t.Fatal("unexpected wait for the stalled deletion", waited)
 		}
 	})
 	if found, _ := f.s.Exists(ctx, backup.ID, true); !found {
@@ -1098,10 +1102,9 @@ func TestStalledArchiveReadIsGivenUp(t *testing.T) {
 	t.Cleanup(func() { readArchive = previous })
 	synctest.Test(t, func(t *testing.T) {
 		release := make(chan struct{})
-		var reads int
+		var reads atomic.Int32
 		readArchive = func(file *os.File, p []byte) (int, error) {
-			reads++
-			if reads == 2 {
+			if reads.Add(1) == 2 {
 				<-release
 			}
 			return file.Read(p)
@@ -1110,6 +1113,8 @@ func TestStalledArchiveReadIsGivenUp(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer archive.Close()
+		defer close(release)
 
 		started := time.Now()
 		if _, err := io.Copy(io.Discard, struct{ io.Reader }{archive}); !errors.Is(err, errFolderStalled) {
@@ -1119,7 +1124,7 @@ func TestStalledArchiveReadIsGivenUp(t *testing.T) {
 			t.Fatal(err)
 		}
 		archive.Close()
-		close(release)
+		release <- struct{}{}
 		<-archive.exited
 		if waited := time.Since(started); waited != readStall {
 			t.Fatal("a stuck read held its reader", waited)
@@ -1153,7 +1158,7 @@ func (g *folderGuard) busyIn(folder string, l lane) int {
 func TestSettingsGiveUpOnStuckFoldersAndDocker(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		// stuck is which look into a folder never returns, 0 for none.
+		// Zero stalls Docker. Otherwise the numbered folder lookup stalls.
 		stuck  int32
 		status string
 		save   error
