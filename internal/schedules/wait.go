@@ -129,18 +129,15 @@ func (s *Service) playersReady(ctx context.Context, r *row, data Input, user *db
 	if err != nil {
 		return false, err
 	}
-	// An empty count counts only from a reading taken since the latest one
-	// was asked for, once one asked for during this wait has had time to
-	// land: an older reading, which a failed one leaves in place, can
-	// predate someone joining.
-	asked, settled := s.checkPlayers(ctx, r.serverID, r.lastRunAt.Int64, now)
-	empty := occupancy.Stopped || (occupancy.Known && occupancy.Online == 0 && settled && occupancy.ReadAt >= asked)
-	// A run that skips acts only before the wait ends, unless the server is
-	// stopped: only other work held that run, and nobody is there to kick.
 	switch {
-	case now < ends && !empty:
-		return false, nil
-	case now < ends || data.WaitForEmpty.Then == WaitRun || occupancy.Stopped:
+	case now < ends:
+		// Only ask while a later tick can use the answer. A failed reading
+		// can leave an older count from before a player joined.
+		asked, settled := s.checkPlayers(ctx, r.serverID, r.lastRunAt.Int64, now)
+		return occupancy.Stopped || (occupancy.Known && occupancy.Online == 0 && settled && occupancy.ReadAt >= asked), nil
+	case data.WaitForEmpty.Then == WaitRun || occupancy.Stopped:
+		// Only other work held a stopped server. Nobody is there to disconnect.
+		return true, nil
 	case occupancy.Known && occupancy.Online > 0:
 		return false, SkipPlayersOnline
 	default:
@@ -156,7 +153,6 @@ func (s *Service) playersReady(ctx context.Context, r *row, data Input, user *db
 		}
 		return false, errWaitUnknown
 	}
-	return true, nil
 }
 
 type playerChecks struct {
