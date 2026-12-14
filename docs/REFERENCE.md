@@ -675,8 +675,9 @@ worlds stay as they are. Without a compatible save, leave the data in place
 and switch back to your usual tag.
 
 **Settings** checks only the tag you run. On an exact version like `1.1.0`,
-it won't offer later releases. To resume updates, put your usual image
-(such as `ghcr.io/crunging/ludock:latest`) back in `compose.yaml` and run
+it won't offer later releases. If you went back to avoid a problem, wait
+for a release that fixes it. To resume updates, put your usual image (such
+as `ghcr.io/crunging/ludock:latest`) back in `compose.yaml` and run
 `docker compose pull ludock` followed by `docker compose up -d ludock`.
 
 ### Remove Ludock
@@ -782,9 +783,10 @@ the restore.
 docker compose run --rm -v "$HOME/ludock-saves:/saves:ro" ludock restore-data /saves/ludock-data-20261120-031500.tar
 ```
 
-`restore-data` checks that the file is complete and its key matches the
-database before putting anything in place. If it says the save is too new,
-choose an older one.
+`restore-data` checks the archive and its key before putting anything in
+place. If it says the save is too new, choose an older one. If no save
+works, [put back any files you moved aside](#if-the-restore-fails) before
+restarting. Starting with an empty data folder creates a new installation.
 
 Once `restore-data` reports the time of the restored save, run
 `docker compose start ludock` on the original host or
@@ -807,21 +809,25 @@ running, or not yet undone, when the save was taken is never undone from the
 restored data: its **Activity** entry says so and which `.ludock-restore-<id>`
 folder to look for.
 
-**If every save is too new** and you moved your database aside, keep Ludock
-stopped. Put the original files back using the folder name you chose. This
-command stops if a database or key is already there.
+### If the restore fails
+
+Keep Ludock stopped. If you moved your database and key aside, put them
+back. Use the folder name you chose in place of `replaced`.
 
 ```bash
 docker compose run --rm --entrypoint sh ludock -c '
   for path in /data/ludock.db*; do
-    [ ! -e "$path" ] || exit 1
+    if [ -e "$path" ]; then
+      echo "Ludock data already exists. Nothing moved."
+      exit 1
+    fi
   done
   mv /data/replaced/ludock.db* /data/
 '
 ```
 
 Once the files are back, [switch back to your usual tag](#update-ludock)
-to run a version that can open them.
+if you tried an older image. Otherwise run `docker compose start ludock`.
 
 ### Restore a backup without Ludock
 
