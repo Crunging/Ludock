@@ -54,7 +54,7 @@
       },
       htmx_before_morph_node: function (elt, detail) {
         var incoming = detail.newNode;
-        // The next copy poll can catch up without re-enabling a pending action.
+        // The next refresh can catch up without re-enabling a pending action.
         if (elt.id === "backup-list" && elt.querySelector("button[data-idle-label]")) return false;
         if (elt.matches?.("details[data-keep-draft][open]") && elt.id === incoming.id) return false;
         if (elt.tagName === "TIME" && elt.getAttribute("datetime") === incoming.getAttribute("datetime") &&
@@ -554,6 +554,16 @@
       if (window.htmx) htmx.trigger(document.body, "servers-changed");
     }, { once: true });
   }
+
+  // Don't read the archive folders for a refresh the dialog would discard.
+  document.addEventListener("htmx:before:request", function (event) {
+    var ctx = event.detail.ctx;
+    if (ctx.target?.id !== "backup-list" || ctx.request.method !== "GET") return;
+    var dialog = blockingDialog(ctx.target);
+    if (!dialog) return;
+    event.preventDefault();
+    refreshOnClose(dialog);
+  });
 
   document.addEventListener("htmx:before:swap", function (event) {
     var detail = event.detail, source = detail.ctx.sourceElement;

@@ -331,9 +331,9 @@ func TestSecondCopyProgress(t *testing.T) {
 	}
 	p.backup(t, id, p.server, "")
 	path := "/servers/" + p.server + "?tab=backups"
-	poll := regexp.MustCompile(`hx-get="([^"]+/backups\?copies=[^"]+)"`)
+	refresh := regexp.MustCompile(`hx-get="([^"]+/backups\?archives=[^"]+)"`)
 	tag := regexp.MustCompile(`name="archives" value="([^"]+)"`)
-	var shown string
+	var header string
 	retry := db.Now() + 60_000
 	for _, c := range []struct {
 		state, problem, want string
@@ -350,34 +350,39 @@ func TestSecondCopyProgress(t *testing.T) {
 			folder, c.state, c.problem, c.retryAt, id); err != nil {
 			t.Fatal(err)
 		}
-		if shown != "" {
-			live := p.do("GET", "/fragments/servers/"+p.server+"/live?tab=backups&archives="+shown, p.admin, nil, nil)
-			if live.Header().Get("HX-Trigger") != "backups-changed" {
+		if header != "" {
+			live := p.do("GET", header, p.admin, nil, nil)
+			if live.Code != http.StatusOK || live.Header().Get("HX-Trigger") != "backups-changed" {
 				t.Fatal("header missed", c.want)
 			}
-			shown = ""
+			header = ""
 		}
 		response := p.do("GET", path, p.admin, nil, nil)
 		body := response.Body.String()
-		next := poll.FindStringSubmatch(body)
 		if response.Code != http.StatusOK || !strings.Contains(body, c.want) {
 			t.Fatal(c.want, response.Code, body)
 		}
-		if c.state == "complete" || c.retryAt != 0 {
-			match := tag.FindStringSubmatch(body)
-			if next != nil || match == nil {
-				t.Fatal("expected only the live header to watch", c.want)
-			}
-			shown = match[1]
-			path = "/fragments/servers/" + p.server + "/backups"
-			continue
-		}
+		next := refresh.FindStringSubmatch(body)
 		if next == nil {
 			t.Fatal("no refresh for", c.want)
 		}
 		path = next[1]
 		if same := p.do("GET", path, p.admin, nil, nil); same.Code != http.StatusNoContent {
-			t.Fatal("unchanged copy", same.Code)
+			t.Fatal("unchanged list", same.Code)
+		}
+		polling := strings.Contains(body, "load delay:500ms, every 5s")
+		match := tag.FindStringSubmatch(body)
+		if c.state == "complete" || c.retryAt != 0 {
+			if polling || match == nil {
+				t.Fatal("expected only the live header to watch", c.want)
+			}
+			header = "/fragments/servers/" + p.server + "/live?tab=backups&archives=" + match[1]
+			quiet := p.do("GET", header, p.admin, nil, nil)
+			if quiet.Code != http.StatusOK || quiet.Header().Get("HX-Trigger") != "" {
+				t.Fatal("header reloads an unchanged list", c.want)
+			}
+		} else if !polling || match != nil {
+			t.Fatal("expected only the copy poll to watch", c.want)
 		}
 	}
 }

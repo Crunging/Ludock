@@ -270,17 +270,17 @@ templ BackupOutcome(message string, b BackupsView) {
 }
 
 templ BackupList(b BackupsView) {
-	<div id="backup-list" hx-get={ "/fragments/servers/" + b.ServerID + "/backups" } hx-trigger="backups-changed from:document" hx-swap="outerMorph">
+	<div
+		id="backup-list"
+		hx-get={ "/fragments/servers/" + b.ServerID + "/backups?archives=" + b.ListTag }
 		if b.PollCopies {
-			<div
-				id="backup-copies"
-				hidden
-				hx-get={ "/fragments/servers/" + b.ServerID + "/backups?copies=" + b.ListTag }
-				hx-trigger="load delay:500ms, every 5s"
-				hx-target="#backup-list"
-				hx-swap="outerMorph"
-			></div>
+			hx-trigger="backups-changed from:document, load delay:500ms, every 5s"
 		} else {
+			hx-trigger="backups-changed from:document"
+		}
+		hx-swap="outerMorph"
+	>
+		if !b.PollCopies {
 			<input type="hidden" id="backup-list-tag" name="archives" value={ b.ListTag }/>
 		}
 		if usage := b.usage(); usage != "" {

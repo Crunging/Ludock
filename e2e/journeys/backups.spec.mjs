@@ -169,7 +169,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   // Each backup has one button; the rest are in its menu.
   await expect(rows.last().locator(".backup-row__actions > .secondary-btn")).toHaveText(["Restore…"]);
   // The delete response itself must update both the notice and the list.
-  await page.route(/\/fragments\/servers\/[^/]+\/backups$/, route => route.fulfill({ status: 204 }));
+  await page.route(/\/fragments\/servers\/[^/]+\/backups(?:\?|$)/, route => route.fulfill({ status: 204 }));
   await (await menuItem(rows.last(), "button", "Delete")).click();
   await page.getByRole("dialog", { name: "Delete this backup?" }).getByRole("button", { name: "Delete backup" }).click();
   await expect(page.locator("#detail-status")).toHaveText("Backup deleted.");

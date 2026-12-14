@@ -175,7 +175,7 @@ func (s *Server) backupList(w http.ResponseWriter, r *http.Request, request *Req
 		s.fail(w, r, request, err)
 		return
 	}
-	if shown := r.URL.Query().Get("copies"); shown != "" && s.sameBackups(r.Context(), id, shown) {
+	if shown := r.URL.Query().Get("archives"); shown != "" && s.sameBackups(r.Context(), id, shown) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
