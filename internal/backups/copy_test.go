@@ -478,7 +478,7 @@ func TestCopyFailureAfterRetargetIsDropped(t *testing.T) {
 		}
 	}
 	t.Cleanup(func() { testHook = nil })
-	if err := f.s.copyOne(ctx, mustGet(t, f, backup.ID), 0); err != nil {
+	if err := f.s.CopyDue(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if state, attempts, _, problem := f.row(t, backup.ID); state != "pending" || attempts != 0 || problem != "" || len(f.failures) != 0 {
@@ -486,13 +486,34 @@ func TestCopyFailureAfterRetargetIsDropped(t *testing.T) {
 	}
 }
 
-func mustGet(t *testing.T, f *copyFixture, id string) *Backup {
-	t.Helper()
-	backup, err := f.s.Get(ctx, f.serverID, id)
-	if err != nil {
+func TestCopyUsesNewReserve(t *testing.T) {
+	f := newDataFixture(t)
+	full := f.settings
+	full.ReserveBytes = maxSetting
+	if err := f.s.DB.SetSetting(ctx, nil, settingsKey, full); err != nil {
 		t.Fatal(err)
 	}
-	return backup
+	first := f.add(t, "first", 1)
+	next := f.add(t, "next", 2)
+	testHook = func(point string) {
+		if point == "copying" {
+			testHook = nil
+			admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
+			if _, err := f.s.SaveSettings(ctx, f.settings, admin, dbtest.Session(t, f.s.DB, admin.ID)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	defer func() { testHook = nil }()
+	if err := f.s.CopyDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, retry, problem := f.row(t, first.ID); retry != 0 || problem != "" {
+		t.Error("an old failure delayed the requested retry", retry, problem)
+	}
+	if state, _, _, problem := f.row(t, next.ID); state != "complete" {
+		t.Error("the next backup still used the old reserve", state, problem)
+	}
 }
 
 // The administrator moves the second copy to another folder. Backups already
@@ -514,7 +535,10 @@ func TestChangingTheSecondFolderCopiesAgain(t *testing.T) {
 		t.Fatal("still counted as saved in the old folder", state, attempts)
 	}
 	os.Remove(filepath.Join(f.main, backup.ID+".tar"))
-	missing := mustGet(t, f, backup.ID)
+	missing, err := f.s.Get(ctx, f.serverID, backup.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if folder, _ := f.s.ArchiveFolder(missing); folder != f.copies || !missing.FromCopy {
 		t.Fatal("the old copy no longer stands in", folder)
 	}
