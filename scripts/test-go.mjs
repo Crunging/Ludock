@@ -2,13 +2,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { dirname } from "node:path/posix";
 
 const [base, option] = process.argv.slice(2);
+const realDocker = option === "--real-docker";
 const read = (command, ...args) => execFileSync(command, args, { encoding: "utf8" });
 const module = read("go", "list", "-m").trim();
 
 // Match gives the ordinary packages. ForTest adds the imports of their tests.
 // Keep the slowest suites first, even when only some packages need testing.
 const format = '{{if or .Match .ForTest}}{{or .ForTest .ImportPath}} {{join .Deps " "}}{{end}}';
-const graph = read("go", "list", "-race", "-test", "-f", format,
+const graph = read("go", "list", ...(realDocker ? [] : ["-race"]), "-test", "-f", format,
   "./internal/jobs", "./internal/web", "./internal/selfupdate", "./internal/backups", "./...")
   .trim().split("\n").filter(Boolean).map(line => line.split(" "));
 const packages = new Set(graph.map(([pkg]) => pkg));
@@ -49,13 +50,23 @@ function changes(base) {
   return (tracked + untracked).split("\0").filter(Boolean);
 }
 
+function test(...args) {
+  process.exitCode = spawnSync("go", ["test", ...args], { stdio: "inherit" }).status ?? 1;
+}
+
 const selected = base ? affected(changes(base)) : packages;
-const skip = option === "--skip-jobs" ? module + "/internal/jobs" : null;
-const targets = [...packages].filter(pkg => pkg !== skip && selected.has(pkg));
-if (targets.length) {
-  // -count=1 ignores test results restored from main's build cache.
-  const args = ["test", "-race", "-count=1", "-p=6", ...targets];
-  process.exitCode = spawnSync("go", args, { stdio: "inherit" }).status ?? 1;
+if (realDocker) {
+  const pkg = module + "/internal/docker/fakedocker";
+  // A missing test package must still fail the comparison.
+  if (!packages.has(pkg) || selected.has(pkg)) {
+    test("-count=1", "-timeout=3m", "-run", "^TestMatchesRealDocker$/^real$", pkg);
+  } else {
+    console.log("No changes to the Docker comparison or its inputs.");
+  }
 } else {
-  console.log("No affected Go packages on this runner.");
+  const skip = option === "--skip-jobs" ? module + "/internal/jobs" : null;
+  const targets = [...packages].filter(pkg => pkg !== skip && selected.has(pkg));
+  // -count=1 ignores test results restored from main's build cache.
+  if (targets.length) test("-race", "-count=1", "-p=6", ...targets);
+  else console.log("No affected Go packages on this runner.");
 }

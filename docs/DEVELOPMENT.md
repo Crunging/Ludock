@@ -65,7 +65,9 @@ in `docs/screenshots` with the demo game data.
 
 ## Parity
 
-- **Docker.** When `TestMatchesRealDocker` detects a difference, review
+- **Docker.** CI compares the trace with real Docker on main and on pull
+  requests that [can affect the comparison](../scripts/test-go.mjs).
+  When `TestMatchesRealDocker` detects a difference, review
   the `docker-engine-trace` artifact. Copy the complete `docker.trace` to
   `internal/docker/fakedocker/testdata/`, rerun the test and align the fake.
 - **Games.** Add games in [games.mjs](../e2e/real/games.mjs). The `parity`
