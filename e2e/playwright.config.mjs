@@ -1,5 +1,5 @@
 // Each worker reuses its own Ludock and fake Docker across journeys.
-import { freemem } from "node:os";
+import { availableParallelism, freemem } from "node:os";
 import { defineConfig } from "@playwright/test";
 
 // A worker takes about 600 MB with its browser and servers, and a machine
@@ -21,7 +21,8 @@ export default defineConfig({
     { name: "slow", testMatch: "slow/*.spec.mjs", ...share(6) },
     // Two games wait for a player warning. The third worker runs the shorter games.
     { name: "game-parity", testDir: "parity", fullyParallel: true, ...share(3) },
-    { name: "quick", testIgnore: "slow/**", ...share(3) },
+    // Let quick journeys fill the worker slots freed as slow journeys finish.
+    { name: "quick", testIgnore: "slow/**", ...share(Math.max(3, Math.min(6, availableParallelism()))) },
   ],
   // A retry shows whether a failure is flaky, but a flaky journey still fails.
   retries: process.env.CI ? 1 : 0,
