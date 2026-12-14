@@ -112,6 +112,25 @@ func TestRefusedDeletionWritesNothing(t *testing.T) {
 	kept(t, s, backup, archive)
 }
 
+func TestDeleteWhileOriginalReturns(t *testing.T) {
+	s, backup, archive := recorded(t)
+	if err := os.Remove(archive); err != nil {
+		t.Fatal(err)
+	}
+	checks := 0
+	_, err := s.Delete(ctx, backup.ServerID, backup.ID, false, func(*sql.Tx) error {
+		checks++
+		if checks == 2 {
+			// A rebuild published just as Delete went to mark the backup.
+			return os.WriteFile(archive, []byte("archive"), 0o600)
+		}
+		return nil
+	})
+	if err != nil || checks != 2 || exists(archive) {
+		t.Fatal(err, checks, "archive left behind", exists(archive))
+	}
+}
+
 func TestABackupWaitsForStorageSetupUnderWay(t *testing.T) {
 	d := dbtest.Open(t)
 	s := &Service{DB: d, Storage: &Storage{Roots: []string{t.TempDir()}, Own: self.New(nil, "")}, Locks: locks.New()}

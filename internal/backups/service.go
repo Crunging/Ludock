@@ -257,9 +257,8 @@ func (s *Service) remove(ctx context.Context, backup *Backup, assertAccess func(
 			return err
 		}
 	}
-	marked := false
 	mark := func() error {
-		err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		return s.DB.Tx(ctx, func(tx *sql.Tx) error {
 			if assertAccess != nil {
 				if err := assertAccess(tx); err != nil {
 					return err
@@ -275,8 +274,6 @@ func (s *Service) remove(ctx context.Context, backup *Backup, assertAccess func(
 			}
 			return nil
 		})
-		marked = err == nil
-		return err
 	}
 	check := mark
 	if assertAccess == nil || forget {
@@ -299,12 +296,6 @@ func (s *Service) remove(ctx context.Context, backup *Backup, assertAccess func(
 				return s.Storage.Remove(backup.destination, backup.ID, guarded)
 			}); err != nil {
 			return err
-		}
-		// Remove checks only when the archive exists.
-		if !marked {
-			if err := mark(); err != nil {
-				return err
-			}
 		}
 		// A backup that failed before it was recorded may have left a partial file.
 		if err := s.reach(backup.destination, errFolderStalled, copyStall, func(func()) error {

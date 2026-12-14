@@ -527,6 +527,15 @@ func (s *Storage) removeFile(directory, name string, assertAccess func() error) 
 	defer dir.close()
 	var stat unix.Stat_t
 	err = unix.Fstatat(dir.fd, name, &stat, unix.AT_SYMLINK_NOFOLLOW)
+	if errors.Is(err, unix.ENOENT) && assertAccess != nil {
+		// A rebuild can publish between the first look and the deletion
+		// mark. Check again in the same directory after marking.
+		if err := assertAccess(); err != nil {
+			return err
+		}
+		assertAccess = nil
+		err = unix.Fstatat(dir.fd, name, &stat, unix.AT_SYMLINK_NOFOLLOW)
+	}
 	if errors.Is(err, unix.ENOENT) {
 		return nil
 	}
