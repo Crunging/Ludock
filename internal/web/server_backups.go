@@ -376,7 +376,8 @@ func (s *Server) releaseBackup(w http.ResponseWriter, r *http.Request, request *
 	id, backupID := r.PathValue("id"), r.PathValue("backup")
 	err := s.assertArchives(r, request, id)
 	if err == nil {
-		err = s.App.Backups.Release(r.Context(), id, backupID, request.User(), request.Principal.TokenHash)
+		at, _ := strconv.ParseInt(r.PostFormValue("keptAt"), 10, 64)
+		err = s.App.Backups.Release(r.Context(), id, backupID, at, request.User(), request.Principal.TokenHash)
 	}
 	if err != nil {
 		s.fail(w, r, request, err)
