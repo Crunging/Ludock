@@ -402,6 +402,18 @@ func (s *Server) saveBackupSettings(w http.ResponseWriter, r *http.Request, requ
 	render(w, r, status, views.BackupSettingsSaved(b))
 }
 
+func (s *Server) retryData(w http.ResponseWriter, r *http.Request, request *Request) {
+	queued, err := s.App.Backups.RetryData(r.Context(), request.User(), request.Principal.TokenHash)
+	if err != nil {
+		s.fail(w, r, request, err)
+		return
+	}
+	if queued {
+		s.audit(r, request, "backup.data_retry", "", nil)
+	}
+	s.backupStorage(w, r, request)
+}
+
 func (s *Server) backupStorage(w http.ResponseWriter, r *http.Request, request *Request) {
 	if at, err := strconv.ParseInt(r.URL.Query().Get("waiting"), 10, 64); err == nil && s.App.Backups.DataSavePending(r.Context(), at) {
 		s.renderAdmin(w, r, request, http.StatusNoContent)

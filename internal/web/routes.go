@@ -95,6 +95,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /settings", s.admin(s.settingsPage))
 	m.HandleFunc("POST /settings/connection", s.admin(s.saveConnection))
 	m.HandleFunc("POST /settings/backups", s.admin(s.saveBackupSettings))
+	m.HandleFunc("POST /settings/backups/retry", s.admin(s.retryData))
 	m.HandleFunc("POST /settings/image-updates", s.admin(s.saveImageUpdateSettings))
 	m.HandleFunc("POST /settings/upload-limit", s.admin(s.saveUploadLimit))
 	m.HandleFunc("POST /settings/logging", s.admin(s.saveLogging))

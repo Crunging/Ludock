@@ -422,19 +422,30 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   const backupFolder = join(process.env.LUDOCK_E2E_DIR, "backups");
   const copyFolder = join(process.env.LUDOCK_E2E_DIR, "copies");
   const settings = page.locator("#backup-settings-form");
+  const storage = page.locator("#backup-storage");
+  const data = storage.locator("#ludock-data-save");
   const chooseCopy = async (label) => {
-    await page.goto("/settings");
     await page.locator("#advanced-settings > summary").click();
     await settings.getByLabel("Also copy backups to").selectOption({ label });
     await settings.getByRole("button", { name: "Save backup settings" }).click();
     await expect(settings.locator(".alert--success")).toContainText("Backup settings saved.");
   };
-  await chooseCopy(copyFolder);
-  await expect(page.locator("#backup-storage")).toContainText(`Second copy in${copyFolder}`);
+  await page.goto("/settings");
+  await expect(data.getByText(/^Saved /)).toBeVisible();
+  const source = join(backupFolder, dataSaves(backupFolder).at(-1));
+  renameSync(source, `${source}.away`);
+  try {
+    await chooseCopy(copyFolder);
+    // The copier works through game backups before Ludock's own data.
+    await expect(storage).toContainText("The original archive is missing or changed.", { timeout: 45_000 });
+  } finally {
+    renameSync(`${source}.away`, source);
+  }
+  await expect(storage).toContainText(`Second copy in${copyFolder}`);
   // A folder chosen by hand isn't one Ludock found.
-  await expect(page.locator("#backup-storage")).not.toContainText("Ludock found this folder");
-  // The copier works through game backups before Ludock's own data.
-  await expect(page.locator("#ludock-data-save")).toContainText("Copied to the second folder", { timeout: 45_000 });
+  await expect(storage).not.toContainText("Ludock found this folder");
+  await storage.getByRole("button", { name: "Retry now" }).click();
+  await expect(data).toContainText("Copied to the second folder", { timeout: 45_000 });
   const saved = dataSaves(copyFolder).at(-1);
   expect(saved).toBeDefined();
   expect(readFileSync(join(copyFolder, saved))).toEqual(readFileSync(join(backupFolder, saved)));
@@ -553,8 +564,9 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await confirm.getByRole("button", { name: "Delete backup" }).click();
   await expect(safety).toHaveCount(0);
 
+  await page.goto("/settings");
   await chooseCopy("No second copy");
-  await expect(page.locator("#backup-storage")).not.toContainText("Second copy in");
+  await expect(storage).not.toContainText("Second copy in");
 });
 
 test("removing a backup whose folder was lost", async ({ page, stoppedServer: ownServer }) => {

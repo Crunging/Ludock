@@ -86,8 +86,8 @@ type Service struct {
 	// second copy, failing again and again; message is public text.
 	DataFailed func(ctx context.Context, tx *sql.Tx, key, message string) error
 	Alerted    func()
-	// OnFoldersChanged asks whether the backup folder needs its first save.
-	OnFoldersChanged func()
+	// WakeSave asks the background worker to check for a due save.
+	WakeSave func()
 
 	copies copies
 
@@ -367,17 +367,44 @@ func (s *Service) SaveSettings(ctx context.Context, settings Settings, admin *db
 		if err := s.DB.SetSetting(ctx, tx, settingsKey, settings); err != nil {
 			return err
 		}
-		return retarget(ctx, tx, settings.CopyTo)
+		if err := retarget(ctx, tx, settings.CopyTo); err != nil {
+			return err
+		}
+		_, err := retryData(ctx, tx, settings)
+		return err
 	})
-	if err == nil && settings.CopyTo != "" {
-		s.WakeCopies()
-	}
-	// Wake on either change in case another administrator moved the backup
-	// folder while we checked the second one.
-	if err == nil && !unchanged && s.OnFoldersChanged != nil {
-		s.OnFoldersChanged()
+	if err == nil {
+		s.wakeStorage(settings)
 	}
 	return settings, authz.AdminMutationError(err)
+}
+
+// RetryData brings failed saves and copies forward without submitting any
+// edits the administrator has open in Advanced.
+func (s *Service) RetryData(ctx context.Context, admin *db.SessionUser, tokenHash string) (bool, error) {
+	var settings Settings
+	var queued bool
+	err := s.DB.AdminMutation(ctx, admin.ID, tokenHash, db.Now(), func(tx *sql.Tx) error {
+		found, err := db.ReadSetting(ctx, tx, settingsKey, &settings)
+		if err != nil || !found {
+			return err
+		}
+		queued, err = retryData(ctx, tx, settings)
+		return err
+	})
+	if err == nil && queued {
+		s.wakeStorage(settings)
+	}
+	return queued, authz.AdminMutationError(err)
+}
+
+func (s *Service) wakeStorage(settings Settings) {
+	if s.WakeSave != nil {
+		s.WakeSave()
+	}
+	if settings.CopyTo != "" {
+		s.WakeCopies()
+	}
 }
 
 // Initialize enables the first approved root with the default reserve, unless
@@ -402,8 +429,8 @@ func (s *Service) Initialize(ctx context.Context) error {
 	if saved == nil {
 		return nil
 	}
-	if !found && s.OnFoldersChanged != nil {
-		s.OnFoldersChanged()
+	if !found && s.WakeSave != nil {
+		s.WakeSave()
 	}
 	return s.startCopies(ctx, *saved)
 }

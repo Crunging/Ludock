@@ -192,15 +192,15 @@ func New(cfg config.Config, database *db.DB, setup *auth.Setup) *App {
 func (a *App) Start(ctx context.Context) {
 	// The first account and backup folder can be ready in either order,
 	// even while startup recovery still holds the locks.
-	firstSave := make(chan struct{}, 1)
+	saveWake := make(chan struct{}, 1)
 	wake := func() {
 		select {
-		case firstSave <- struct{}{}:
+		case saveWake <- struct{}{}:
 		default:
 		}
 	}
 	a.Auth.OnSetup = wake
-	a.Backups.OnFoldersChanged = wake
+	a.Backups.WakeSave = wake
 
 	// A page opening or a watched game starting needn't wait for the next tick.
 	a.Events.Watching = func() {
@@ -261,7 +261,7 @@ func (a *App) Start(ctx context.Context) {
 					return
 				case <-ticker.C:
 					break wait
-				case <-firstSave:
+				case <-saveWake:
 					a.saveData(ctx)
 				case <-a.Notify.Wake():
 					// A notification was just queued; send it now.

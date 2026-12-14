@@ -25,7 +25,7 @@ func TestSettingsNeedAnAdministrator(t *testing.T) {
 		}
 	}
 	form := url.Values{"_csrf": {CSRFToken(operator.Token)}, "host": {"evil.example"}}
-	for _, target := range []string{"/settings/connection", "/settings/ludock-check"} {
+	for _, target := range []string{"/settings/connection", "/settings/ludock-check", "/settings/backups/retry"} {
 		if response := p.do("POST", target, operator, strings.NewReader(form.Encode()), map[string]string{"HX-Request": "true"}); response.Code != http.StatusForbidden {
 			t.Fatal(target, response.Code)
 		}
