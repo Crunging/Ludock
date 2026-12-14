@@ -81,7 +81,6 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
 
   await page.getByRole("link", { name: "Dismiss" }).click();
   await expect(details).toHaveCount(0);
-  await expect(page).toHaveURL(/\?tab=backups$/);
 
   // Checking the archive leaves the data alone. A restore replaces the
   // copy an earlier undo set aside, after naming it.
@@ -93,6 +92,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   expect(existsSync(join(ownServer.data, aside))).toBe(true);
   const check = page.url();
   await page.getByRole("link", { name: "Dismiss" }).click();
+  await expect(page).toHaveURL(/\?tab=backups$/);
   await expect(rows.first().getByRole("link", { name: /^Check passed/ })).toBeVisible();
 
   // Coverage links to the same check as the backup's own page.
