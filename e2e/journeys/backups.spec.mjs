@@ -169,7 +169,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   // Each backup has one button; the rest are in its menu.
   await expect(rows.last().locator(".backup-row__actions > .secondary-btn")).toHaveText(["Restore…"]);
   // The delete response itself must update both the notice and the list.
-  await page.route(/\/fragments\/servers\/[^/]+\/backups$/, route => route.fulfill({ status: 204 }));
+  await page.route(/\/fragments\/servers\/[^/]+\/backups(?:\?|$)/, route => route.fulfill({ status: 204 }));
   await (await menuItem(rows.last(), "button", "Delete")).click();
   await page.getByRole("dialog", { name: "Delete this backup?" }).getByRole("button", { name: "Delete backup" }).click();
   await expect(page.locator("#detail-status")).toHaveText("Backup deleted.");
@@ -375,7 +375,7 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   }
 });
 
-test("keeping a backup with a note and releasing it", async ({ page, stoppedServer: ownServer }) => {
+test("keeping and releasing a backup updates another open tab", async ({ page, stoppedServer: ownServer }) => {
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   const retention = page.locator("#backup-retention");
@@ -387,13 +387,30 @@ test("keeping a backup with a note and releasing it", async ({ page, stoppedServ
 
   const row = page.locator("#backup-list tbody tr");
   const remove = row.getByRole("button", { name: "Delete", includeHidden: true });
-  await (await menuItem(row, "link", "Keep…")).click();
-  const keep = page.locator("#keep-backup");
+  await expect(remove).toBeEnabled();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  const otherRow = other.locator("#backup-list tbody tr");
+  await (await menuItem(otherRow, "link", "Keep…")).click();
+  const keep = other.locator("#keep-backup");
   await expect(keep).toContainText("Ludock never removes a kept backup");
   await keep.getByLabel(/Note/).fill("before 1.21 update");
+
+  // A list received while Delete is pending must still be shown after its refusal.
+  let capture;
+  const deleting = new Promise(resolve => { capture = resolve; });
+  await page.route("**/backups/*/delete", capture, { times: 1 });
+  await (await menuItem(row, "button", "Delete")).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete backup" }).click();
+  const request = await deleting;
+  const refresh = page.waitForResponse(/\/fragments\/servers\/[^/]+\/backups\?/);
   await keep.getByRole("button", { name: "Keep backup" }).click();
   await expect(keep).toHaveCount(0);
-  await page.reload();
+  await expect(otherRow).toContainText("before 1.21 update");
+  await (await refresh).finished();
+  await expect(row.getByRole("button", { name: "Deleting…", includeHidden: true })).toBeDisabled();
+  await request.continue();
+  await expect(page.locator("#detail-status")).toContainText("This backup is kept.");
   await expect(row).toContainText("before 1.21 update");
   await expect(row).toContainText("Kept");
   await expect(remove).toBeDisabled();
@@ -404,6 +421,7 @@ test("keeping a backup with a note and releasing it", async ({ page, stoppedServ
   await expect(row).not.toContainText("before 1.21 update");
   await expect(remove).toBeEnabled();
   await expect(page.locator("#backup-usage")).not.toContainText("kept");
+  await expect(otherRow).not.toContainText("before 1.21 update");
 });
 
 test("Ludock saving its own data beside the backups without being asked", async ({ page, ownServer }) => {
