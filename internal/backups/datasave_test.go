@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Crunging/Ludock/internal/db"
+	"github.com/Crunging/Ludock/internal/db/dbtest"
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 	"github.com/Crunging/Ludock/internal/self"
@@ -136,6 +137,34 @@ func TestSaveDataWritesOwnerOnlyArchive(t *testing.T) {
 	f.s.DB.Exec("DELETE FROM backups")
 	if due, err := f.s.dataDue(ctx, track, f.main, time.Now()); err != nil || due {
 		t.Fatal("a save is due with nothing changed", err)
+	}
+}
+
+func TestDataSaveAfterSetupChanges(t *testing.T) {
+	for _, c := range []struct {
+		action string
+		due    bool
+	}{
+		{"server.note.changed", true},
+		{"server.added", true},
+		{"server.change.confirmed", true},
+		{"server.update.confirmed", false},
+		{"server.restart.succeeded", false},
+		{"checklist.dismissed", true},
+		{"auth.link.used", true},
+		{"auth.link.failed", false},
+	} {
+		t.Run(c.action, func(t *testing.T) {
+			s := Service{DB: dbtest.Open(t)}
+			if err := s.DB.WriteAudit(ctx, nil, db.AuditEntry{Action: c.action}); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			track := dataTrack{At: now.Add(-dataSoonest).UnixMilli()}
+			if due, err := s.dataDue(ctx, track, "", now); err != nil || due != c.due {
+				t.Fatal("save due after ten minutes", due, err)
+			}
+		})
 	}
 }
 
