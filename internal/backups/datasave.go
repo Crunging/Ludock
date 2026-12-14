@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/Crunging/Ludock/internal/apperr"
+	"github.com/Crunging/Ludock/internal/db"
 )
 
 // Ludock saves its own data (the database and identity key, from
@@ -43,8 +44,7 @@ var dataName = regexp.MustCompile(`^ludock-data-\d{8}-\d{6}\.tar$`)
 
 const dataStamp = "20060102-150405"
 
-// dataNow is the clock a save is named and timed by; tests move it past the
-// name's one-second resolution instead of sleeping.
+// Tests advance the save clock through retries and daily saves.
 var dataNow = time.Now
 
 func dataFileName(at time.Time) string { return "ludock-data-" + at.UTC().Format(dataStamp) + ".tar" }
@@ -106,15 +106,32 @@ func (s *Service) owner(ctx context.Context, key string, track, done dataTrack) 
 	return owner
 }
 
-// dataTrack reads a track for folder: failures in another folder don't
-// hold back or alert for this one.
+// Failures in another folder don't hold back or alert for this one.
 func (s *Service) dataTrack(ctx context.Context, key, folder string) (dataTrack, error) {
+	return readDataTrack(ctx, s.DB, key, folder)
+}
+
+func readDataTrack(ctx context.Context, q db.RowQueryer, key, folder string) (dataTrack, error) {
 	var track dataTrack
-	_, err := s.DB.Setting(ctx, key, &track)
+	_, err := db.ReadSetting(ctx, q, key, &track)
 	if track.FailedIn != folder {
 		track.FailedIn, track.Failures, track.FailingSince, track.Problem, track.NextAt, track.Alerted = "", 0, 0, "", 0, false
 	}
 	return track, err
+}
+
+// Move only the deadline. Another failure belongs to the same run and
+// must keep its retry count and the alert already sent.
+func retryData(ctx context.Context, tx *sql.Tx, settings Settings) (bool, error) {
+	result, err := tx.ExecContext(ctx, `UPDATE settings SET value_json=json_set(value_json,'$.nextAt',?1)
+    WHERE key IN (?2,?3) AND CASE WHEN json_valid(value_json) THEN
+      value_json->>'nextAt'>?1 AND value_json->>'failedIn'=CASE key WHEN ?2 THEN ?4 ELSE ?5 END
+    END`, dataNow().UnixMilli(), dataSaveKey, dataCopyKey, settings.Destination, settings.CopyTo)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
 }
 
 var errDataSnapshot = fail("BACKUP_DATA_SNAPSHOT", "Ludock couldn’t read its own data to save it. Check free space where Ludock keeps its data.")
@@ -204,7 +221,7 @@ func (s *Service) SaveData(ctx context.Context) error {
 	if err != nil {
 		problem = dataProblem(err)
 	}
-	if err := s.finishData(ctx, dataSaveKey, track, done, problem); err != nil {
+	if err := s.finishData(ctx, dataSaveKey, *settings, done, problem); err != nil {
 		return err
 	}
 	// A second folder can become available while the archive is being written.
@@ -314,35 +331,36 @@ func (s *Service) CopyData(ctx context.Context) error {
 		// Retry from the start of an attempt, but show when a copy finished.
 		done.At = dataNow().UnixMilli()
 	}
-	return s.finishData(ctx, dataCopyKey, track, done, problem)
+	return s.finishData(ctx, dataCopyKey, *settings, done, problem)
 }
 
-// finishData records an attempt's result: done when it succeeded, or a
-// failure in done.Folder on track. The failure that reaches
-// copyAttemptsBeforeAlert queues one alert, in the same transaction, for the
-// run of failures.
-func (s *Service) finishData(ctx context.Context, key string, track, done dataTrack, problem string) error {
+// finishData records an attempt and queues at most one alert for a run of failures.
+func (s *Service) finishData(ctx context.Context, key string, settings Settings, done dataTrack, problem string) error {
 	if problem == "" {
 		return s.DB.SetSetting(ctx, nil, key, done)
 	}
-	if track.Failures == 0 {
-		track.FailingSince = done.At
-	}
-	track.FailedIn = done.Folder
-	track.Failures++
-	track.Problem = problem
-	track.NextAt = time.UnixMilli(done.At).Add(copyRetry[min(track.Failures, len(copyRetry))-1]).UnixMilli()
-	alert := track.Failures >= copyAttemptsBeforeAlert && !track.Alerted && s.DataFailed != nil
-	track.Alerted = track.Alerted || alert
+	var alert bool
 	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
-		// The attempt recorded its partial file since track was read; a
-		// stalled one may still hold it, so it stays recorded for cleanup.
-		var writing, writingIn sql.NullString
-		if err := tx.QueryRowContext(ctx, "SELECT value_json->>'writing',value_json->>'writingIn' FROM settings WHERE key=?", key).
-			Scan(&writing, &writingIn); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		// A failure under the old space limit mustn't postpone the retry
+		// requested while this write was in flight.
+		var current Settings
+		if _, err := db.ReadSetting(ctx, tx, settingsKey, &current); err != nil || current != settings {
 			return err
 		}
-		track.Writing, track.WritingIn = writing.String, writingIn.String
+		// Include the partial file the attempt recorded for cleanup.
+		track, err := readDataTrack(ctx, tx, key, done.Folder)
+		if err != nil {
+			return err
+		}
+		if track.Failures == 0 {
+			track.FailingSince = done.At
+		}
+		track.FailedIn = done.Folder
+		track.Failures++
+		track.Problem = problem
+		track.NextAt = time.UnixMilli(done.At).Add(copyRetry[min(track.Failures, len(copyRetry))-1]).UnixMilli()
+		alert = track.Failures >= copyAttemptsBeforeAlert && !track.Alerted && s.DataFailed != nil
+		track.Alerted = track.Alerted || alert
 		if err := s.DB.SetSetting(ctx, tx, key, track); err != nil {
 			return err
 		}
@@ -368,10 +386,14 @@ type DataSaveStatus struct {
 	SavedAt, CopiedAt int64
 	NeedsCopy         bool
 	Problem           string
+	RetryAt           int64
 }
 
-// Waiting tells Settings to check again soon. Errors wait for the usual refresh.
+// Waiting keeps Settings checking while a save, copy or retry is due.
 func (d DataSaveStatus) Waiting() bool {
+	if d.RetryAt > 0 {
+		return d.RetryAt <= dataNow().UnixMilli()
+	}
 	return d.Problem == "" && (d.SavedAt == 0 || d.NeedsCopy)
 }
 
@@ -396,7 +418,8 @@ func (s *Service) dataStatus(ctx context.Context, settings Settings) DataSaveSta
 		status.SavedAt = saved.At
 	}
 	if saved.Failures > 0 {
-		status.Problem = "Ludock couldn’t save its own data: " + saved.Problem + " It tries again shortly."
+		status.Problem = "Ludock couldn’t save its own data. " + saved.Problem
+		status.RetryAt = saved.NextAt
 	}
 	// Until the first save here, any copy failure belongs to the old folder.
 	if settings.CopyTo == "" || !saved.canCopyFrom(settings.Destination) {
@@ -413,8 +436,9 @@ func (s *Service) dataStatus(ctx context.Context, settings Settings) DataSaveSta
 		status.CopiedAt = copied.At
 	}
 	status.NeedsCopy = !copied.matches(saved, settings.CopyTo)
-	if copied.Failures > 0 && status.Problem == "" {
-		status.Problem = "The second copy of Ludock’s own data couldn’t be made: " + copied.Problem + " Ludock keeps trying."
+	if status.NeedsCopy && copied.Failures > 0 && status.Problem == "" {
+		status.Problem = "The second copy of Ludock’s own data couldn’t be made. " + copied.Problem
+		status.RetryAt = copied.NextAt
 	}
 	return status
 }

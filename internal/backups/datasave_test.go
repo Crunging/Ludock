@@ -46,29 +46,11 @@ func dataFiles(t *testing.T, folder string) []string {
 	return names
 }
 
-// nextSecond moves the save clock a second on, so the next save gets a new
-// name.
-func nextSecond(t *testing.T) {
+func setDataTime(t *testing.T, at time.Time) {
 	t.Helper()
 	before := dataNow
 	t.Cleanup(func() { dataNow = before })
-	dataNow = func() time.Time { return before().Add(time.Second) }
-}
-
-func (f *copyFixture) forceDue(t *testing.T, key string) {
-	t.Helper()
-	folder := f.main
-	if key == dataCopyKey {
-		folder = f.copies
-	}
-	track, err := f.s.dataTrack(ctx, key, folder)
-	if err != nil {
-		t.Fatal(err)
-	}
-	track.At, track.NextAt, track.Name = 0, 0, track.Name+"-old"
-	if err := f.s.DB.SetSetting(ctx, nil, key, track); err != nil {
-		t.Fatal(err)
-	}
+	dataNow = func() time.Time { return at }
 }
 
 func TestFirstDataSaveWaitsForSetup(t *testing.T) {
@@ -256,6 +238,8 @@ func TestSaveDataInterrupted(t *testing.T) {
 // doesn't change. The next save after the folder is back succeeds.
 func TestSaveDataFailingFolder(t *testing.T) {
 	f := newDataFixture(t)
+	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
+	token := dbtest.Session(t, f.s.DB, admin.ID)
 	var alerts []string
 	f.s.DataFailed = func(_ context.Context, _ *sql.Tx, key, message string) error {
 		alerts = append(alerts, key+" "+message)
@@ -270,15 +254,18 @@ func TestSaveDataFailingFolder(t *testing.T) {
 		if track.Failures != attempt || track.NextAt <= time.Now().UnixMilli() || !strings.Contains(track.Problem, "missing") {
 			t.Fatal(attempt, track)
 		}
-		// Waiting out the backoff.
+		// Only an explicit retry can skip the wait.
 		if err := f.s.SaveData(ctx); err != nil {
 			t.Fatal(err)
 		}
 		if again, _ := f.s.dataTrack(ctx, dataSaveKey, f.main); again.Failures != attempt {
 			t.Fatal("retried before its backoff", again)
 		}
-		track.NextAt = 0
-		f.s.DB.SetSetting(ctx, nil, dataSaveKey, track)
+		if attempt <= copyAttemptsBeforeAlert {
+			if queued, err := f.s.RetryData(ctx, admin, token); err != nil || !queued {
+				t.Fatal("retry", queued, err)
+			}
+		}
 	}
 	if len(alerts) != 1 || !strings.HasPrefix(alerts[0], "data-save-failed:") || !strings.Contains(alerts[0], "own data") {
 		t.Fatal("alerts", alerts)
@@ -292,6 +279,11 @@ func TestSaveDataFailingFolder(t *testing.T) {
 	if len(status.Issues) != 0 {
 		t.Fatal("saving Ludock's data affects game backups", status.Issues)
 	}
+	woke := false
+	f.s.WakeSave = func() { woke = true }
+	if _, err := f.s.SaveSettings(ctx, f.settings, admin, token); err != nil || !woke || !f.s.DataSavePending(ctx, 0) {
+		t.Fatal("saving settings did not request a retry", err)
+	}
 	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -303,13 +295,32 @@ func TestSaveDataFailingFolder(t *testing.T) {
 // A full backup folder stops at the free-space reserve, leaving nothing.
 func TestSaveDataKeepsTheReserve(t *testing.T) {
 	f := newDataFixture(t)
-	f.s.DB.Exec(`UPDATE settings SET value_json=json_set(value_json,'$.reserveBytes',?) WHERE key='backups'`, int64(maxSetting))
+	full := f.settings
+	full.ReserveBytes = maxSetting
+	if err := f.s.DB.SetSetting(ctx, nil, settingsKey, full); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
 	}
 	track, _ := f.s.dataTrack(ctx, dataSaveKey, f.main)
 	if track.Failures != 1 || !strings.Contains(track.Problem, "minimum free space") || len(dataFiles(t, f.main)) != 0 {
 		t.Fatal(track, dataFiles(t, f.main))
+	}
+
+	// Lower the reserve while the next attempt still uses the old one.
+	setDataTime(t, time.UnixMilli(track.NextAt))
+	testHook = func(step string) {
+		if step == "saving" {
+			admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
+			if _, err := f.s.SaveSettings(ctx, f.settings, admin, dbtest.Session(t, f.s.DB, admin.ID)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	defer func() { testHook = nil }()
+	if err := f.s.SaveData(ctx); err != nil || !f.s.DataSavePending(ctx, 0) {
+		t.Fatal("the old reserve delayed the retry", err)
 	}
 }
 
@@ -378,8 +389,7 @@ func TestCopyDataFollowsSaves(t *testing.T) {
 		if err := f.s.CopyData(ctx); err != nil {
 			t.Fatal(err)
 		}
-		f.forceDue(t, dataSaveKey)
-		nextSecond(t)
+		setDataTime(t, dataNow().Add(dataEvery))
 	}
 	for _, folder := range []string{f.main, f.copies} {
 		for name, body := range others {
@@ -405,14 +415,12 @@ func TestCopyDataFollowsSaves(t *testing.T) {
 		t.Fatal("copy track", track)
 	}
 
-	// The backup folder is lost: saving and copying fail, and the second
-	// folder keeps every save it had.
-	os.RemoveAll(f.main)
-	os.Mkdir(f.main, 0o755)
-	if err := f.s.CopyData(ctx); err != nil {
+	// Lose the backup folder between a new save and its copy.
+	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
 	}
-	f.forceDue(t, dataCopyKey)
+	os.RemoveAll(f.main)
+	os.Mkdir(f.main, 0o755)
 	if err := f.s.CopyData(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -459,8 +467,7 @@ func TestCopyDataChecksTheSnapshot(t *testing.T) {
 	}
 	first := dataFiles(t, f.copies)
 	copied := f.s.Status(ctx).Data.CopiedAt
-	nextSecond(t)
-	f.forceDue(t, dataSaveKey)
+	setDataTime(t, dataNow().Add(dataEvery))
 	if err := f.s.SaveData(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +496,7 @@ func TestSaveDataNewFolderSavesAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	woke := false
-	f.s.OnFoldersChanged = func() { woke = true }
+	f.s.WakeSave = func() { woke = true }
 	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
 	if _, err := f.s.SaveSettings(ctx, Settings{Destination: f.other}, admin, dbtest.Session(t, f.s.DB, admin.ID)); err != nil {
 		t.Fatal(err)
@@ -516,9 +523,7 @@ func TestSaveDataNewFolderSavesAtOnce(t *testing.T) {
 func TestSaveDataKeepsAnotherInstallationsSave(t *testing.T) {
 	f := newDataFixture(t)
 	at := time.Date(2026, 11, 20, 3, 15, 0, 0, time.UTC)
-	before := dataNow
-	t.Cleanup(func() { dataNow = before })
-	dataNow = func() time.Time { return at }
+	setDataTime(t, at)
 	second := func(n int) string { return dataFileName(at.Add(time.Duration(n) * time.Second)) }
 	other := otherSave(t)
 	for _, folder := range []string{f.main, f.copies, f.other} {

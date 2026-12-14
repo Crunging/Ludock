@@ -561,6 +561,7 @@ templ BackupSettingsSaved(b BackupSettingsView) {
 
 // BackupStorage follows backups and copies made while the page is open.
 templ BackupStorage(status backups.StorageStatus, coverage BackupCoverage) {
+	{{ waiting := status.Data.Waiting() }}
 	<section class="backup-storage" aria-label="Backup storage" id="backup-storage" hx-get="/fragments/settings/backup-storage" hx-trigger="every 60s" hx-swap="outerMorph">
 		<dl class="backup-storage__values">
 			<div class="backup-storage__folder"><dt>Saved in</dt><dd><code>{ status.Destination }</code></dd></div>
@@ -618,7 +619,7 @@ templ BackupStorage(status backups.StorageStatus, coverage BackupCoverage) {
 							<dd>Copied to the second folder @Time(status.Data.CopiedAt, "plain", "")</dd>
 						}
 					}
-					if status.Data.Waiting() {
+					if waiting {
 						<dd
 							hx-get={ "/fragments/settings/backup-storage?waiting=" + strconv.FormatInt(status.Data.SavedAt, 10) }
 							hx-trigger="load delay:500ms, every 5s"
@@ -626,7 +627,9 @@ templ BackupStorage(status backups.StorageStatus, coverage BackupCoverage) {
 							hx-sync="#backup-storage:drop"
 							hx-swap="outerMorph"
 						>
-							if status.Data.SavedAt > 0 {
+							if status.Data.RetryAt > 0 {
+								Retrying…
+							} else if status.Data.SavedAt > 0 {
 								Waiting to copy the latest save
 							} else {
 								Waiting for the first save here
@@ -654,7 +657,15 @@ templ BackupStorage(status backups.StorageStatus, coverage BackupCoverage) {
 					<li>{ status.CopyIssue }</li>
 				}
 				if status.Data.Problem != "" {
-					<li>{ status.Data.Problem }</li>
+					<li>
+						{ status.Data.Problem }
+						if status.Data.RetryAt > 0 && !waiting {
+							<div class="inline-actions">
+								<span>Next retry @Time(status.Data.RetryAt, "", "")</span>
+								<button type="button" class="secondary-btn" hx-post="/settings/backups/retry" hx-target="#backup-storage" hx-sync="#backup-storage:replace" hx-swap="outerHTML" data-busy-label="Retrying…">Retry now</button>
+							</div>
+						}
+					</li>
 				}
 			</ul>
 		}
