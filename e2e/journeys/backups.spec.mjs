@@ -443,12 +443,19 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   writeFileSync(join(ownServer.data, "village", "level.dat"), "a saved world");
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
-  await createBackup(page, ownServer.name);
-  await page.getByRole("link", { name: "Dismiss" }).click();
   const rows = page.locator("#backup-list tbody tr");
+  renameSync(copyFolder, `${copyFolder}.away`);
+  try {
+    await createBackup(page, ownServer.name);
+    await page.getByRole("link", { name: "Dismiss" }).click();
+    await expect(rows.first()).toContainText("Second copy failed", { timeout: 30_000 });
+  } finally {
+    renameSync(`${copyFolder}.away`, copyFolder);
+  }
   const href = await rows.first().getByRole("link", { name: "Download", includeHidden: true }).getAttribute("href");
   const id = href.split("/")[4];
   const row = page.locator("#backup-list tbody tr", { has: page.locator(`a[href^="${href}"]`) });
+  await row.getByRole("button", { name: "Retry now" }).click();
   await expect(row).toContainText("Second copy saved", { timeout: 30_000 });
   const original = join(backupFolder, `${id}.tar`);
   const copy = join(copyFolder, `${id}.tar`);

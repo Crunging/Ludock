@@ -453,10 +453,11 @@ Ludock copies the backups you already have, then each new one after its server
 is back as it was, so the copy adds no downtime. Each copy is checked against
 the original before it's named `<id>.tar`.
 
-- **Problems:** a failed copy never fails the backup. Ludock retries after 1, 5,
-  and 30 minutes and then every 6 hours, shows **Second copy failed** on the
-  backup, and sends one alert if the third try fails. Saving the backup
-  settings retries at once.
+- A failed copy leaves the backup intact. Ludock retries after 1, 5 and
+  30 minutes, then every 6 hours, and sends one alert if the third try fails.
+  After reconnecting a drive or freeing space, choose **Retry now** beside
+  **Second copy failed** on the server's **Backups** tab. Saving the backup
+  settings retries all failed copies.
 - **Removal:** when a backup is removed, its copy is removed too; the second
   folder needs no limits of its own.
 - **Using the copy:** if a backup's archive is missing from the backup folder,

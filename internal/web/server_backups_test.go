@@ -200,6 +200,9 @@ func TestArchiveAccessNeedsAnAdministrator(t *testing.T) {
 	if response := p.do("GET", backup+"/download", operator, nil, nil); response.Code == http.StatusOK {
 		t.Fatal(response.Code)
 	}
+	if response := p.action(backup+"/retry-copy", operator, nil); response.StatusCode != http.StatusForbidden {
+		t.Fatal("retry copy", response.StatusCode)
+	}
 	for _, action := range []string{"/delete", "/check"} {
 		if response := p.action(backup+action, operator, nil); response.StatusCode != http.StatusForbidden {
 			t.Fatal(action, response.StatusCode)
@@ -329,13 +332,20 @@ func TestSecondCopyProgress(t *testing.T) {
 	p.backup(t, id, p.server, "")
 	path := "/servers/" + p.server + "?tab=backups"
 	poll := regexp.MustCompile(`hx-get="([^"]+/backups\?copies=[^"]+)"`)
-	for _, c := range []struct{ state, problem, want string }{
-		{"pending", "", "Second copy waiting"},
-		{"pending", "Out of space.", "Second copy failed. Out of space."},
-		{"failed", "Folder unavailable.", "Second copy failed. Folder unavailable."},
-		{"complete", "", "Second copy saved"},
+	retry := db.Now() + 60_000
+	for _, c := range []struct {
+		state, problem, want string
+		retryAt              int64
+	}{
+		{"pending", "", "Second copy waiting", 0},
+		{"pending", "Out of space.", "Second copy failed. Out of space.", retry},
+		{"failed", "Folder unavailable.", "Second copy failed. Folder unavailable.", retry},
+		{"failed", "Folder unavailable.", "Retry now", retry + 1},
+		{"failed", "Folder unavailable.", "Waiting to retry", 0},
+		{"complete", "", "Second copy saved", 0},
 	} {
-		if _, err := p.app.DB.Exec("UPDATE backups SET destination=?, copy_state=?, copy_error=? WHERE id=?", folder, c.state, c.problem, id); err != nil {
+		if _, err := p.app.DB.Exec("UPDATE backups SET destination=?, copy_state=?, copy_error=?, copy_next_at=? WHERE id=?",
+			folder, c.state, c.problem, c.retryAt, id); err != nil {
 			t.Fatal(err)
 		}
 		response := p.do("GET", path, p.admin, nil, nil)

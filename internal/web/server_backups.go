@@ -140,9 +140,9 @@ func copyProgress(list []backups.Backup) (tag, trigger string) {
 		if backup.State != "complete" || (backup.CopyState != "pending" && backup.CopyState != "failed") {
 			continue
 		}
-		fmt.Fprintf(&hash, "%s/%t/%s\n", backup.ID, backup.Copying, backup.CopyError)
-		if backup.Copying || backup.CopyError == "" {
-			trigger = "every 5s"
+		fmt.Fprintf(&hash, "%s/%t/%d/%s\n", backup.ID, backup.Copying, backup.CopyRetryAt, backup.CopyError)
+		if backup.CopyRetryAt == 0 {
+			trigger = "load delay:500ms, every 5s"
 		} else if trigger == "" {
 			trigger = "every 30s"
 		}
@@ -388,6 +388,24 @@ func (s *Server) releaseBackup(w http.ResponseWriter, r *http.Request, request *
 	}
 	s.audit(r, request, "backup.released", id, map[string]any{"backupId": backupID})
 	s.backupOutcome(w, r, request, id, "Backup released. Ludock no longer keeps it for good.")
+}
+
+func (s *Server) retryBackupCopy(w http.ResponseWriter, r *http.Request, request *Request) {
+	id, backupID := r.PathValue("id"), r.PathValue("backup")
+	if err := s.assertArchives(r, request, id); err != nil {
+		s.fail(w, r, request, err)
+		return
+	}
+	at, _ := strconv.ParseInt(r.PostFormValue("retryAt"), 10, 64)
+	queued, err := s.App.Backups.RetryCopy(r.Context(), id, backupID, at, request.User(), request.Principal.TokenHash)
+	if err != nil {
+		s.fail(w, r, request, err)
+		return
+	}
+	if queued {
+		s.audit(r, request, "backup.copy_retry", id, map[string]any{"backupId": backupID})
+	}
+	s.backupList(w, r, request)
 }
 
 func (s *Server) assertArchives(r *http.Request, request *Request, id string) error {

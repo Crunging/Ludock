@@ -181,11 +181,13 @@ func TestCopyResumesAfterRestart(t *testing.T) {
 // why, the copy is reported once after several attempts, and it is made
 // once the folder is back.
 func TestCopyFailingFolder(t *testing.T) {
-	f := newCopyFixture(t)
+	f := newDataFixture(t)
+	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
+	token := dbtest.Session(t, f.s.DB, admin.ID)
 	backup := f.add(t, "world data", 1)
 	os.Remove(f.copies)
+	var previous int64
 	for attempt := 1; attempt <= copyAttemptsBeforeAlert+1; attempt++ {
-		f.due(t)
 		if err := f.s.CopyDue(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -197,6 +199,13 @@ func TestCopyFailingFolder(t *testing.T) {
 		if state != want || attempts != attempt || problem != errCopyMissing.Message || nextAt <= time.Now().UnixMilli() {
 			t.Fatal(attempt, state, attempts, problem, nextAt)
 		}
+		if queued, err := f.s.RetryCopy(ctx, f.serverID, backup.ID, previous, admin, token); err != nil || queued {
+			t.Fatal("retry from an old page", queued, err)
+		}
+		if queued, err := f.s.RetryCopy(ctx, f.serverID, backup.ID, nextAt, admin, token); err != nil || !queued {
+			t.Fatal("retry", queued, err)
+		}
+		previous = nextAt
 	}
 	if len(f.failures) != 1 || f.failures[0] != errCopyMissing.Message {
 		t.Fatal("reported", f.failures)
@@ -205,7 +214,6 @@ func TestCopyFailingFolder(t *testing.T) {
 		t.Fatal("the backup itself changed", err)
 	}
 	os.Mkdir(f.copies, 0o755)
-	f.due(t)
 	if err := f.s.CopyDue(ctx); err != nil {
 		t.Fatal(err)
 	}

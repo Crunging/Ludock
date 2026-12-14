@@ -46,6 +46,8 @@ type Backup struct {
 	// "complete", or "failed" (still retried); CopyError says why the last
 	// attempt failed.
 	CopyState, CopyError string
+	// List sets CopyRetryAt while a failed copy waits for its next attempt.
+	CopyRetryAt int64
 	// FolderAway is set by ArchiveFolder and Locate when the folder the
 	// backup was saved in can't be opened or isn't responding.
 	FolderAway bool
@@ -66,6 +68,7 @@ type Backup struct {
 	destination       string
 	copyDestination   string
 	copyAttempts      int
+	copyNextAt        int64
 	// copyPrevious holds a verified copy made before the second folder
 	// changed, until the new folder has one.
 	copyPrevious string
@@ -123,14 +126,14 @@ var (
 )
 
 const backupColumns = "id,server_id,binding_fingerprint,destination,roots_json,size,checksum,created_at,state,COALESCE(kept_at,0),note,reason," +
-	"copy_destination,copy_state,copy_error,copy_attempts,copy_previous,game_type"
+	"copy_destination,copy_state,copy_error,copy_attempts,copy_next_at,copy_previous,game_type"
 
 func scanBackup(s interface{ Scan(...any) error }) (*Backup, error) {
 	var backup Backup
 	var roots string
 	if err := s.Scan(&backup.ID, &backup.ServerID, &backup.fingerprint, &backup.destination, &roots, &backup.Size,
 		&backup.Checksum, &backup.CreatedAt, &backup.State, &backup.KeptAt, &backup.Note, &backup.Reason,
-		&backup.copyDestination, &backup.CopyState, &backup.CopyError, &backup.copyAttempts,
+		&backup.copyDestination, &backup.CopyState, &backup.CopyError, &backup.copyAttempts, &backup.copyNextAt,
 		&backup.copyPrevious, &backup.GameType); err != nil {
 		return nil, err
 	}
@@ -140,6 +143,7 @@ func scanBackup(s interface{ Scan(...any) error }) (*Backup, error) {
 
 // List lists a server's backups, newest first.
 func (s *Service) List(ctx context.Context, serverID string) ([]Backup, error) {
+	now := db.Now()
 	copying := s.copies.active()
 	return db.Collect(ctx, s.DB, func(row db.Scanner) (Backup, error) {
 		backup, err := scanBackup(row)
@@ -147,6 +151,9 @@ func (s *Service) List(ctx context.Context, serverID string) ([]Backup, error) {
 			return Backup{}, err
 		}
 		backup.Copying = backup.ID == copying
+		if !backup.Copying && backup.CopyError != "" && backup.copyNextAt > now {
+			backup.CopyRetryAt = backup.copyNextAt
+		}
 		return *backup, nil
 	}, "SELECT "+backupColumns+" FROM backups WHERE server_id=? ORDER BY created_at DESC,id", serverID)
 }

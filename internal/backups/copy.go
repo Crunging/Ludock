@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/Crunging/Ludock/internal/apperr"
+	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/identity"
 )
@@ -545,6 +546,30 @@ func (s *Service) WakeCopies() {
 // CopyWake receives after WakeCopies.
 func (s *Service) CopyWake() <-chan struct{} { return s.copies.channel() }
 
+// RetryCopy brings forward only the attempt the administrator saw. A second
+// click must not shorten the delay after a later failure or reset its alert.
+func (s *Service) RetryCopy(ctx context.Context, serverID, id string, retryAt int64, admin *db.SessionUser, tokenHash string) (bool, error) {
+	var queued bool
+	err := s.DB.AdminMutation(ctx, admin.ID, tokenHash, db.Now(), func(tx *sql.Tx) error {
+		if s.copies.active() == id {
+			return nil
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE backups SET copy_next_at=0
+    WHERE server_id=? AND id=? AND state='complete' AND copy_state IN ('pending','failed')
+      AND copy_error<>'' AND copy_next_at=? AND copy_next_at>?`, serverID, id, retryAt, db.Now())
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		queued = n > 0
+		return err
+	})
+	if err == nil && queued {
+		s.WakeCopies()
+	}
+	return queued, authz.AdminMutationError(err)
+}
+
 // copyLimit is how many due copies one query looks at.
 const copyLimit = 50
 
@@ -576,7 +601,7 @@ type copyCursor struct {
 // copyBatch attempts the due copies after cursor, moves cursor past them,
 // and reports whether more may follow.
 func (s *Service) copyBatch(ctx context.Context, after *copyCursor) (bool, error) {
-	rows, err := s.DB.QueryContext(ctx, "SELECT "+backupColumns+`,copy_next_at FROM backups
+	rows, err := s.DB.QueryContext(ctx, "SELECT "+backupColumns+` FROM backups
     WHERE state='complete' AND copy_state IN ('pending','failed') AND copy_next_at<=? AND (copy_next_at,created_at,id)>(?,?,?)
     ORDER BY copy_next_at,created_at,id LIMIT ?`, after.due, after.nextAt, after.created, after.id, copyLimit)
 	if err != nil {
@@ -584,14 +609,13 @@ func (s *Service) copyBatch(ctx context.Context, after *copyCursor) (bool, error
 	}
 	var due []*Backup
 	for rows.Next() {
-		var nextAt int64
-		backup, err := scanBackup(scanWith{rows, &nextAt})
+		backup, err := scanBackup(rows)
 		if err != nil {
 			rows.Close()
 			return false, err
 		}
 		due = append(due, backup)
-		after.nextAt, after.created, after.id = nextAt, backup.CreatedAt, backup.ID
+		after.nextAt, after.created, after.id = backup.copyNextAt, backup.CreatedAt, backup.ID
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -615,17 +639,13 @@ func (s *Service) copyBatch(ctx context.Context, after *copyCursor) (bool, error
 	return len(due) == copyLimit, nil
 }
 
-// scanWith scans a row's backup columns, then extra.
-type scanWith struct {
-	row   interface{ Scan(...any) error }
-	extra any
-}
-
-func (s scanWith) Scan(dest ...any) error { return s.row.Scan(append(dest, s.extra)...) }
-
 // copyOne makes one attempt at a backup's second copy. Only a database
 // error is returned; a failed copy is recorded on the backup.
 func (s *Service) copyOne(ctx context.Context, backup *Backup, reserve int64) error {
+	// The provisional deadline below is for an interrupted copy. It must
+	// not offer a manual retry while the attempt is running.
+	s.copies.set(backup.ID)
+	defer s.copies.set("")
 	attempt := backup.copyAttempts + 1
 	wait := copyRetry[min(attempt, len(copyRetry))-1]
 	result, err := s.DB.ExecContext(ctx, `UPDATE backups SET copy_attempts=?, copy_next_at=?
@@ -637,8 +657,6 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup, reserve int64) er
 	if changed, err := result.RowsAffected(); err != nil || changed == 0 {
 		return err
 	}
-	s.copies.set(backup.ID)
-	defer s.copies.set("")
 	err = s.makeCopy(ctx, backup, reserve)
 	if err == nil {
 		result, err := s.DB.ExecContext(ctx, `UPDATE backups SET copy_state='complete', copy_error='', copy_previous=''

@@ -487,10 +487,29 @@ templ copyState(backup backups.Backup) {
 			<small class="table-detail backup-copy">Second copy saved</small>
 		case backup.Copying:
 			<small class="table-detail backup-copy">Making the second copy…</small>
-		case backup.CopyError != "":
-			<small class="table-detail backup-copy backup-copy--warning">Second copy failed. { backup.CopyError }</small>
-		case backup.CopyState != "":
+		case backup.CopyState != "" && backup.CopyError == "":
 			<small class="table-detail backup-copy">Second copy waiting</small>
+	}
+	if !backup.Copying && backup.CopyError != "" {
+		<small class="table-detail backup-copy backup-copy--warning">
+			Second copy failed. { backup.CopyError }
+			if backup.CopyRetryAt > 0 {
+				Next retry @Time(backup.CopyRetryAt, "", "")
+				<br/>
+				<button
+					class="text-link"
+					type="button"
+					name="retryAt"
+					value={ int64Text(backup.CopyRetryAt) }
+					hx-post={ "/servers/" + backup.ServerID + "/backups/" + backup.ID + "/retry-copy" }
+					hx-target="#backup-list"
+					hx-swap="outerHTML"
+					data-busy-label="Retrying…"
+				>Retry now</button>
+			} else {
+				Waiting to retry
+			}
+		</small>
 	}
 }
 
