@@ -823,6 +823,7 @@ test("moving and downloading a selection", async ({ page, ownServer }) => {
   await dialog.getByRole("button", { name: "inner" }).click();
   const inner = await browsing;
   await expect(move).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
   await inner.continue();
   await move.click();
   await expect(page.locator("#file-feedback")).toHaveText("Moved 2 items to “move-test/dest/inner”.");
