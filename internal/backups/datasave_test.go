@@ -119,7 +119,7 @@ func TestSaveDataWritesOwnerOnlyArchive(t *testing.T) {
 		t.Fatal("the save counts as a game backup", rows, used)
 	}
 	data := f.s.Status(ctx).Data
-	if data.SavedAt == 0 || data.Problem != "" || !data.CopyDue || data.CopiedAt != 0 {
+	if data.SavedAt == 0 || data.Problem != "" || !data.NeedsCopy || data.CopiedAt != 0 {
 		t.Fatal("status", data)
 	}
 
@@ -475,7 +475,7 @@ func TestCopyDataChecksTheSnapshot(t *testing.T) {
 	if after := dataFiles(t, f.copies); !slices.Equal(after, first) {
 		t.Fatal("second folder after a damaged save", after)
 	}
-	if data := f.s.Status(ctx).Data; copied == 0 || data.CopiedAt != copied || !data.CopyDue || data.Problem == "" || data.Waiting() {
+	if data := f.s.Status(ctx).Data; copied == 0 || data.CopiedAt != copied || !data.NeedsCopy || data.Problem == "" || data.Waiting() {
 		t.Fatal("missing previous copy or failure", data)
 	}
 }
@@ -547,7 +547,7 @@ func TestSaveDataKeepsAnotherInstallationsSave(t *testing.T) {
 	if body, _ := os.ReadFile(filepath.Join(f.main, second(1))); !bytes.Equal(body, earlier) {
 		t.Fatal("replaced an earlier save with other data")
 	}
-	if data := f.s.Status(ctx).Data; data.Problem != "" || data.CopiedAt != at.UnixMilli() || data.CopyDue {
+	if data := f.s.Status(ctx).Data; data.Problem != "" || data.CopiedAt != at.UnixMilli() || data.NeedsCopy {
 		t.Fatal("first copy", data)
 	}
 
@@ -561,7 +561,7 @@ func TestSaveDataKeepsAnotherInstallationsSave(t *testing.T) {
 	if err := f.s.CopyData(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if data := f.s.Status(ctx).Data; data.Problem != "" || data.CopyDue {
+	if data := f.s.Status(ctx).Data; data.Problem != "" || data.NeedsCopy {
 		t.Fatal("replacement copy", data)
 	}
 	saved, _ := os.ReadFile(filepath.Join(f.other, second(2)))

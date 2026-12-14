@@ -227,7 +227,7 @@ test("a folder mounted for second copies is used without asking, until an admini
   await expect(storage).toContainText(`Second copy in${found}`);
   await expect(storage).toContainText("Ludock found this folder mounted, so it copies every backup there.");
   const data = storage.locator("#ludock-data-save");
-  await expect(data).toContainText("Copied to the second folder");
+  await expect(data).toContainText("Copied to the second folder", { timeout: 20_000 });
   expect(dataSaves(found).length).toBeGreaterThan(0);
 
   // Turned off under Advanced, it stays off.

@@ -1922,7 +1922,7 @@ func BackupStorage(status backups.StorageStatus, coverage BackupCoverage) templ.
 				}
 			}
 			if status.Data.CopiedAt > 0 {
-				if status.Data.CopyDue {
+				if status.Data.NeedsCopy {
 					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 161, "<dd>Previous copy in the second folder ")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err

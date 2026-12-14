@@ -612,7 +612,7 @@ templ BackupStorage(status backups.StorageStatus, coverage BackupCoverage) {
 						<dd>No save confirmed here yet</dd>
 					}
 					if status.Data.CopiedAt > 0 {
-						if status.Data.CopyDue {
+						if status.Data.NeedsCopy {
 							<dd>Previous copy in the second folder @Time(status.Data.CopiedAt, "plain", "")</dd>
 						} else {
 							<dd>Copied to the second folder @Time(status.Data.CopiedAt, "plain", "")</dd>

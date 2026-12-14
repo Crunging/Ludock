@@ -363,15 +363,16 @@ func (s *Service) finishData(ctx context.Context, key string, track, done dataTr
 }
 
 // DataSaveStatus records the last successful save and copy in the chosen
-// folders. The copy can belong to an earlier save while a new one is due.
+// folders. The copy can belong to an earlier save while the latest waits.
 type DataSaveStatus struct {
 	SavedAt, CopiedAt int64
-	CopyDue           bool
+	NeedsCopy         bool
 	Problem           string
 }
 
+// Waiting tells Settings to check again soon. Errors wait for the usual refresh.
 func (d DataSaveStatus) Waiting() bool {
-	return d.Problem == "" && (d.SavedAt == 0 || d.CopyDue)
+	return d.Problem == "" && (d.SavedAt == 0 || d.NeedsCopy)
 }
 
 // DataSavePending skips another storage scan while Settings waits. Show a
@@ -411,7 +412,7 @@ func (s *Service) dataStatus(ctx context.Context, settings Settings) DataSaveSta
 	if copied.Folder == settings.CopyTo {
 		status.CopiedAt = copied.At
 	}
-	status.CopyDue = !copied.matches(saved, settings.CopyTo)
+	status.NeedsCopy = !copied.matches(saved, settings.CopyTo)
 	if copied.Failures > 0 && status.Problem == "" {
 		status.Problem = "The second copy of Ludock’s own data couldn’t be made: " + copied.Problem + " Ludock keeps trying."
 	}

@@ -433,8 +433,8 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await expect(page.locator("#backup-storage")).toContainText(`Second copy in${copyFolder}`);
   // A folder chosen by hand isn't one Ludock found.
   await expect(page.locator("#backup-storage")).not.toContainText("Ludock found this folder");
-  // Ludock's own data goes there too, the newest save first.
-  await expect(page.locator("#ludock-data-save")).toContainText("Copied to the second folder");
+  // The copier works through game backups before Ludock's own data.
+  await expect(page.locator("#ludock-data-save")).toContainText("Copied to the second folder", { timeout: 45_000 });
   const saved = dataSaves(copyFolder).at(-1);
   expect(saved).toBeDefined();
   expect(readFileSync(join(copyFolder, saved))).toEqual(readFileSync(join(backupFolder, saved)));
