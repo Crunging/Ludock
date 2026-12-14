@@ -82,9 +82,9 @@ type publishedCopy struct {
 	created bool
 }
 
-// nameClaim lets a copy keep off a name another file of the folder holds.
+// A claim protects an existing file. The zero value refuses a collision,
+// while Ludock's own saves can try another name.
 type nameClaim struct {
-	// next is the name to try when a different file holds name.
 	next func(name string) string
 	// partial is the copy's partial file, recorded before it is written: a
 	// same-second writer's partial shares its prefix, so none is removed.
@@ -111,7 +111,7 @@ func (s *Storage) copyFile(ctx context.Context, source io.Reader, directory, nam
 	// this one needs. No earlier attempt is still writing: isolate starts no
 	// I/O in a folder where one hasn't returned.
 	partial := partialName(name)
-	if claim != nil {
+	if claim != nil && claim.partial != "" {
 		partial = claim.partial
 	} else if err := removePartials(dir, name); err != nil {
 		return publishedCopy{}, errCopyFailed
@@ -183,7 +183,7 @@ func (s *Storage) copyFile(ctx context.Context, source io.Reader, directory, nam
 // publish gives a verified partial file its final name and returns it. A
 // valid file already there is kept, so an attempt that wakes after a newer
 // one never replaces its file; an invalid one is replaced, unless there is a
-// claim, which moves the copy on to claim's next name.
+// claim.
 func publish(ctx context.Context, dir pinned, partial, name string, size int64, checksum string, claim *nameClaim) (publishedCopy, error) {
 	for attempt := 0; ; attempt++ {
 		err := unix.Renameat2(dir.fd, partial, dir.fd, name, unix.RENAME_NOREPLACE)
@@ -212,6 +212,9 @@ func publish(ctx context.Context, dir pinned, partial, name string, size int64, 
 				return publishedCopy{}, errCopyStalled
 			}
 			if claim != nil {
+				if claim.next == nil {
+					return publishedCopy{}, fail("BACKUP_COPY_CONFLICT", "A different file has the archive’s name in the second folder. Move it aside and retry.")
+				}
 				if attempt == 60 {
 					return publishedCopy{}, errCopyFailed
 				}
@@ -698,9 +701,13 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup) error {
 }
 
 // Compare paths without changing the spelling saved with older archives.
+func sameFolder(a, b string) bool {
+	return a != "" && filepath.Clean(a) == filepath.Clean(b)
+}
+
 func (b *Backup) priorCopyIn(folder string) string {
 	for _, previous := range []string{b.copyPrevious, b.copyPromoted} {
-		if previous != "" && filepath.Clean(previous) == filepath.Clean(folder) {
+		if sameFolder(previous, folder) {
 			return previous
 		}
 	}
@@ -718,8 +725,13 @@ func (s *Service) recordCopy(ctx context.Context, backup *Backup) (bool, error) 
 				return err
 			}
 		}
+		promoted := backup.priorCopyIn(settings.Destination)
+		if promoted == "" && sameFolder(backup.copyDestination, backup.destination) {
+			// The owner switched away from the source while rebuilding the original.
+			return nil
+		}
 		result, err := tx.ExecContext(ctx, `UPDATE backups SET copy_state='complete', copy_error='', copy_promoted=?, copy_previous=''
-      WHERE id=? AND state='complete' AND copy_destination=?`, backup.priorCopyIn(settings.Destination), backup.ID, backup.copyDestination)
+      WHERE id=? AND state='complete' AND copy_destination=?`, promoted, backup.ID, backup.copyDestination)
 		if err != nil {
 			return err
 		}
@@ -740,15 +752,32 @@ func (s *Service) makeCopy(ctx context.Context, backup *Backup) (bool, error) {
 	}
 	// Earlier copies in this batch can take hours.
 	reserve := int64(DefaultReserve)
-	if settings, _, err := s.SavedSettings(ctx); err == nil && settings != nil {
+	settings, _, _ := s.SavedSettings(ctx)
+	if settings != nil {
 		reserve = settings.ReserveBytes
+	}
+	// The owner can put a new disk at the old path and choose it for
+	// second copies. Only a verified copy on the surviving disk can
+	// rebuild the original, and the old disk might come back mid-write.
+	rebuilding := sameFolder(backup.copyDestination, backup.destination)
+	main := backup.destination
+	var claim *nameClaim
+	if rebuilding {
+		if settings == nil {
+			return false, errCopySource
+		}
+		main = backup.priorCopyIn(settings.Destination)
+		if main == "" {
+			return false, errCopySource
+		}
+		claim = &nameClaim{}
 	}
 	if testHook != nil {
 		testHook("copying")
 	}
 	var result publishedCopy
 	err = s.isolate(ctx, backup.copyDestination, func(ctx context.Context, progress func()) error {
-		if err := s.assertCopyFolder(ctx, backup.copyDestination, backup.destination); err != nil {
+		if err := s.assertCopyFolder(ctx, backup.copyDestination, main); err != nil {
 			if apperr.Is(err, "BACKUP_DESTINATION") {
 				if _, missing := s.Storage.ApprovedDirectory(backup.copyDestination); missing != nil {
 					return errCopyMissing
@@ -759,16 +788,23 @@ func (s *Service) makeCopy(ctx context.Context, backup *Backup) (bool, error) {
 		}
 		progress()
 		if s.Storage.HasCopy(ctx, backup.copyDestination, backup.ID+".tar", backup.Size, backup.Checksum) {
+			if rebuilding && !s.Storage.HasCopy(ctx, main, backup.ID+".tar", backup.Size, backup.Checksum) {
+				return errCopySource
+			}
 			return nil
 		}
 		// A previous copy can stand in for a missing archive. copyFile
 		// checks it against the original's checksum.
-		folder, err := s.ArchiveFolder(backup)
-		if errors.Is(err, errArchiveMissing) {
-			return errCopySource
-		}
-		if err != nil {
-			return err
+		folder := main
+		if !rebuilding {
+			var err error
+			folder, err = s.ArchiveFolder(backup)
+			if errors.Is(err, errArchiveMissing) {
+				return errCopySource
+			}
+			if err != nil {
+				return err
+			}
 		}
 		source, err := s.Storage.Open(folder, backup.ID)
 		if err != nil {
@@ -776,7 +812,7 @@ func (s *Service) makeCopy(ctx context.Context, backup *Backup) (bool, error) {
 		}
 		defer source.Close()
 		result, err = s.Storage.copyFile(ctx, source, backup.copyDestination, backup.ID+".tar", backup.Size, backup.Checksum, reserve, progress,
-			time.UnixMilli(backup.CreatedAt), nil)
+			time.UnixMilli(backup.CreatedAt), claim)
 		return err
 	})
 	// An abandoned call may still be writing its result.
@@ -807,11 +843,11 @@ func (s *Service) markCopyRemoval(ctx context.Context, id string) (bool, error) 
 func (s *Service) finishCopyRemovals(ctx context.Context) error {
 	// All of them each pass: removals stuck on a folder that is away must not
 	// hold back the rest.
-	type removal struct{ id, folder, previous, promoted string }
+	type removal struct{ id, original, folder, previous, promoted string }
 	pending, err := db.Collect(ctx, s.DB, func(row db.Scanner) (r removal, err error) {
-		err = row.Scan(&r.id, &r.folder, &r.previous, &r.promoted)
+		err = row.Scan(&r.id, &r.original, &r.folder, &r.previous, &r.promoted)
 		return r, err
-	}, `SELECT id,copy_destination,copy_previous,copy_promoted FROM backups WHERE state='deleting' AND copy_state='removing'
+	}, `SELECT id,destination,copy_destination,copy_previous,copy_promoted FROM backups WHERE state='deleting' AND copy_state='removing'
     ORDER BY created_at,id`)
 	if err != nil {
 		return err
@@ -819,7 +855,8 @@ func (s *Service) finishCopyRemovals(ctx context.Context) error {
 	for _, r := range pending {
 		removed := true
 		for _, folder := range []string{r.folder, r.previous, r.promoted} {
-			if folder == "" {
+			// Delete already removed the original or promised to leave it behind.
+			if folder == "" || sameFolder(folder, r.original) {
 				continue
 			}
 			if err := s.isolate(ctx, folder, func(context.Context, func()) error {
@@ -913,7 +950,13 @@ func (b *Backup) archiveFolders() [4]string {
 	if b.CopyState == "complete" {
 		current = b.copyDestination
 	}
-	return [4]string{b.destination, current, b.copyPrevious, b.copyPromoted}
+	folders := [4]string{b.destination, current, b.copyPrevious, b.copyPromoted}
+	for i := 1; i < len(folders); i++ {
+		if sameFolder(folders[i], b.destination) {
+			folders[i] = ""
+		}
+	}
+	return folders
 }
 
 func (s *Service) copyFolder(backup *Backup) (string, error) {
@@ -1059,8 +1102,9 @@ func retarget(ctx context.Context, tx *sql.Tx, copyTo string) error {
 	if copyTo == "" {
 		return nil
 	}
-	// Saving again retries failed copies now.
+	// Saving again retries failed copies now. A disk at the original
+	// path can only be refilled if another copy survived.
 	_, err := tx.ExecContext(ctx, `UPDATE backups SET copy_destination=?, copy_state=CASE copy_state WHEN 'failed' THEN 'failed' ELSE 'pending' END,
-    copy_next_at=0 WHERE state='complete' AND copy_state IN ('','pending','failed') AND destination<>?`, copyTo, copyTo)
+    copy_next_at=0 WHERE state='complete' AND copy_state IN ('','pending','failed') AND (destination<>? OR copy_previous<>'' OR copy_promoted<>'')`, copyTo, copyTo)
 	return err
 }

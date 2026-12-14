@@ -925,6 +925,64 @@ func TestBackupsInALostFolder(t *testing.T) {
 	}
 }
 
+func TestCopyToReplacementDisk(t *testing.T) {
+	f := newDataFixture(t)
+	backup := f.add(t, "world data", 1)
+	other := f.add(t, "another world", 2)
+	if err := f.s.CopyDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// The surviving disk becomes the backup folder. A replacement at the
+	// old path has room for the first backup and a name clash for the other.
+	archive := filepath.Join(f.main, backup.ID+".tar")
+	clash := filepath.Join(f.main, other.ID+".tar")
+	if err := os.Remove(archive); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clash, []byte("unrelated"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
+	settings := Settings{Destination: f.copies, CopyTo: f.main, CopyChosen: true}
+	if _, err := f.s.SaveSettings(ctx, settings, admin, dbtest.Session(t, f.s.DB, admin.ID)); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.CopyDue(ctx); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(archive)
+	if state, _, _, problem := f.row(t, backup.ID); state != "complete" || string(data) != "world data" {
+		t.Fatal("did not rebuild the missing archive", state, problem)
+	}
+	stored, err := f.s.Get(ctx, f.serverID, backup.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir, err := f.s.ReadFolder(stored, true); err != nil || dir != f.copies {
+		t.Fatal("read the original twice", err)
+	}
+	data, _ = os.ReadFile(clash)
+	if _, _, _, problem := f.row(t, other.ID); problem == "" || string(data) != "unrelated" {
+		t.Fatal("did not protect the existing file and report the conflict", problem)
+	}
+
+	// Removing the backup while the replacement is unplugged must leave
+	// the archive on it alone, even when the disk comes back.
+	away := f.main + "-away"
+	if err := os.Rename(f.main, away); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := f.s.Delete(ctx, f.serverID, backup.ID, true, nil); err != nil || !left {
+		t.Fatal(left, err)
+	}
+	if err := os.Rename(away, f.main); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.CopyDue(ctx); err != nil || !exists(archive) || exists(filepath.Join(f.copies, backup.ID+".tar")) {
+		t.Fatal("removed the wrong archive", err)
+	}
+}
+
 // A server whose lock is held has a full query's worth of older copies
 // due. Another server's copy is still made in the same pass, and the busy
 // server's are attempted once it is free.
