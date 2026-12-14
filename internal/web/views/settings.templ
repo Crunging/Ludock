@@ -606,18 +606,32 @@ templ BackupStorage(status backups.StorageStatus, coverage BackupCoverage) {
 			if status.Destination != "" {
 				<div class="backup-storage__folder" id="ludock-data-save">
 					<dt>Ludock’s own data</dt>
-					if status.DataSavedAt > 0 {
-						<dd>Saved @Time(status.DataSavedAt, "plain", "")</dd>
-					} else if status.DataProblem != "" {
+					if status.Data.SavedAt > 0 {
+						<dd>Saved @Time(status.Data.SavedAt, "plain", "")</dd>
+					} else if status.Data.Problem != "" {
 						<dd>No save confirmed here yet</dd>
-					} else {
+					}
+					if status.Data.CopiedAt > 0 {
+						if status.Data.CopyDue {
+							<dd>Previous copy in the second folder @Time(status.Data.CopiedAt, "plain", "")</dd>
+						} else {
+							<dd>Copied to the second folder @Time(status.Data.CopiedAt, "plain", "")</dd>
+						}
+					}
+					if status.Data.Waiting() {
 						<dd
-							hx-get="/fragments/settings/backup-storage?first"
+							hx-get={ "/fragments/settings/backup-storage?waiting=" + strconv.FormatInt(status.Data.SavedAt, 10) }
 							hx-trigger="load delay:500ms, every 5s"
 							hx-target="#backup-storage"
 							hx-sync="#backup-storage:drop"
 							hx-swap="outerMorph"
-						>Waiting for the first save here</dd>
+						>
+							if status.Data.SavedAt > 0 {
+								Waiting to copy the latest save
+							} else {
+								Waiting for the first save here
+							}
+						</dd>
 					}
 				</div>
 			}
@@ -631,7 +645,7 @@ templ BackupStorage(status backups.StorageStatus, coverage BackupCoverage) {
 				}
 			</p>
 		}
-		if len(status.Issues) > 0 || status.CopyIssue != "" || status.DataProblem != "" {
+		if len(status.Issues) > 0 || status.CopyIssue != "" || status.Data.Problem != "" {
 			<ul class="backup-storage__issues">
 				for _, issue := range status.Issues {
 					<li>{ issue.Message }</li>
@@ -639,8 +653,8 @@ templ BackupStorage(status backups.StorageStatus, coverage BackupCoverage) {
 				if status.CopyIssue != "" {
 					<li>{ status.CopyIssue }</li>
 				}
-				if status.DataProblem != "" {
-					<li>{ status.DataProblem }</li>
+				if status.Data.Problem != "" {
+					<li>{ status.Data.Problem }</li>
 				}
 			</ul>
 		}

@@ -707,8 +707,10 @@ a server or a friend accepts an invite. Nothing stops while it saves.
   installation stay as they are.
 - With a second copy chosen, the newest save is copied there too, and that
   folder keeps saves by the same rule.
-- **Settings → Backups** shows when Ludock's data was last saved, or why
-  saving is failing. Failures retry like second copies and alert once.
+- **Settings → Backups** shows when Ludock last saved its data and copied it
+  to the second folder. If the latest save still needs copying, Settings
+  identifies the previous copy and shows any error. Ludock retries failures
+  and alerts once.
 
 A save holds password hashes, two-factor secrets, sessions, notification
 tokens, and the key that protects them. Keep the backup folder and the second

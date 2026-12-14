@@ -403,7 +403,7 @@ func (s *Server) saveBackupSettings(w http.ResponseWriter, r *http.Request, requ
 }
 
 func (s *Server) backupStorage(w http.ResponseWriter, r *http.Request, request *Request) {
-	if r.URL.Query().Has("first") && s.App.Backups.FirstSavePending(r.Context()) {
+	if at, err := strconv.ParseInt(r.URL.Query().Get("waiting"), 10, 64); err == nil && s.App.Backups.DataSavePending(r.Context(), at) {
 		s.renderAdmin(w, r, request, http.StatusNoContent)
 		return
 	}
