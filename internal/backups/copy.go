@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"hash"
 	"io"
@@ -657,11 +658,18 @@ func (s *Service) copyOne(ctx context.Context, backup *Backup) error {
 		if err != nil || saved || !created {
 			return err
 		}
-		if backup.priorCopyIn(backup.copyDestination) == "" {
-			s.isolate(ctx, backup.copyDestination, func(context.Context, func()) error {
-				return s.Storage.RemoveCopy(backup.copyDestination, backup.ID+".tar")
-			})
+		if sameFolder(backup.copyDestination, backup.destination) {
+			// A late rebuild is still the original. Keep it unless
+			// the backup itself was removed.
+			if exists, err := s.Exists(ctx, backup.ID, true); err != nil || exists {
+				return err
+			}
+		} else if backup.priorCopyIn(backup.copyDestination) != "" {
+			return nil
 		}
+		s.isolate(ctx, backup.copyDestination, func(context.Context, func()) error {
+			return s.Storage.RemoveCopy(backup.copyDestination, backup.ID+".tar")
+		})
 		return nil
 	}
 	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
@@ -725,13 +733,8 @@ func (s *Service) recordCopy(ctx context.Context, backup *Backup) (bool, error) 
 				return err
 			}
 		}
-		promoted := backup.priorCopyIn(settings.Destination)
-		if promoted == "" && sameFolder(backup.copyDestination, backup.destination) {
-			// The owner switched away from the source while rebuilding the original.
-			return nil
-		}
 		result, err := tx.ExecContext(ctx, `UPDATE backups SET copy_state='complete', copy_error='', copy_promoted=?, copy_previous=''
-      WHERE id=? AND state='complete' AND copy_destination=?`, promoted, backup.ID, backup.copyDestination)
+      WHERE id=? AND state='complete' AND copy_destination=?`, backup.priorCopyIn(settings.Destination), backup.ID, backup.copyDestination)
 		if err != nil {
 			return err
 		}
@@ -1090,21 +1093,46 @@ func (s *Service) validateIn(backup *Backup, folder, rootID, item string) (map[s
 // made in another folder stays tracked as the previous copy, for reading and
 // for removal with its backup, until the new folder has one; then it is left
 // where it is, untracked. With no folder saved, previous copies stay tracked.
-func retarget(ctx context.Context, tx *sql.Tx, copyTo string) error {
+func retarget(ctx context.Context, tx *sql.Tx, settings Settings) error {
+	copyTo := settings.CopyTo
 	if _, err := tx.ExecContext(ctx, `UPDATE backups SET copy_previous=copy_destination, copy_destination='', copy_state='', copy_attempts=0,
     copy_next_at=0, copy_error='' WHERE state='complete' AND copy_state='complete' AND copy_destination<>?`, copyTo); err != nil {
 		return err
 	}
+	// Only rebuild the original from a verified copy in the new backup
+	// folder. Older backup rows may spell either path differently.
+	skip := []string{}
+	if copyTo != "" {
+		rows, err := tx.QueryContext(ctx, `SELECT id, destination, copy_previous, copy_promoted FROM backups
+      WHERE state='complete' AND copy_state IN ('','pending','failed')`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var b Backup
+			if err := rows.Scan(&b.ID, &b.destination, &b.copyPrevious, &b.copyPromoted); err != nil {
+				rows.Close()
+				return err
+			}
+			if sameFolder(b.destination, copyTo) && b.priorCopyIn(settings.Destination) == "" {
+				skip = append(skip, b.ID)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	excluded, _ := json.Marshal(skip)
 	if _, err := tx.ExecContext(ctx, `UPDATE backups SET copy_destination='', copy_state='', copy_attempts=0, copy_next_at=0, copy_error=''
-    WHERE state='complete' AND copy_state IN ('pending','failed') AND copy_destination<>?`, copyTo); err != nil {
+    WHERE state='complete' AND copy_state IN ('pending','failed') AND (copy_destination<>? OR id IN (SELECT value FROM json_each(?)))`, copyTo, string(excluded)); err != nil {
 		return err
 	}
 	if copyTo == "" {
 		return nil
 	}
-	// Saving again retries failed copies now. A disk at the original
-	// path can only be refilled if another copy survived.
+	// Saving again retries failed copies now.
 	_, err := tx.ExecContext(ctx, `UPDATE backups SET copy_destination=?, copy_state=CASE copy_state WHEN 'failed' THEN 'failed' ELSE 'pending' END,
-    copy_next_at=0 WHERE state='complete' AND copy_state IN ('','pending','failed') AND (destination<>? OR copy_previous<>'' OR copy_promoted<>'')`, copyTo, copyTo)
+    copy_next_at=0 WHERE state='complete' AND copy_state IN ('','pending','failed') AND id NOT IN (SELECT value FROM json_each(?))`, copyTo, string(excluded))
 	return err
 }

@@ -377,7 +377,7 @@ func (s *Service) SaveSettings(ctx context.Context, settings Settings, admin *db
 		if err := s.DB.SetSetting(ctx, tx, settingsKey, settings); err != nil {
 			return err
 		}
-		if err := retarget(ctx, tx, settings.CopyTo); err != nil {
+		if err := retarget(ctx, tx, settings); err != nil {
 			return err
 		}
 		_, err := retryData(ctx, tx, settings)
@@ -525,7 +525,7 @@ func (s *Service) startCopies(ctx context.Context, saved Settings) error {
 		if err := s.DB.SetSetting(ctx, tx, settingsKey, settings); err != nil {
 			return err
 		}
-		if err := retarget(ctx, tx, settings.CopyTo); err != nil {
+		if err := retarget(ctx, tx, settings); err != nil {
 			return err
 		}
 		started = true

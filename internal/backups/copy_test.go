@@ -105,6 +105,12 @@ func (f *copyFixture) add(t *testing.T, content string, createdAt int64) Backup 
 	return backup
 }
 
+func (f *copyFixture) retarget(folder string) error {
+	return f.s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		return retarget(ctx, tx, Settings{Destination: f.main, CopyTo: folder})
+	})
+}
+
 func (f *copyFixture) row(t *testing.T, id string) (state string, attempts int, nextAt int64, problem string) {
 	t.Helper()
 	if err := f.s.DB.QueryRow("SELECT copy_state,copy_attempts,copy_next_at,copy_error FROM backups WHERE id=?", id).
@@ -177,19 +183,30 @@ func TestCopyResumesAfterRestart(t *testing.T) {
 	}
 }
 
-// A copy can finish after the owner turns copies off. Only a file written
-// by that attempt is disposable. An earlier copy may be all that's left.
+// A copy can finish after the owner turns copies off. An earlier copy
+// or a rebuilt original may be all that's left.
 func TestTurningOffCopiesDuringVerification(t *testing.T) {
-	for _, when := range []string{"existing", "appears during the write", "new"} {
+	for _, when := range []string{"existing", "appears during the write", "new", "rebuilding the original"} {
 		t.Run(when, func(t *testing.T) {
-			f := newCopyFixture(t)
+			f := newDataFixture(t)
 			backup := f.add(t, "world data", 1)
 			name := backup.ID + ".tar"
-			original, second := filepath.Join(f.main, name), filepath.Join(f.copies, name)
+			original, target := filepath.Join(f.main, name), filepath.Join(f.copies, name)
 			if when == "existing" {
-				if err := os.Rename(original, second); err != nil {
+				if err := os.Rename(original, target); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if when == "rebuilding the original" {
+				if err := f.s.CopyDue(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Remove(original); err != nil {
+					t.Fatal(err)
+				}
+				choose := f.chooseFolders(t)
+				choose(f.copies, f.main)
+				target = original
 			}
 			testHook = func(point string) {
 				if point != "verifying" {
@@ -197,11 +214,11 @@ func TestTurningOffCopiesDuringVerification(t *testing.T) {
 				}
 				testHook = nil
 				if when == "appears during the write" {
-					if err := os.Rename(original, second); err != nil {
+					if err := os.Rename(original, target); err != nil {
 						t.Error(err)
 					}
 				}
-				if err := f.s.DB.Tx(ctx, func(tx *sql.Tx) error { return retarget(ctx, tx, "") }); err != nil {
+				if err := f.retarget(""); err != nil {
 					t.Error(err)
 				}
 			}
@@ -209,8 +226,8 @@ func TestTurningOffCopiesDuringVerification(t *testing.T) {
 			if err := f.s.CopyDue(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if state, _, _, _ := f.row(t, backup.ID); state != "" || exists(second) != (when != "new") {
-				t.Fatal("copy state", state, "file present", exists(second))
+			if state, _, _, _ := f.row(t, backup.ID); state != "" || exists(target) != (when != "new") {
+				t.Fatal("copy state", state, "file present", exists(target))
 			}
 		})
 	}
@@ -391,13 +408,13 @@ func TestChoosingTheSecondFolder(t *testing.T) {
 	if state, _, _, _ := f.row(t, backup.ID); state != "" {
 		t.Fatal(state)
 	}
-	if err := f.s.DB.Tx(ctx, func(tx *sql.Tx) error { return retarget(ctx, tx, f.copies) }); err != nil {
+	if err := f.retarget(f.copies); err != nil {
 		t.Fatal(err)
 	}
 	if state, _, _, _ := f.row(t, backup.ID); state != "pending" {
 		t.Fatal(state)
 	}
-	if err := f.s.DB.Tx(ctx, func(tx *sql.Tx) error { return retarget(ctx, tx, "") }); err != nil {
+	if err := f.retarget(""); err != nil {
 		t.Fatal(err)
 	}
 	if state, _, _, _ := f.row(t, backup.ID); state != "" {
@@ -511,7 +528,7 @@ func TestCopyFailureAfterRetargetIsDropped(t *testing.T) {
 		}
 		testHook = nil
 		for _, folder := range []string{"", f.copies} {
-			if err := f.s.DB.Tx(ctx, func(tx *sql.Tx) error { return retarget(ctx, tx, folder) }); err != nil {
+			if err := f.retarget(folder); err != nil {
 				t.Error(err)
 			}
 		}
@@ -568,7 +585,7 @@ func TestChangingTheSecondFolderCopiesAgain(t *testing.T) {
 	if err := f.s.CopyDue(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.DB.Tx(ctx, func(tx *sql.Tx) error { return retarget(ctx, tx, f.other) }); err != nil {
+	if err := f.retarget(f.other); err != nil {
 		t.Fatal(err)
 	}
 	if state, attempts, _, _ := f.row(t, backup.ID); state != "pending" || attempts != 0 {
@@ -594,7 +611,7 @@ func TestChangingTheSecondFolderCopiesAgain(t *testing.T) {
 		t.Fatal("removed the copy in the old folder")
 	}
 
-	if err := f.s.DB.Tx(ctx, func(tx *sql.Tx) error { return retarget(ctx, tx, "") }); err != nil {
+	if err := f.retarget(""); err != nil {
 		t.Fatal(err)
 	}
 	if state, _, _, _ := f.row(t, backup.ID); state != "" {
@@ -801,6 +818,20 @@ func TestSlowVerificationIsNotAStall(t *testing.T) {
 	}
 }
 
+func (f *copyFixture) chooseFolders(t *testing.T) func(string, string) Settings {
+	t.Helper()
+	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
+	token := dbtest.Session(t, f.s.DB, admin.ID)
+	return func(main, second string) Settings {
+		t.Helper()
+		saved, err := f.s.SaveSettings(ctx, Settings{Destination: main, CopyTo: second, CopyChosen: true}, admin, token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+}
+
 // After the owner chooses the surviving disk as the backup folder, the
 // original may still come back. Retention must leave its archives alone.
 func TestBackupsInALostFolder(t *testing.T) {
@@ -811,14 +842,7 @@ func TestBackupsInALostFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
-	token := dbtest.Session(t, f.s.DB, admin.ID)
-	choose := func(main, second string) Settings {
-		t.Helper()
-		saved, err := f.s.SaveSettings(ctx, Settings{Destination: main, CopyTo: second, CopyChosen: true}, admin, token)
-		must(err)
-		return saved
-	}
+	choose := f.chooseFolders(t)
 	choose(f.main, f.copies+"/")
 	var list []Backup
 	for index := range 5 {
@@ -942,11 +966,13 @@ func TestCopyToReplacementDisk(t *testing.T) {
 	if err := os.WriteFile(clash, []byte("unrelated"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	admin := &db.SessionUser{ID: "owner", Role: db.RoleAdmin}
-	settings := Settings{Destination: f.copies, CopyTo: f.main, CopyChosen: true}
-	if _, err := f.s.SaveSettings(ctx, settings, admin, dbtest.Session(t, f.s.DB, admin.ID)); err != nil {
-		t.Fatal(err)
+	choose := f.chooseFolders(t)
+	choose(f.copies+"/.", f.main)
+	choose(f.other, f.main)
+	if state, _, _, _ := f.row(t, backup.ID); state != "" {
+		t.Fatal("queued a rebuild from an unrelated disk", state)
 	}
+	choose(f.copies+"/.", f.main)
 	if err := f.s.CopyDue(ctx); err != nil {
 		t.Fatal(err)
 	}
