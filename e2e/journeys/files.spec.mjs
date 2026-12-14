@@ -815,8 +815,17 @@ test("moving and downloading a selection", async ({ page, ownServer }) => {
   await move.click();
   await expect(dialog.locator(".alert--error")).toHaveText("A file or folder with that name already exists");
   expect(readFileSync(join(folder, "dest", "b.txt"), "utf8")).toBe("older b");
+
+  // The form still points at dest until inner has loaded.
+  let capture;
+  const browsing = new Promise(resolve => { capture = resolve; });
+  await page.route("**/fragments/files/*/move?*", capture, { times: 1 });
   await dialog.getByRole("button", { name: "inner" }).click();
-  await dialog.getByRole("button", { name: "Move here" }).click();
+  const inner = await browsing;
+  await expect(move).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled();
+  await inner.continue();
+  await move.click();
   await expect(page.locator("#file-feedback")).toHaveText("Moved 2 items to “move-test/dest/inner”.");
   await expect(page.locator(".file-row__name")).toHaveText(["dest"]);
   expect(readdirSync(join(folder, "dest", "inner")).sort()).toEqual(["a.txt", "b.txt"]);

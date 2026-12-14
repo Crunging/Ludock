@@ -588,7 +588,7 @@ func (m FileMove) crumbs() [][2]string {
 func (m FileMove) cropped() bool { return len(FilesView{Path: m.To}.breadcrumbs()) > moveCrumbs }
 
 templ FileMoveDialog(m FileMove) {
-	<dialog class="file-action-dialog" id="file-action" aria-labelledby="file-action-title" aria-describedby="file-action-description" data-open-on-load>
+	<dialog class="file-action-dialog" id="file-action" aria-labelledby="file-action-title" aria-describedby="file-action-description" hx-disable:inherited="#file-action button:enabled:not([data-dialog-close])" data-open-on-load>
 		@FileMoveContent(m)
 	</dialog>
 }
