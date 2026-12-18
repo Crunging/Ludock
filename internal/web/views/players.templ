@@ -72,7 +72,7 @@ func playerShare(reading *players.Reading) string {
 templ PlayersCell(p PlayersView) {
 	<div class={ "server-row__players", templ.KV("server-row__players--quiet", !p.Listed || !p.Running) }>
 		<span class="server-row__label">Players</span>
-		switch {
+		switch  {
 			case !p.Listed:
 				<span class="muted" title="Ludock can’t list players for this server">—<span class="sr-only">Not available</span></span>
 			case !p.Running:
@@ -83,6 +83,7 @@ templ PlayersCell(p PlayersView) {
 				<span class="muted" title="Ludock couldn’t read the server’s players">Unknown</span>
 			default:
 				<span class={ "player-count", templ.KV("player-count--empty", p.Reading.Online == 0) }>
+					@icon("Users")
 					// One line, so the count and capacity read as "2/10".
 					<strong>{ strconv.Itoa(p.Reading.Online) }</strong><span aria-hidden="true">{ capacity(p.Reading) }</span><span class="sr-only">{ " " + onlineText(p.Reading) }</span>
 				</span>
@@ -102,9 +103,9 @@ templ PlayersCell(p PlayersView) {
 // capacity drawn as one block per player slot, and the names.
 templ PlayersFact(p PlayersView, admin bool) {
 	<div class="overview-players">
-		<dt>Online now</dt>
+		<dt class="sr-only">Online now</dt>
 		<dd>
-			switch {
+			switch  {
 				case !p.Listed:
 					<span class="muted">Not available. Ludock lists players for supported games that can tell it who’s online.</span>
 				case !p.Running:
@@ -140,7 +141,7 @@ templ PlayersFact(p PlayersView, admin bool) {
 										@playerMenu(p, name)
 									</li>
 								} else {
-									<li><span class="player-name">{ name }</span></li>
+									<li><span class="player-name" data-initial={ initial(name) }>{ name }</span></li>
 								}
 							}
 						</ul>
@@ -177,7 +178,7 @@ templ GameFact(g GameView, overdue bool) {
 	<div class="overview-game">
 		<dt>Game</dt>
 		<dd>
-			switch {
+			switch  {
 				case g.Query == "" && g.Off != "":
 					<span>Not checked</span>
 					<span class="muted">{ g.Off }</span>
@@ -232,7 +233,7 @@ templ playerMenu(p PlayersView, name string) {
 	{{ id := playerID(name, players.OnlineKey(p.Reading, name)) + "-actions" }}
 	<div class="action-menu player-menu" data-action-menu>
 		<button type="button" class="player-menu__trigger" aria-label={ name + ": actions" } aria-expanded="false" aria-controls={ id }>
-			<span class="player-name">{ name }</span>
+			<span class="player-name" data-initial={ initial(name) }>{ name }</span>
 			<svg class="chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2.5 4.5 6 8l3.5-3.5"></path></svg>
 		</button>
 		<div class="action-menu__content action-menu__content--start" id={ id } hidden>
@@ -362,7 +363,7 @@ templ listedPlayers(v PlayerListsView, list games.ListedPlayers, action games.Pl
 		<ul class="player-list__names">
 			for _, name := range list.Names {
 				<li>
-					<span class="player-name">{ name }</span>
+					<span class="player-name" data-initial={ initial(name) }>{ name }</span>
 					<form hx-post={ playerActionURL(v.ServerID, action) } hx-target="#player-lists-body" hx-swap="outerHTML">
 						<input type="hidden" name="player" value={ name }/>
 						<button type="submit" class="secondary-btn player-list__action" aria-label={ label + ": " + name } disabled?={ !v.Running } data-busy-label="Working…">{ label }</button>

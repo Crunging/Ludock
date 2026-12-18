@@ -76,7 +76,6 @@ func TestWarnedRestartResumesAfterLudockRestarts(t *testing.T) {
 // is still trying to send its warning, which the next start sends again.
 func TestStoppingDuringAWarningLeavesItToResume(t *testing.T) {
 	f := setup(t)
-	f.jobs.WarningLead = time.Minute
 	f.runner.Stop()
 	running, cancel := context.WithCancel(ctx)
 	runner := &ops.Runner{DB: f.jobs.DB, Locks: f.jobs.Locks}
@@ -107,8 +106,11 @@ func TestStoppingDuringAWarningLeavesItToResume(t *testing.T) {
 		t.Fatal("stopping waited", waited)
 	}
 	current, _ := runner.Get(ctx, job.ID)
-	if current.Status != ops.Running || current.Phase != ops.PhaseWarningPlayers || current.Recovery.WarnUntil == 0 || f.startedAt() != before {
+	if current.Status != ops.Running || current.Phase != ops.PhaseWarningPlayers || f.startedAt() != before {
 		t.Fatalf("%+v", current)
+	}
+	if current.Recovery.WarnUntil < job.CreatedAt+time.Minute.Milliseconds() {
+		t.Fatal("restart scheduled before the minute promised to players")
 	}
 }
 

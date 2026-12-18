@@ -1,5 +1,5 @@
 ARG ALPINE_IMAGE=alpine:3@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-ARG GO_IMAGE=golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
+ARG GO_IMAGE=golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
 
 # Cross-compile the static binary on the native build platform. Modules
 # download into a cache mount, which stays out of the layers: fetching them
@@ -37,6 +37,8 @@ RUN apk upgrade --no-cache
 COPY --from=build /out/ludock /usr/local/bin/ludock
 
 ENV LUDOCK_DATA_DIR=/data
+# The Compose service has a read-only root filesystem and a private tmpfs.
+ENV LUDOCK_SESSION_FILE=/tmp/ludock-session.json
 VOLUME ["/data"]
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

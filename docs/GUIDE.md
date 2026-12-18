@@ -13,6 +13,46 @@ shortcut otherwise.
 
 ## Everyday tasks
 
+### Use the command line
+
+The panel and terminal use the same accounts, permissions and jobs. You can
+start a backup in one and follow it in the other under **Activity**.
+
+In the folder with `compose.yaml`, run `docker compose exec ludock ludock --help`.
+The first `ludock` names the service and the second runs the command inside it.
+To run the client on your own Linux machine instead, copy the binary from a
+container of the same architecture.
+
+```sh
+docker compose cp ludock:/usr/local/bin/ludock ./ludock
+./ludock login alex
+./ludock servers
+```
+
+Replace `alex` with your username. For a remote panel, set `LUDOCK_URL` to its
+HTTPS address before signing in. If you’re setting up the first account, use
+`./ludock setup alex`. A friend with an invite can use `./ludock join` and paste
+the link at the prompt.
+
+Use a name from the list or a server ID. Put names with spaces in quotes.
+On a server’s **Overview**, open **Details** to copy a command with its ID.
+You can also open **Command line** in a confirmation to copy the action
+with your choices before you run it.
+
+For example, to see who is playing and take a backup of a game called Oakheart,
+run the following commands. A backup briefly stops a running game.
+
+```sh
+./ludock players list Oakheart
+./ludock backups create Oakheart --warn --wait
+./ludock backups list Oakheart
+```
+
+`--warn` gives players a minute’s notice on supported games. `--wait` follows
+the job to completion. Closing the terminal leaves accepted work running.
+Use `./ludock activity` to find the job again. For more commands, try
+`./ludock backups --help` or see the [command reference](REFERENCE.md#command-line).
+
 ### Finish setting up
 
 After the first administrator is created, the server list shows a **Finish

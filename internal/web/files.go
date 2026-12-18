@@ -15,6 +15,8 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/Crunging/Ludock/internal/api"
+	"github.com/Crunging/Ludock/internal/app"
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/backups"
@@ -27,7 +29,7 @@ import (
 	"github.com/Crunging/Ludock/internal/web/views"
 )
 
-func fileTarget(action *serverAction) files.Target {
+func fileTarget(action *app.ServerAction) files.Target {
 	return files.Target{ServerID: action.Logical.ID, ContainerID: action.Container.ID, Name: action.Container.Name, GameType: action.Container.GameType,
 		Roots: action.Container.FileRoots}
 }
@@ -92,6 +94,14 @@ func boolInt(value bool) int {
 	return 0
 }
 
+func listingLimit(value string) int {
+	n, err := strconv.Atoi(value)
+	if err != nil || n < 1 {
+		return views.FilePage
+	}
+	return min(n, api.MaxListing)
+}
+
 // filesView lists one folder. Discovery outages and missing access replace
 // the browser with an error.
 func (s *Server) filesView(r *http.Request, request *Request, options servers.SnapshotOptions) views.FilesView {
@@ -103,10 +113,7 @@ func (s *Server) filesView(r *http.Request, request *Request, options servers.Sn
 	if !slices.Contains([]string{"name-asc", "name-desc", "size-desc", "size-asc", "modified-desc", "modified-asc"}, f.Sort) {
 		f.Sort = "name-asc"
 	}
-	f.Limit = views.FilePage
-	if limit, err := strconv.Atoi(query.Get("limit")); err == nil && limit > views.FilePage {
-		f.Limit = min(limit, 1<<20)
-	}
+	f.Limit = listingLimit(query.Get("limit"))
 	snapshot, err := s.App.Servers.Snapshot(r.Context(), request.User(), f.ServerID, options)
 	if err != nil {
 		f.Error = publicMessage(err)
@@ -116,7 +123,7 @@ func (s *Server) filesView(r *http.Request, request *Request, options servers.Sn
 		return f
 	}
 	view := snapshot.Server
-	f.ServerName = view.DisplayName
+	f.ServerName, f.GameType = view.DisplayName, view.GameType
 	f.Status, f.Error, f.ReviewContainers = s.serverPageStatus(r.Context(), snapshot)
 	if snapshot.DiscoveryUnavailable {
 		f.Error = "Ludock can’t reach Docker to show the files. Try again once it can."
@@ -134,7 +141,7 @@ func (s *Server) filesView(r *http.Request, request *Request, options servers.Sn
 	requested := query.Get("root")
 	if index := slices.IndexFunc(f.Roots, func(root files.Root) bool { return root.ID == requested }); index >= 0 {
 		f.Root = f.Roots[index]
-	} else if requested != "" && r.Header.Get("HX-Request") != "" {
+	} else if requested != "" && (isAPI(r) || r.Header.Get("HX-Request") != "") {
 		// A stale page's refresh keeps showing only the folder it showed.
 		f.Root.ID = requested
 		f.ListError = "This data folder is no longer available. Reload the page."
@@ -182,6 +189,26 @@ func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, request *Requ
 	f := s.filesView(r, request, servers.SnapshotOptions{Fresh: true})
 	if f.Hidden != nil {
 		s.fail(w, r, request, f.Hidden)
+		return
+	}
+	if isAPI(r) {
+		var err error
+		switch {
+		case f.Refused:
+			err = apperr.New("ACCESS_DENIED", 403, f.Error)
+		case f.Error != "":
+			err = apperr.New("FILES_UNAVAILABLE", 409, f.Error)
+		case f.ListError != "":
+			err = apperr.New("FOLDER_UNAVAILABLE", 409, f.ListError)
+		}
+		roots := make([]object, 0, len(f.Roots))
+		for _, root := range f.Roots {
+			roots = append(roots, object{"id": root.ID, "name": root.Name})
+		}
+		if f.Entries == nil {
+			f.Entries = []helper.FileEntry{}
+		}
+		s.reply(w, r, object{"root": f.Root.ID, "roots": roots, "path": f.Path, "items": f.Entries, "total": f.Total, "matched": f.Matched, "canWrite": f.CanManage, "bindingRevision": f.BindingRevision, "uploadLimit": f.MaxUploadRaw}, err)
 		return
 	}
 	title := f.ServerName
@@ -288,7 +315,7 @@ var errFileListChanged = apperr.New("SERVER_BINDING_CHANGED", http.StatusConflic
 
 // A replacement can keep the same folder ID. Check the revision before
 // taking locks that could interrupt work on the replacement.
-func (s *Server) startFileWrite(r *http.Request, request *Request, revision int64) (*serverAction, error) {
+func (s *Server) startFileWrite(r *http.Request, request *Request, revision int64) (*app.ServerAction, error) {
 	id := r.PathValue("id")
 	// Negative revisions skip the binding check. Old pages must reload instead.
 	if revision < 0 {
@@ -297,16 +324,16 @@ func (s *Server) startFileWrite(r *http.Request, request *Request, revision int6
 		}
 		return nil, errFileListChanged
 	}
-	action, err := s.startActionAtRevision(r, request, id, authz.FilesWrite, revision)
+	action, err := s.App.StartAction(r.Context(), request.Principal, id, authz.FilesWrite, revision)
 	if apperr.Is(err, errFileListChanged.Code) {
 		return nil, errFileListChanged
 	}
 	return action, err
 }
 
-func (s *Server) startFileChange(w http.ResponseWriter, r *http.Request, request *Request, revision int64) *serverAction {
+func (s *Server) startFileChange(w http.ResponseWriter, r *http.Request, request *Request, revision int64) *app.ServerAction {
 	action, err := s.startFileWrite(r, request, revision)
-	if err == errFileListChanged {
+	if err == errFileListChanged && !isAPI(r) {
 		render(w, r, errFileListChanged.Status, views.FileChangeExpired(errFileListChanged.Message))
 	} else if err != nil {
 		s.fail(w, r, request, err)
@@ -408,7 +435,7 @@ func (s *Server) fileChange(kind string) func(http.ResponseWriter, *http.Request
 // fileOutcome reports a file change made from a dialog: a refusal shows the
 // dialog again with its reason; a success, or a result that could not be
 // confirmed, is audited and shown above the folder.
-func (s *Server) fileOutcome(w http.ResponseWriter, r *http.Request, request *Request, action *serverAction, err error, event string,
+func (s *Server) fileOutcome(w http.ResponseWriter, r *http.Request, request *Request, action *app.ServerAction, err error, event string,
 	details map[string]any, success, subject string, dialog func(string) templ.Component) {
 	kind := "success"
 	if err != nil {
@@ -418,6 +445,9 @@ func (s *Server) fileOutcome(w http.ResponseWriter, r *http.Request, request *Re
 			return
 		}
 		if !unconfirmed(err) {
+			if s.reply(w, r, nil, err) {
+				return
+			}
 			render(w, r, public.Status, dialog(public.Message))
 			return
 		}
@@ -425,6 +455,13 @@ func (s *Server) fileOutcome(w http.ResponseWriter, r *http.Request, request *Re
 		kind, success = "error", "The result for "+subject+" could not be confirmed. The change may have completed. Review the folder before starting another action."
 	}
 	s.audit(r, request, event, action.Logical.ID, details)
+	if isAPI(r) {
+		if err != nil {
+			err = apperr.New("CHANGE_UNCONFIRMED", 503, success)
+		}
+		s.reply(w, r, object{"message": success}, err)
+		return
+	}
 	// Listing takes the server's locks again.
 	action.Done()
 	listing := r.Clone(r.Context())
@@ -468,6 +505,10 @@ func (s *Server) filePreview(w http.ResponseWriter, r *http.Request, request *Re
 		setPreview(&p, preview)
 		p.Editing = query.Get("edit") == "1" && p.CanEdit && p.Kind == files.PreviewText && p.Editable
 	}
+	if isAPI(r) {
+		s.reply(w, r, object{"name": p.Name, "size": p.Size, "kind": p.Kind, "text": p.Text, "canEdit": p.CanEdit && p.Editable, "version": p.Version, "crlf": p.CRLF, "bom": p.BOM, "bindingRevision": p.BindingRevision}, err)
+		return
+	}
 	if htmxTarget(r) == "file-action" {
 		render(w, r, http.StatusOK, views.FilePreviewContent(p))
 		return
@@ -475,7 +516,7 @@ func (s *Server) filePreview(w http.ResponseWriter, r *http.Request, request *Re
 	render(w, r, http.StatusOK, views.FilePreviewDialog(p))
 }
 
-func (s *Server) previewView(action *serverAction, id, root, path string) views.FilePreview {
+func (s *Server) previewView(action *app.ServerAction, id, root, path string) views.FilePreview {
 	p := views.FilePreview{ServerID: id, BindingRevision: action.Logical.BindingRevision, Root: root, File: path, Name: path[strings.LastIndex(path, "/")+1:],
 		Limit: datasize.Format(files.PreviewLimit), Download: "/files/" + id + "/download?" + url.Values{"root": {root}, "path": {path}}.Encode()}
 	if index := slices.IndexFunc(action.Container.FileRoots, func(item files.Root) bool { return item.ID == root }); index >= 0 {
@@ -496,6 +537,10 @@ func setPreview(p *views.FilePreview, preview *files.Preview) {
 func (s *Server) fileSave(w http.ResponseWriter, r *http.Request, request *Request) {
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if kind != "application/octet-stream" {
+		if isAPI(r) {
+			apiFailure(w, apperr.New("UNSUPPORTED_MEDIA_TYPE", 415, "Use application/octet-stream."))
+			return
+		}
 		http.Error(w, "Saves must use application/octet-stream", http.StatusUnsupportedMediaType)
 		return
 	}
@@ -549,7 +594,13 @@ func (s *Server) fileSave(w http.ResponseWriter, r *http.Request, request *Reque
 			details["confirmed"] = false
 			s.audit(r, request, "server.file.edited", action.Logical.ID, details)
 			p.Error = "The save of “" + p.Name + "” could not be confirmed. It may have completed. Copy your text, then reopen the file to check it before saving again."
+			if s.reply(w, r, nil, apperr.New("CHANGE_UNCONFIRMED", 503, p.Error)) {
+				return
+			}
 			render(w, r, http.StatusOK, views.FilePreviewContent(p))
+			return
+		}
+		if s.reply(w, r, nil, err) {
 			return
 		}
 		p.Error = public.Message
@@ -558,6 +609,9 @@ func (s *Server) fileSave(w http.ResponseWriter, r *http.Request, request *Reque
 	}
 	s.audit(r, request, "server.file.edited", action.Logical.ID, map[string]any{"root": root, "path": canonicalPath(path), "size": len(content)})
 	saved, _ := files.ReadPreview(bytes.NewReader(content))
+	if s.reply(w, r, object{"version": saved.Version, "size": len(content)}, nil) {
+		return
+	}
 	saved.Name, saved.Size = p.Name, int64(len(content))
 	p = s.previewView(action, id, root, path)
 	setPreview(&p, &saved)
@@ -603,7 +657,7 @@ func (s *Server) fileDownload(w http.ResponseWriter, r *http.Request, request *R
 }
 
 // streamDownload sends an open download, rechecking access between chunks.
-func (s *Server) streamDownload(w http.ResponseWriter, action *serverAction, download *files.Download) {
+func (s *Server) streamDownload(w http.ResponseWriter, action *app.ServerAction, download *files.Download) {
 	w.Header().Set("Content-Disposition", contentDisposition(download.Name))
 	if download.Type == "directory" {
 		w.Header().Set("Content-Type", "application/x-tar")

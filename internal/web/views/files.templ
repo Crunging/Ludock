@@ -13,13 +13,13 @@ import (
 // FilesView is the file browser for one folder.
 type FilesView struct {
 	// Hidden is the refusal that hides the server, which the page fails with.
-	Hidden               error
-	ServerID, ServerName string
-	BindingRevision      int64
-	Status               Status
-	Roots                []files.Root
-	Root                 files.Root
-	Path                 string
+	Hidden                         error
+	ServerID, ServerName, GameType string
+	BindingRevision                int64
+	Status                         Status
+	Roots                          []files.Root
+	Root                           files.Root
+	Path                           string
 	// Filter and Sort apply to the current folder only.
 	Filter, Sort string
 	Entries      []helper.FileEntry
@@ -116,9 +116,13 @@ templ fileIcon(kind string) {
 
 templ filesHeading(f FilesView) {
 	<div id="files-heading">
-		<a class="text-link back-link" href={ templ.SafeURL("/servers/" + f.ServerID) }><span aria-hidden="true">←</span> { f.ServerName }</a>
+		<a class="text-link back-link" href={ templ.SafeURL("/servers/" + f.ServerID) }>
+			@icon("Back")
+			{ f.ServerName }
+		</a>
 		<div class="files-header">
 			<div class="files-header__title">
+				<img class="tool-world" src={ gameArt(f.GameType) } alt="" width="58" height="51"/>
 				<div>
 					<div class="files-header__name">
 						<h1 class="page__title" id="files-page-title" tabindex="-1">Files</h1>
@@ -281,7 +285,18 @@ func boolText(value bool) string {
 // a queued request keeps the element it targets.
 templ FileList(f FilesView) {
 	{{ query := f.ListQuery() }}
-	<div id="file-list" data-can-manage?={ f.CanManage } data-writable?={ f.writable() } hx-get={ "/fragments/files/" + f.ServerID + "?" + query } hx-include=".file-filters" hx-trigger="files-changed from:document" hx-swap="outerMorph" if len(f.Names) > 0 { data-names={ namesJSON(f.Names) } }>
+	<div
+		id="file-list"
+		data-can-manage?={ f.CanManage }
+		data-writable?={ f.writable() }
+		hx-get={ "/fragments/files/" + f.ServerID + "?" + query }
+		hx-include=".file-filters"
+		hx-trigger="files-changed from:document"
+		hx-swap="outerMorph"
+		if len(f.Names) > 0 {
+			data-names={ namesJSON(f.Names) }
+		}
+	>
 		// File changes send this back, so their response shows this folder.
 		<input type="hidden" id="file-list-state" name="list" value={ query }/>
 		<input type="hidden" id="file-list-revision" name="bindingRevision" value={ int64Text(f.BindingRevision) }/>

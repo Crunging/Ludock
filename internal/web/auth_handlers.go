@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/Crunging/Ludock/internal/api"
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/db"
@@ -15,6 +16,9 @@ import (
 const sessionMaxAge = 7 * 24 * 60 * 60
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
+	if isAPI(r) {
+		w.Header().Set(api.CSRFHeader, CSRFToken(token))
+	}
 	setCookie(w, r, auth.SessionCookie, "/", token, sessionMaxAge, http.SameSiteStrictMode)
 }
 
@@ -33,6 +37,9 @@ func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 // setCookie sets an HTTP-only cookie, secure behind external HTTPS. A
 // negative maxAge removes it.
 func setCookie(w http.ResponseWriter, r *http.Request, name, path, value string, maxAge int, site http.SameSite) {
+	if path != "/" && isAPI(r) {
+		path = api.Prefix + path
+	}
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: path, MaxAge: maxAge, HttpOnly: true, SameSite: site,
 		Secure: auth.IsExternalHTTPS(r)})
 }
@@ -73,6 +80,9 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, form views.LoginForm, err error) {
+	if s.reply(w, r, nil, err) {
+		return
+	}
 	status := http.StatusBadRequest
 	if public, ok := apperr.As(err); ok {
 		status = public.Status
@@ -96,6 +106,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var required *auth.CodeRequired
 	if errors.As(err, &required) {
 		setChallengeCookie(w, r, required.Token)
+		if s.reply(w, r, object{"twoFactorRequired": true}, nil) {
+			return
+		}
 		html(w)
 		views.LoginPage(views.LoginForm{Code: true, Next: form.Next}).Render(r.Context(), w)
 		return
@@ -104,8 +117,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.renderLogin(w, r, form, err)
 		return
 	}
-	setSessionCookie(w, r, principal.Token)
-	http.Redirect(w, r, form.Next, http.StatusSeeOther)
+	signedIn(w, r, principal, form.Next)
 }
 
 // loginCode is the second step of a two-factor sign-in.
@@ -126,8 +138,7 @@ func (s *Server) loginCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clearChallengeCookie(w, r)
-	setSessionCookie(w, r, principal.Token)
-	http.Redirect(w, r, form.Next, http.StatusSeeOther)
+	signedIn(w, r, principal, form.Next)
 }
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
@@ -154,8 +165,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		render(err)
 		return
 	}
-	setSessionCookie(w, r, principal.Token)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	signedIn(w, r, principal, "/")
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request, request *Request) {
@@ -170,6 +180,9 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, request *Request
 		return
 	}
 	clearSessionCookie(w, r)
+	if s.reply(w, r, nil, nil) {
+		return
+	}
 	w.Header().Set("Clear-Site-Data", `"cache", "cookies", "storage"`)
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }

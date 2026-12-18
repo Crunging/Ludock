@@ -15,8 +15,10 @@ as plain tar without Ludock.
 - Under `internal/`, start with `app/app.go` for wiring, `games/` for game
   rules, `servers/` for discovery, `jobs/` for durable operations and
   `docker/fakedocker/control.go` for fake Engine controls.
-- Follow requests from `internal/web/routes.go` to handlers, `views/*.templ`
-  and `assets/` in that package. After template edits run
+- In `internal/web/routes.go`, `endpoint` registers the same handler for
+  the panel and the CLI's `/api/v1` route. Find commands in
+  `internal/cli/cli.go` and the panel in `internal/web/views/` and
+  `internal/web/assets/`. After template edits run
   `go tool templ generate -path internal/web/views` and commit the output.
 - Use plain `rg` to find Go and template callers together. It skips generated
   views and vendored JS/CSS. Pass a file path or `--no-ignore-dot` to include them.
@@ -35,13 +37,20 @@ as plain tar without Ludock.
   `go tool staticcheck ./...` and `node scripts/test-go.mjs origin/main`
   for affected packages and their callers under `-race`. If a test reads
   files outside its package, include those inputs in the selector.
-- Run affected Playwright journeys for visible changes and the full suite
-  for shared UI changes.
+- Test a shared workflow once through the CLI (`node --test e2e/cli.test.mjs`).
+  When only the panel wiring needs coverage, use `submitTo` to check the
+  destination and fields. Keep live browser journeys for behavior such as
+  retaining a draft after an error or updating another tab. Tag journeys
+  that invoke the CLI with `@cli` so CI selects them for client changes.
+- From `e2e/`, run affected journeys for visible changes and `npm test`
+  (CLI and full panel suite) for shared UI changes. Use `npm run test:smoke`
+  for the CLI and key panel checks. For game integration changes, also run
+  `npm run test:games`. The fake games use shorter waits than real servers.
 - Keep the smallest test that catches a real regression. Name tests after
   behavior, e.g. `TestRestoreSpacePerDisk`. Extend an existing journey or
   table first. Exercise visible behavior through the binary. Use Go for
-  failures, races, permissions, captured formats and injected time. Keep
-  one slow journey per timed chain. Check the order of dangerous operations
+  failures, races, permissions and captured formats. Prefer a controlled
+  clock in Go for deadlines. Check the order of dangerous operations
   with traces like `internal/jobs/restore_order_test.go`.
 - Extend `TestMatchesRealDocker` for new Engine behavior. Replace game traces
   only with complete recordings from the Game parity workflow. Use the

@@ -193,7 +193,9 @@ func followRun(ctx context.Context, client *docker.Client, containerID string, r
 			}
 			stdout.End()
 			stderr.End()
-			options.Send("system", options.EndedMessage)
+			if options.EndedMessage != "" {
+				options.Send("system", options.EndedMessage)
+			}
 			return nil
 		}
 		if readErr != nil {

@@ -88,6 +88,13 @@ func (s *Server) activityPage(w http.ResponseWriter, r *http.Request, request *R
 			return
 		}
 	}
+	if isAPI(r) {
+		if !admin && r.URL.Query().Get("show") == views.ShowEverything {
+			err = apperr.New("ADMIN_REQUIRED", 403, "Only an administrator can read the audit log.")
+		}
+		s.reply(w, r, historyReply(h), err)
+		return
+	}
 	if err != nil {
 		h.Error = publicMessage(err)
 	}
@@ -128,6 +135,16 @@ func (s *Server) operationDetail(r *http.Request, request *Request) views.Operat
 
 func (s *Server) operationPage(w http.ResponseWriter, r *http.Request, request *Request) {
 	o := s.operationDetail(r, request)
+	if isAPI(r) {
+		if o.Error != "" {
+			s.fail(w, r, request, apperr.New("NOT_FOUND", 404, o.Error))
+			return
+		}
+		result := operationReply(o.Operation, o.Admin)
+		result["actor"], result["server"], result["canCancel"], result["cancelledBy"] = actorName(o.Actor), o.ServerName, o.CanCancel, actorName(o.CancelledBy)
+		writeJSON(w, 200, result)
+		return
+	}
 	status := http.StatusOK
 	if o.Error != "" {
 		status = http.StatusNotFound

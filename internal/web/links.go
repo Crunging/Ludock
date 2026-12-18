@@ -50,6 +50,9 @@ func (s *Server) linkPage(w http.ResponseWriter, r *http.Request) {
 // renderLink shows the form again with err, or the one neutral answer for
 // a link that doesn't work.
 func (s *Server) renderLink(w http.ResponseWriter, r *http.Request, form views.LinkForm, err error) {
+	if s.reply(w, r, nil, err) {
+		return
+	}
 	public, ok := apperr.As(err)
 	if !ok {
 		s.fail(w, r, nil, err)
@@ -74,7 +77,9 @@ func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 		s.renderLink(w, r, views.LinkForm{}, err)
 		return
 	}
-	if token != "" && subtle.ConstantTimeCompare([]byte(r.PostFormValue("link")), []byte(linkFormKey(token))) != 1 {
+	if isAPI(r) {
+		token = r.PostFormValue("token")
+	} else if token != "" && subtle.ConstantTimeCompare([]byte(r.PostFormValue("link")), []byte(linkFormKey(token))) != 1 {
 		s.renderLink(w, r, views.LinkForm{}, apperr.New("LINK_CHANGED", 409, "You opened another link in this browser. Open the link you want to use again."))
 		return
 	}
@@ -95,6 +100,9 @@ func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 	if errors.As(err, &required) {
 		clearLinkCookie(w, r)
 		setChallengeCookie(w, r, required.Token)
+		if s.reply(w, r, object{"twoFactorRequired": true}, nil) {
+			return
+		}
 		render(w, r, http.StatusOK, views.LoginPage(views.LoginForm{Code: true, PasswordSet: true}))
 		return
 	}
@@ -103,6 +111,5 @@ func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clearLinkCookie(w, r)
-	setSessionCookie(w, r, principal.Token)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	signedIn(w, r, principal, "/")
 }

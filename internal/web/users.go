@@ -49,7 +49,16 @@ func (s *Server) usersView(r *http.Request, request *Request) views.UsersView {
 }
 
 func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, request *Request) {
-	render(w, r, http.StatusOK, views.UsersPage(s.page(r, request, "Users"), s.usersView(r, request)))
+	v := s.usersView(r, request)
+	if isAPI(r) {
+		if v.Error != "" {
+			s.fail(w, r, request, apperr.New("USERS_UNAVAILABLE", 503, v.Error))
+			return
+		}
+		s.adminReply(w, r, request, usersReply(v))
+		return
+	}
+	render(w, r, http.StatusOK, views.UsersPage(s.page(r, request, "Users"), v))
 }
 
 // usersResult re-renders the users region with the outcome of a change.
@@ -57,6 +66,18 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, request *Requ
 func (s *Server) usersResult(w http.ResponseWriter, r *http.Request, request *Request, err error, notice string, change func(*views.UsersView)) {
 	// An account that is no longer an administrator is shown no list.
 	if s.adminRefused(w, r, request, err) {
+		return
+	}
+	if isAPI(r) {
+		if err != nil {
+			s.fail(w, r, request, err)
+			return
+		}
+		var v views.UsersView
+		if change != nil {
+			change(&v)
+		}
+		s.adminReply(w, r, request, accessResult(notice, v.Link))
 		return
 	}
 	u := s.usersView(r, request)
@@ -117,6 +138,16 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request, request *Req
 	}
 	if err != nil {
 		s.usersResult(w, r, request, err, "", draft)
+		return
+	}
+	if isAPI(r) {
+		var invite *views.LinkResult
+		if link != nil {
+			invite = linkView(r, user.Username, link)
+		}
+		data := accessResult("Created "+user.Username+".", invite)
+		data["id"], data["username"], data["role"] = user.ID, user.Username, user.Role
+		s.adminReply(w, r, request, data)
 		return
 	}
 	notice := "Created " + user.Username + ". Share servers with them from each server’s Sharing tab."

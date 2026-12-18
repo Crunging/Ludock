@@ -1,12 +1,12 @@
 # Ludock
 
-Ludock is a simple web panel for the Docker game servers you already run with
-Compose, Portainer, or the Docker CLI. It finds them by itself and knows games:
-who is online, saving before a stop, warning players before a restart, and
-checking that the game itself still answers. Your servers stay yours: Ludock
-never creates or edits them, and removing it leaves them as they were.
+Ludock gives you a web panel and a command line for the Docker game servers
+you already run with Compose, Portainer or Docker. It finds your games,
+shows who’s online, saves before a stop and warns players before a restart.
+Your servers stay yours. Ludock never creates servers or edits their
+definitions, and removing it leaves them as they were.
 
-![Ludock's server list with Minecraft, Factorio, and Valheim servers](./docs/screenshots/servers.png)
+![A Minecraft server’s status, players and resource history in Ludock](./docs/screenshots/overview.png)
 
 ## Quick start
 
@@ -27,11 +27,19 @@ You need Docker Engine 25 or later with Compose, on Linux (AMD64 or ARM64).
    set up alerts, and turns on nightly backups and automatic restarts in a click
    each.
 
-![The Finish setting up list above the server list](./docs/screenshots/setup.png)
+![Game servers and the Finish setting up checklist](./docs/screenshots/setup.png)
 
 Servers on [supported game images](./docs/REFERENCE.md#supported-games) appear
 by themselves; several were [checked on real servers](./docs/REFERENCE.md#checked-on-real-servers). For any other container, choose **Missing a server?** under the
 server list.
+
+The [command line](./docs/GUIDE.md#use-the-command-line) is included in the
+same image. Sign in with your Ludock account and list your servers.
+
+```sh
+docker compose exec ludock ludock login alex
+docker compose exec ludock ludock servers
+```
 
 ## What it does
 
@@ -61,17 +69,21 @@ server list.
 <details>
 <summary>More screenshots</summary>
 
-**Backups:** kept and recent backups of a server, ready to browse or restore.
+**Servers**
+
+![Minecraft, Factorio and Valheim in the server list](./docs/screenshots/servers.png)
+
+**Backups**
 
 ![A server's backups, one kept for good](./docs/screenshots/backups.png)
 
-**Files:** a server's data folders.
+**Files**
 
 ![The file browser showing a Minecraft server's folders](./docs/screenshots/files.png)
 
-**Sharing:** an invite link for a friend.
+**Sharing**
 
-![Sharing a server with an invite link](./docs/screenshots/sharing.png)
+![Choosing what a friend can do on a server](./docs/screenshots/sharing.png)
 
 </details>
 

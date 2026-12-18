@@ -13,7 +13,7 @@ for (const [name, game] of Object.entries(games)) {
     try {
       const dir = stack.env.LUDOCK_E2E_DIR;
       const context = await browser.newContext({ baseURL: stack.env.LUDOCK_E2E_URL, storageState: stack.env.LUDOCK_E2E_ADMIN_STATE });
-      const observer = observe(join(dir, "docker/docker.sock"), name);
+      const observer = observe(stack.env.LUDOCK_E2E_SOCKET, name);
       const file = info.outputPath(name + ".trace");
       const line = beginTrace(file, name);
       const bot = game.bot && {
@@ -28,7 +28,7 @@ for (const [name, game] of Object.entries(games)) {
           return who + ": " + message;
         },
       };
-      await record({ page: await context.newPage(), line, observer, bot, ready: async () => {},
+      await record({ page: await context.newPage(), line, observer, bot, ready: async () => {}, synchronousReplies: true,
         commandsBin: join(process.env.LUDOCK_E2E_BIN, "commands"), fixtureDir: join(dir, "docker") });
       await context.close();
       compare(file, name);

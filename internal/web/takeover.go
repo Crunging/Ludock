@@ -89,6 +89,9 @@ func (s *Server) takeOver(w http.ResponseWriter, r *http.Request, request *Reque
 		return
 	}
 	go s.App.Events.ServerListChanged(context.Background(), done.ToID)
+	if s.reply(w, r, object{"from": from, "to": done.ToID}, nil) {
+		return
+	}
 	w.Header().Set("HX-Trigger", "servers-changed")
 	if fromDetail(r) {
 		render(w, r, http.StatusOK, views.TakeOverOnPage(*done))

@@ -169,6 +169,7 @@ jobs:
       # The runner image already has Chromium's libraries. Installing them
       # with --with-deps adds an apt download that can stall for many minutes.
       - name: Start installing journey dependencies
+        if: matrix.project
         run: ../scripts/background.sh start install sh -c "npm ci --no-audit --no-fund && npx playwright install --only-shell chromium"
       - id: go
         working-directory: .
@@ -183,13 +184,21 @@ jobs:
           key: go-journeys-${{ github.sha }}
           restore-keys: go-journeys-
       - *setup-go
-      - run: ../scripts/background.sh wait install
-      - run: npx playwright test --project=${{ matrix.project }} --shard=${{ matrix.shard }} --workers=${{ matrix.workers }}
+      - if: matrix.project
+        run: ../scripts/background.sh wait install
+      - if: matrix.project == 'panel'
+        run: >-
+          ${{ matrix.cli && 'npm test --' || 'npx playwright test' }}
+          --workers=${{ matrix.workers }} ${{ matrix.grep }}
+      - if: matrix.project == 'game-parity'
+        run: npm run test:games -- --workers=${{ matrix.workers }}
+      - if: ${{ !matrix.project }}
+        run: node --test cli.test.mjs
       # Go marks the build results it uses, so dropping the rest keeps the
       # cache the size of one build instead of growing with every save.
-      - if: github.event_name == 'push' && matrix.part == 'quick 1/2'
+      - if: github.event_name == 'push' && matrix.project == 'panel'
         run: find ~/.cache/go-build -type f -mmin +90 -delete
-      - if: github.event_name == 'push' && matrix.part == 'quick 1/2'
+      - if: github.event_name == 'push' && matrix.project == 'panel'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -197,7 +206,7 @@ jobs:
             ~/go/pkg/mod
             /opt/hostedtoolcache/go/${{ steps.go.outputs.version }}
           key: go-journeys-${{ github.sha }}
-      - if: failure()
+      - if: failure() && matrix.project
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: journey-results-${{ matrix.project }}-${{ strategy.job-index }}

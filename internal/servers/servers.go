@@ -624,6 +624,9 @@ func (s *Service) verify(ctx context.Context, id string, expectedRevision int64,
 		return nil, err
 	}
 	observed, _, err := s.Observer.Inspect(ctx, logical.ContainerID)
+	if docker.IsNotFound(err) {
+		return nil, identity.ErrBindingUnavailable
+	}
 	if err != nil {
 		return nil, err
 	}

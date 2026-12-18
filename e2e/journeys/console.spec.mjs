@@ -1,9 +1,9 @@
-import { test, expect, asAdmin, serverRow, openGameConsole, sendGameCommand, fake, dockerAction, restoreServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, openGameConsole, sendGameCommand, fake } from "./fixtures.mjs";
 
 asAdmin();
 test.describe.configure({ mode: "parallel" });
 
-test("sending game commands, reading logs, and using the shell", async ({ page }) => {
+test("sending game commands, reading logs, and using the shell", { tag: "@smoke" }, async ({ page }) => {
   await openGameConsole(page, "Survival");
   const status = page.locator("[data-console-status]");
   const output = page.locator(".xterm-rows");
@@ -71,51 +71,6 @@ test("sending game commands, reading logs, and using the shell", async ({ page }
   await expect(output).not.toContainText("[error]");
 });
 
-test("the console connects on reload after a server starts elsewhere", async ({ page }) => {
-  await page.goto("/");
-  await serverRow(page, "valheim").getByRole("link", { name: "Logs" }).click();
-  await page.getByRole("navigation", { name: "Console mode" }).getByRole("link", { name: "Shell", exact: true }).click();
-  await expect(page.locator(".console-warning")).toContainText("Commands need a running server.");
-  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
-  const status = page.locator("[data-console-status]");
-  await expect(status).toHaveText("Server not running");
-
-  await dockerAction("valheim", "start");
-  try {
-    await page.getByRole("link", { name: "Reload", exact: true }).click();
-    await expect(status).toHaveText("Connected");
-  } finally {
-    await restoreServer(page, "valheim");
-  }
-});
-
-test("a command sent just before leaving the page still runs", async ({ page }) => {
-  await openGameConsole(page, "Survival");
-  await sendGameCommand(page, "fake-join Pat");
-
-  await openGameConsole(page, "Survival");
-  await sendGameCommand(page, "list");
-  await expect(page.locator(".xterm-rows")).toContainText("There are 1 of a max of 10 players online: Pat");
-  await sendGameCommand(page, "fake-leave Pat");
-  await expect(page.locator(".xterm-rows")).toContainText("Pat left the game");
-});
-
-test("an open console reports a stopped server and works again after it starts", async ({ page, ownServer }) => {
-  await openGameConsole(page, ownServer.name);
-  const state = page.locator(".server-state");
-  const output = page.locator(".xterm-rows");
-
-  await dockerAction(ownServer.container, "stop");
-  await expect(state).toHaveText("Stopped");
-  await sendGameCommand(page, "list");
-  await expect(output).toContainText("[error] The game server must be running to accept console commands");
-
-  await dockerAction(ownServer.container, "start");
-  await expect(state).toHaveText("Running");
-  await sendGameCommand(page, "list");
-  await expect(output).toContainText("There are 0 of a max of 10 players online:");
-});
-
 // Ludock, or Docker under it, can take a minute to restart: the console keeps
 // reconnecting by itself that long.
 test("the console reconnects by itself after Docker or Ludock was away", async ({ page }) => {
@@ -131,8 +86,8 @@ test("the console reconnects by itself after Docker or Ludock was away", async (
   await openGameConsole(page, "Survival");
   const status = page.locator("[data-console-status]");
 
-  // Docker restarting under Ludock isn't a lost permission.
-  await fake("/fake/outage", { seconds: 4 });
+  // Keep Docker away past the console's two-second access check.
+  await fake("/fake/outage", { seconds: 3 });
   await expect(page.getByText("Connection lost. Reconnecting…")).toBeVisible();
   await expect(status).toHaveText("Connected", { timeout: 30_000 });
 

@@ -23,6 +23,14 @@ func (s *Server) accountView(r *http.Request, request *Request) views.AccountVie
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request, request *Request) {
 	view := s.accountView(r, request)
+	if isAPI(r) {
+		if view.SessionsError != "" || view.Error != "" {
+			s.fail(w, r, request, apperr.New("ACCOUNT_UNAVAILABLE", 503, "Could not read your account."))
+			return
+		}
+		writeJSON(w, 200, accountReply(request, view))
+		return
+	}
 	switch {
 	case r.URL.Query().Get("changed") == "1":
 		view.Message = "Password changed. Other sessions have been signed out."
@@ -49,8 +57,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, request 
 		s.accountResult(w, r, request, err, nil)
 		return
 	}
-	setSessionCookie(w, r, principal.Token)
-	http.Redirect(w, r, "/account?changed=1", http.StatusSeeOther)
+	signedIn(w, r, principal, "/account?changed=1")
 }
 
 // revokeSession ends one of the account's sessions; ending this one signs
@@ -60,9 +67,15 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request, request *
 	if err == nil {
 		if current, _ := s.principal(r); current == nil {
 			clearSessionCookie(w, r)
+			if s.reply(w, r, nil, nil) {
+				return
+			}
 			s.loginRedirect(w, r)
 			return
 		}
+	}
+	if s.reply(w, r, nil, err) {
+		return
 	}
 	view := s.accountView(r, request)
 	if err != nil {
@@ -80,6 +93,9 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request, request *
 // accountResult renders the account page after a form post, with change
 // applied to its view. A 401 signs the browser out instead.
 func (s *Server) accountResult(w http.ResponseWriter, r *http.Request, request *Request, err error, change func(*views.AccountView)) {
+	if s.reply(w, r, nil, err) {
+		return
+	}
 	status := http.StatusOK
 	public, ok := apperr.As(err)
 	if err != nil {
@@ -104,6 +120,10 @@ func (s *Server) accountResult(w http.ResponseWriter, r *http.Request, request *
 
 func (s *Server) beginTwoFactor(w http.ResponseWriter, r *http.Request, request *Request) {
 	enrollment, err := s.Auth.BeginTwoFactor(r.Context(), request.Principal)
+	if isAPI(r) && err == nil {
+		writeJSON(w, 200, object{"secret": enrollment.Secret, "uri": enrollment.URI})
+		return
+	}
 	s.accountResult(w, r, request, err, func(view *views.AccountView) { view.TwoFactor.Enrollment = enrollment })
 }
 
@@ -125,6 +145,9 @@ func (s *Server) enableTwoFactor(w http.ResponseWriter, r *http.Request, request
 		return
 	}
 	setSessionCookie(w, r, principal.Token)
+	if s.reply(w, r, object{"recoveryCodes": codes}, nil) {
+		return
+	}
 	replaced := &Request{Principal: principal, Client: request.Client, CSRF: CSRFToken(principal.Token)}
 	s.accountResult(w, r, replaced, nil, func(view *views.AccountView) {
 		view.TwoFactor.RecoveryCodes = codes
@@ -138,6 +161,5 @@ func (s *Server) disableTwoFactor(w http.ResponseWriter, r *http.Request, reques
 		s.accountResult(w, r, request, err, nil)
 		return
 	}
-	setSessionCookie(w, r, principal.Token)
-	http.Redirect(w, r, "/account?two-factor=off", http.StatusSeeOther)
+	signedIn(w, r, principal, "/account?two-factor=off")
 }

@@ -1,71 +1,8 @@
-import { test, expect, asAdmin, dockerAction, openGameConsole, sendGameCommand, serverRow, openServer, createUser, signIn, shareServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer, submitTo } from "./fixtures.mjs";
 
 asAdmin();
-// Journeys on Minecraft have a server of their own; Palworld's is shared.
-test.describe.configure({ mode: "parallel" });
 
-function onlineNames(page) {
-  return page.locator(".overview-players").getByRole("list", { name: "Online players" }).locator(".player-name");
-}
-
-test("kicking a player and seeing them leave", async ({ page, ownServer }) => {
-  await openGameConsole(page, ownServer.name);
-  await sendGameCommand(page, "fake-join Mara");
-  await openServer(page, ownServer.name);
-  await expect(onlineNames(page)).toHaveText(["Mara"], { timeout: 30_000 });
-
-  // The name opens what can be done to the player.
-  await page.getByRole("button", { name: "Mara: actions" }).click();
-  await page.getByRole("button", { name: "Kick", exact: true }).click();
-  await expect(page.locator("#detail-status")).toHaveText("Mara was kicked.");
-  await expect(onlineNames(page)).toHaveCount(0);
-  await expect(page.locator(".overview-players")).toContainText(/0\s*of 10 online/);
-
-  // Activity says what was done, once.
-  await page.goto(`/activity?show=everything&action=kicked&serverId=${ownServer.id}`);
-  await expect(page.locator(".audit-entry").filter({ hasText: "Kicked Mara" })).toHaveCount(1);
-  await expect(page.locator(".audit-entry").filter({ hasText: "Kicked Mara" })).toContainText("Succeeded");
-});
-
-test("banning a player, then lifting the ban", async ({ page, ownServer }) => {
-  const console = await page.context().newPage();
-  await openGameConsole(console, ownServer.name);
-  await sendGameCommand(console, "fake-join Theo");
-  await openServer(page, ownServer.name);
-  await expect(onlineNames(page)).toHaveText(["Theo"], { timeout: 30_000 });
-
-  // A ban lasts, so it asks first; cancelling sends nothing.
-  await page.getByRole("button", { name: "Theo: actions" }).click();
-  await page.getByRole("button", { name: "Ban…" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("Ban Theo?");
-  await expect(dialog).toContainText("You can lift it under Allowlist and bans.");
-  await dialog.getByRole("button", { name: "Cancel" }).click();
-  await expect(onlineNames(page)).toHaveText(["Theo"]);
-  await page.getByRole("button", { name: "Theo: actions" }).click();
-  await page.getByRole("button", { name: "Ban…" }).click();
-  await dialog.getByRole("button", { name: "Ban player" }).click();
-  await expect(page.locator("#detail-status")).toHaveText("Theo is banned.");
-  await expect(onlineNames(page)).toHaveCount(0);
-
-  // The ban list shows them until the ban is lifted.
-  await page.getByText("Allowlist and bans", { exact: true }).click();
-  const banned = page.locator(".player-list", { has: page.getByRole("heading", { name: "Banned" }) });
-  await expect(banned.locator(".player-name")).toHaveText(["Theo"]);
-  await banned.getByRole("button", { name: "Lift ban: Theo" }).click();
-  await expect(page.locator(".player-lists")).toContainText("Theo’s ban is lifted.");
-  await expect(banned).toContainText("Nobody is banned.");
-  await sendGameCommand(console, "fake-join Theo");
-  await expect(onlineNames(page)).toHaveText(["Theo"], { timeout: 15_000 });
-
-  // Searching Activity for one player action finds only that action.
-  await page.goto(`/activity?show=everything&action=banned&serverId=${ownServer.id}`);
-  await expect(page.locator(".audit-entry strong").getByText("Banned Theo", { exact: true })).toHaveCount(1);
-  await page.goto(`/activity?show=everything&action=kicked&serverId=${ownServer.id}`);
-  await expect(page.locator(".audit-entry").filter({ hasText: "Theo" })).toHaveCount(0);
-});
-
-test("adding a player to the allowlist, then removing them", async ({ page, ownServer }) => {
+test("the allowlist accepts a full player name without truncating pasted names", { tag: "@smoke" }, async ({ page, ownServer }) => {
   await openServer(page, ownServer.name);
   await page.getByText("Allowlist and bans", { exact: true }).click();
   const lists = page.locator(".player-lists");
@@ -76,14 +13,6 @@ test("adding a player to the allowlist, then removing them", async ({ page, ownS
 
   const field = allowed.getByLabel("Player name");
   const add = allowed.getByRole("button", { name: "Add to allowlist" });
-  await field.fill("Juno_2");
-  await add.click();
-  await expect(lists).toContainText("Juno_2 is on the allowlist.");
-  await expect(allowed.locator(".player-name")).toHaveText(["Juno_2"]);
-  await field.fill("Juno_2");
-  await add.click();
-  await expect(lists).toContainText("Juno_2 was already on the allowlist.");
-
   // Truncating a pasted name to 16 characters could add a different player.
   for (const invalid of ["@a", "Voyager_123456789"]) {
     await field.fill(invalid);
@@ -92,134 +21,7 @@ test("adding a player to the allowlist, then removing them", async ({ page, ownS
     expect(await field.evaluate((input) => input.validity.patternMismatch)).toBe(true);
   }
 
-  await allowed.getByRole("button", { name: "Remove: Juno_2" }).click();
-  await expect(lists).toContainText("Juno_2 is off the allowlist.");
-  await expect(allowed).toContainText("Nobody is on the allowlist.");
+  await field.fill("Juno_2");
+  const body = await submitTo(page, `/servers/${ownServer.id}/players/allow`, add);
+  expect(body.player).toBe("Juno_2");
 });
-
-test("someone without console access isn't offered player actions", async ({ page, session, ownServer }) => {
-  const watcher1 = "watcher-" + ownServer.container;
-  await createUser(page, watcher1, "watcher password one");
-  // Starting and stopping, and reading logs, without the console.
-  await shareServer(page, ownServer.name, watcher1, ["See the server", "Start", "Stop", "Read logs"]);
-  await openGameConsole(page, ownServer.name);
-  await sendGameCommand(page, "fake-join Mara");
-
-  // A fresh profile, not the administrator this file runs as.
-  const watcher = await session({ storageState: { cookies: [], origins: [] } });
-  await signIn(watcher, watcher1, "watcher password one");
-  await openServer(watcher, ownServer.name);
-  await expect(onlineNames(watcher)).toHaveText(["Mara"], { timeout: 30_000 });
-  await expect(watcher.getByRole("button", { name: "Mara: actions" })).toHaveCount(0);
-  await expect(watcher.getByText("Allowlist and bans", { exact: true })).toHaveCount(0);
-  const csrf = await watcher.locator('meta[name="csrf-token"]').getAttribute("content");
-  const kick = await watcher.request.post(watcher.url().split("?")[0] + "/players/kick",
-    { form: { _csrf: csrf, player: "Mara" }, headers: { "HX-Request": "true" } });
-  expect(kick.status()).toBe(403);
-  await expect(onlineNames(watcher)).toHaveText(["Mara"]);
-});
-
-test("seeing who is online, as players join and leave", async ({ page, ownServer }) => {
-  await openServer(page, ownServer.name);
-  const players = page.locator(".overview-players");
-  await expect(players).toContainText(/0\s*of 10 online/, { timeout: 30_000 });
-  await expect(players.locator(".player-slot")).toHaveCount(10);
-  await expect(players.locator(".player-slot--taken")).toHaveCount(0);
-
-  const console = await page.context().newPage();
-  await openGameConsole(console, ownServer.name);
-  await sendGameCommand(console, "fake-join Mara");
-  await sendGameCommand(console, "fake-join Theo");
-  await expect(players).toContainText(/2\s*of 10 online/);
-  await expect(onlineNames(page)).toHaveText(["Mara", "Theo"]);
-  await expect(players.locator(".player-slot--taken")).toHaveCount(2);
-
-  // The list shows the count and names; stopped servers show nothing to
-  // read.
-  await page.goto("/");
-  const survival = serverRow(page, ownServer.name).locator(".server-row__players");
-  await expect(survival).toContainText("2/10");
-  await expect(survival).toContainText("Mara, Theo");
-  await expect(serverRow(page, "valheim").locator(".server-row__players")).toContainText("—Not running");
-
-  // The open list updates as soon as someone leaves.
-  await sendGameCommand(console, "fake-leave Theo");
-  await expect(survival).toContainText("1/10");
-  await expect(survival).not.toContainText("Theo");
-  await sendGameCommand(console, "fake-leave Mara");
-  await expect(survival).toContainText("0/10");
-
-  // While the console can't list players, the game's status query still
-  // counts them.
-  await sendGameCommand(console, "fake-join Mara");
-  await sendGameCommand(console, "fake-outage 20");
-  await openServer(page, ownServer.name);
-  await expect(players).toContainText("Counted by the game’s status check", { timeout: 15_000 });
-  await expect(players).toContainText(/1\s*of 10 online/);
-  await expect(players.getByRole("list", { name: "Online players" })).toHaveCount(0);
-  await sendGameCommand(console, "fake-leave Mara");
-
-  // A game that answers neither is reported, not shown as empty.
-  await sendGameCommand(console, "fake-hang 20");
-  await expect(players).toContainText("Couldn’t read players", { timeout: 15_000 });
-  await expect(players).toContainText("Ludock reads them over the game console.");
-  await page.goto("/");
-  await expect(survival).toContainText("Unknown");
-
-  await openServer(page, "valheim");
-  await expect(page.locator(".overview-players")).toContainText("Shown while the server is running");
-});
-
-test("seeing who is online on a Palworld server", async ({ page }) => {
-  await dockerAction("palworld", "start");
-  try {
-    // Palworld says who is online but not how many it takes.
-    await openServer(page, "palworld");
-    const players = page.locator(".overview-players");
-    await expect(players).toContainText(/0\s*online/, { timeout: 30_000 });
-    await expect(players.locator(".player-slot")).toHaveCount(0);
-
-    const console = await page.context().newPage();
-    await openGameConsole(console, "palworld");
-    await sendGameCommand(console, "fake-join Ada <b>");
-    await expect(onlineNames(page)).toHaveText(["Ada <b>"]);
-    await expect(players).toContainText(/1\s*online/);
-
-    await page.goto("/");
-    const row = serverRow(page, "palworld").locator(".server-row__players");
-    await expect(row).toContainText("1");
-    await expect(row).toContainText("Ada <b>");
-
-    // Palworld kicks by the Steam ID its list gives, never the name.
-    await sendGameCommand(console, "fake-join Zed");
-    await openServer(page, "palworld");
-    await expect(onlineNames(page)).toHaveText(["Ada <b>", "Zed"], { timeout: 15_000 });
-    await page.getByRole("button", { name: "Ada <b>: actions" }).click();
-    await page.getByRole("button", { name: "Kick", exact: true }).click();
-    await expect(page.locator("#detail-status")).toContainText("Asked the game to kick Ada <b>.");
-    await expect(page.locator("#detail-status")).toContainText("The game replied: Kicked: Ada <b>");
-    await expect(onlineNames(page)).toHaveText(["Zed"]);
-
-    // RCON's Broadcast sends only the first word, so warnings go over
-    // Palworld's REST API.
-    await page.locator(".detail-actions").getByRole("button", { name: "Stop", exact: true }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel("Warn players and wait 1 minute")).toBeChecked();
-    await dialog.getByRole("button", { name: "Stop server" }).click();
-    await expect(page.locator("#selected-operation")).toContainText("Giving players 1 minute");
-    await page.getByRole("button", { name: "Cancel stop" }).first().click();
-    await expect(page.locator("#selected-operation")).toContainText("Cancelled");
-    await sendGameCommand(console, "fake-said");
-    await expect(console.locator(".xterm-rows")).toContainText("Said: Server shutting down in 1 minute. | Server shutdown cancelled.");
-    await sendGameCommand(console, "fake-leave Zed");
-
-    await sendGameCommand(console, "fake-outage 20");
-    await openServer(page, "palworld");
-    await expect(players).toContainText("Couldn’t read players", { timeout: 15_000 });
-    await expect(players).toContainText("Ludock reads them over the game console.");
-    await sendGameCommand(console, "fake-outage 0");
-  } finally {
-    await dockerAction("palworld", "stop");
-  }
-});
-

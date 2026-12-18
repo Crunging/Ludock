@@ -56,6 +56,10 @@ type uploadResult struct {
 func (s *Server) fileUpload(w http.ResponseWriter, r *http.Request, request *Request) {
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if kind != "application/octet-stream" {
+		if isAPI(r) {
+			apiFailure(w, apperr.New("UNSUPPORTED_MEDIA_TYPE", 415, "Use application/octet-stream."))
+			return
+		}
 		http.Error(w, "Uploads must use application/octet-stream", http.StatusUnsupportedMediaType)
 		return
 	}

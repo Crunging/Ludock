@@ -310,6 +310,14 @@ func TestArchiveAccessNeedsAnAdministrator(t *testing.T) {
 	if !strings.Contains(storage(), link) {
 		t.Fatal(storage())
 	}
+	for _, path := range []string{"/api/v1/servers/" + p.server, "/api/v1/servers/" + p.server + "/backups"} {
+		if response := p.do("GET", path, p.admin, nil, nil); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), p.server) && !strings.Contains(response.Body.String(), id) {
+			t.Fatal(path, response.Code, response.Body.String())
+		}
+		if response := p.do("GET", path, operator, nil, nil); response.Code < 400 || strings.Contains(response.Body.String(), id) {
+			t.Fatal(path, response.Code, response.Body.String())
+		}
+	}
 	// Opened from there, its page says once that it was removed, not that
 	// Docker can't find it, shows nothing of the monitoring that no longer
 	// checks it, and its Update tab says why it can't be updated.

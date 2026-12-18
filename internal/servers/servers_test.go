@@ -364,6 +364,11 @@ func TestVerifyRejectsReplacedContainer(t *testing.T) {
 	if _, err := s.VerifyAuthorized(ctx, admin, server.ID, authz.ServerStop, server.BindingRevision+5); !apperr.Is(err, "SERVER_BINDING_CHANGED") {
 		t.Fatal(err)
 	}
+	// Docker can remove the old container before discovery sees its replacement.
+	engine.RemoveContainer(id)
+	if _, err := s.VerifyAuthorized(ctx, admin, server.ID, authz.ServerView, -1); !apperr.Is(err, "SERVER_BINDING_UNAVAILABLE") {
+		t.Fatal(err)
+	}
 }
 
 func TestSnapshotDuringDockerOutage(t *testing.T) {

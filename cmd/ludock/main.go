@@ -1,4 +1,4 @@
-// Command ludock runs the Ludock web panel and its helper subcommands.
+// Command ludock serves the panel, controls it remotely and runs its helpers.
 package main
 
 import (
@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Crunging/Ludock/internal/identity"
-	"github.com/Crunging/Ludock/internal/selfupdate"
 	"net"
 	"net/http"
 	"os"
@@ -21,16 +19,22 @@ import (
 	"github.com/Crunging/Ludock/internal/app"
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/auth"
+	"github.com/Crunging/Ludock/internal/cli"
 	"github.com/Crunging/Ludock/internal/config"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/helper"
+	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/logging"
+	"github.com/Crunging/Ludock/internal/selfupdate"
 	"github.com/Crunging/Ludock/internal/web"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".
 var version = "dev"
+
+// Set at link time only for the disposable fake game comparisons.
+var fakeGameParity string
 
 var log = logging.New("server")
 
@@ -57,8 +61,9 @@ func main() {
 	case "version", "--version":
 		fmt.Println(version)
 	default:
-		fmt.Fprintf(os.Stderr, "Usage: ludock [serve|recover <username>|restore-data <file>|healthcheck|helper …|self-update …|version]\n")
-		code = 2
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		code = cli.Main(ctx, os.Args[1:])
+		cancel()
 	}
 	os.Exit(code)
 }
@@ -126,6 +131,11 @@ func serve() int {
 		return 1
 	}
 	services := app.New(cfg, database, setup)
+	if fakeGameParity == "true" {
+		// Leave time to observe the warning. The fake games save synchronously.
+		services.Jobs.WarningLead = 5 * time.Second
+		services.Jobs.SaveSettle = time.Millisecond
+	}
 	services.SelfUpdate.Version, services.SelfUpdate.PutBack = version, putBack
 	accounts := services.Auth
 	server := &web.Server{App: services, DB: database, Auth: accounts, ClientIP: services.ClientIP, Docker: services.Docker.Ping, Version: version}

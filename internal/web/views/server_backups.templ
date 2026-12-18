@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Crunging/Ludock/internal/api"
 	"github.com/Crunging/Ludock/internal/backups"
 	"github.com/Crunging/Ludock/internal/helper"
 	"github.com/Crunging/Ludock/internal/ops"
@@ -202,7 +203,8 @@ templ CreateBackupButton(serverID, serverName string, revision int64, ready bool
 		class="primary-btn"
 		type="button"
 		disabled?={ !ready }
-		hx-post={ "/servers/" + serverID + "/backups" }
+		hx-post={ api.Backup.Path(serverID, "") }
+		data-command={ jobCommand(api.Backup, serverID) }
 		hx-vals={ bindingValues(revision) }
 		hx-target="#detail-status"
 		hx-confirm={ "Back up " + serverName + "?" }
@@ -403,7 +405,8 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 								class="action-menu__action"
 								type="button"
 								disabled?={ b.Busy }
-								hx-post={ "/servers/" + b.ServerID + "/backups/" + backup.ID + "/check" }
+								hx-post={ api.CheckBackup.Path(b.ServerID, backup.ID) }
+								data-command={ jobCommand(api.CheckBackup, b.ServerID, backup.ID) }
 								hx-target="#detail-status"
 								hx-confirm="Check this backup?"
 								data-confirm-detail="Ludock reads the whole archive without stopping the game. Until the check finishes, monitoring and controls for this server pause and other backups wait."
@@ -462,18 +465,21 @@ templ backupRow(b BackupsView, backup backups.Backup) {
 	</tr>
 }
 
-templ backupCheckResult(check *ops.Job, id string) {
+func BackupCheckLabel(check *ops.Job, id string) string {
 	switch {
-		case check.Status == ops.Failed:
-			Check failed
-		case check.Status == ops.Interrupted:
-			Check interrupted
-		case check.Result.CheckedCopyID == id:
-			Second copy passed
-		default:
-			Check passed
+	case check.Status == ops.Failed:
+		return "Check failed"
+	case check.Status == ops.Interrupted:
+		return "Check interrupted"
+	case check.Result.CheckedCopyID == id:
+		return "Second copy passed"
+	default:
+		return "Check passed"
 	}
-	{ " " }@Time(check.UpdatedAt, "plain", "")
+}
+
+templ backupCheckResult(check *ops.Job, id string) {
+	{ BackupCheckLabel(check, id) }{ " " }@Time(check.UpdatedAt, "plain", "")
 }
 
 templ copyState(backup backups.Backup) {
@@ -536,7 +542,7 @@ templ KeepForm(b BackupsView) {
 
 templ RestoreForm(b BackupsView) {
 	{{ moved := b.Fits[b.Restore.ID].Moved }}
-	<form class="danger-panel stack-form" hx-post={ "/servers/" + b.ServerID + "/restores" } hx-target="#restore-status">
+	<form class="danger-panel stack-form" hx-post={ api.Restore.Path(b.ServerID, "") } data-command={ jobCommand(api.Restore, b.ServerID, b.Restore.ID) } hx-target="#restore-status">
 		<h3>Restore backup from @Time(b.Restore.CreatedAt, "", "")</h3>
 		if moved {
 			<p class="restore-moved"><strong>This backup was taken when the server’s data lived somewhere else.</strong> Restoring it replaces the game data in { rootList(b.Restore.Roots) } where the server keeps it now.</p>
@@ -566,6 +572,7 @@ templ RestoreForm(b BackupsView) {
 		<input type="hidden" name="bindingRevision" value={ int64Text(b.BindingRevision) }/>
 		@warnPlayers(b.PlayerWarning)
 		@RestoreConfirmation(b.ServerName)
+		@commandLine(false)
 		<div id="restore-status" aria-live="polite"></div>
 		<div class="inline-actions">
 			<button class="secondary-btn secondary-btn--danger" type="submit" data-busy-label="Working…">Restore game data</button>

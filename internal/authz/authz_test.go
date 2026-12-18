@@ -333,3 +333,28 @@ func TestSharingListsLevelsAndAudits(t *testing.T) {
 		t.Fatalf("audits = %d", audits)
 	}
 }
+
+// A custom choice includes seeing the server and reading files it changes;
+// values the form never offers pass through, to be refused when saved.
+func TestShareCapabilitiesNormalize(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		level  Level
+		custom []string
+		want   []Capability
+		ok     bool
+	}{
+		{LevelSee, []string{"console.shell"}, []Capability{ServerView}, true},
+		{LevelCustom, []string{"files.write"}, []Capability{ServerView, FilesRead, FilesWrite}, true},
+		{LevelCustom, []string{"console.shell"}, []Capability{ServerView, ConsoleShell}, true},
+		{LevelCustom, []string{"bogus"}, []Capability{ServerView, "bogus"}, true},
+		{LevelCustom, nil, nil, false},
+		{"admin", nil, nil, false},
+		{LevelNone, nil, nil, false},
+	} {
+		got, ok := ShareCapabilities(c.level, c.custom)
+		if ok != c.ok || !slices.Equal(got, c.want) {
+			t.Fatal(c.level, c.custom, got, ok)
+		}
+	}
+}

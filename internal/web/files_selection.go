@@ -6,6 +6,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/Crunging/Ludock/internal/app"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/files"
 	"github.com/Crunging/Ludock/internal/web/views"
@@ -14,7 +15,7 @@ import (
 // moveView lists the folders of the move dialog's current folder. The
 // selected entries are left out of their own folder, since nothing moves
 // into itself.
-func (s *Server) moveView(action *serverAction, m *views.FileMove) {
+func (s *Server) moveView(action *app.ServerAction, m *views.FileMove) {
 	m.ServerName = action.Container.DisplayName
 	if index := slices.IndexFunc(action.Container.FileRoots, func(root files.Root) bool { return root.ID == m.Root.ID }); index >= 0 {
 		m.Root = action.Container.FileRoots[index]

@@ -19,7 +19,7 @@ type SharingView struct {
 	// ControlsHost: the container can control the host.
 	ControlsHost      bool
 	HostAccessUnknown bool
-	Shares               []authz.Share
+	Shares            []authz.Share
 	// People are enabled members it isn't shared with yet.
 	People        []db.User
 	Error, Notice string
@@ -51,37 +51,6 @@ var capabilityLabels = []struct {
 }{{authz.ServerView, "See the server"}, {authz.ServerStart, "Start"}, {authz.ServerStop, "Stop"}, {authz.ServerRestart, "Restart"},
 	{authz.LogsRead, "Read logs"}, {authz.ConsoleExecute, "Send console commands"}, {authz.FilesRead, "Read and download files"},
 	{authz.FilesWrite, "Change files"}, {authz.BackupsCreate, "Create backups"}, {authz.SchedulesManage, "Set up their own schedules"}}
-
-// ShareCapabilities reads a submitted level, or a custom choice of
-// capabilities. Seeing the server comes with any of them, and changing files
-// with reading them. ok is false for a level the form doesn't offer.
-func ShareCapabilities(level authz.Level, custom []string) (capabilities []authz.Capability, ok bool) {
-	if level != authz.LevelCustom {
-		return level.Capabilities(), slices.Contains(authz.Levels, level)
-	}
-	selected := map[authz.Capability]bool{}
-	for _, value := range custom {
-		selected[authz.Capability(value)] = true
-	}
-	if len(selected) > 0 {
-		selected[authz.ServerView] = true
-	}
-	if selected[authz.FilesWrite] {
-		selected[authz.FilesRead] = true
-	}
-	for _, capability := range authz.All {
-		if selected[capability] {
-			capabilities = append(capabilities, capability)
-		}
-	}
-	// Anything else is refused when saved.
-	for value := range selected {
-		if !slices.Contains(capabilities, value) {
-			capabilities = append(capabilities, value)
-		}
-	}
-	return capabilities, len(capabilities) > 0
-}
 
 func (v SharingView) draftLevel() authz.Level {
 	if v.DraftLevel == "" {
@@ -154,6 +123,7 @@ templ SharingContent(v SharingView) {
 templ shareRow(v SharingView, share authz.Share) {
 	<li class="share-row">
 		<div class="share-row__who">
+			<span class="avatar" aria-hidden="true">{ initial(share.Username) }</span>
 			<strong>{ share.Username }</strong>
 			if share.Disabled {
 				<span class="user-row__disabled">Disabled</span>

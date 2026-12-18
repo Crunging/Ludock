@@ -8,9 +8,9 @@ import (
 )
 
 type ConsoleView struct {
-	ServerID, ServerName string
-	State                string
-	Status               Status
+	ServerID, ServerName, GameType string
+	State                          string
+	Status                         Status
 	// Mode is logs, game, or shell; Modes are those the viewer may open.
 	Mode  string
 	Modes []string
@@ -20,10 +20,10 @@ type ConsoleView struct {
 	BindingActive bool
 	// Unavailable says why the console can't connect while !BindingActive.
 	Unavailable string
-	Placeholder   string
-	Quick         []games.QuickCommand
-	CanStart      bool
-	CanStop       bool
+	Placeholder string
+	Quick       []games.QuickCommand
+	CanStart    bool
+	CanStop     bool
 }
 
 var modeLabels = map[string]string{"logs": "Logs", "game": "Console", "shell": "Shell"}
@@ -62,7 +62,10 @@ templ ConsolePage(page Page, c ConsoleView) {
 		<div class="console-wrapper" data-console={ c.Socket } data-console-mode={ c.Mode } data-running?={ c.Running }>
 			<div class="console-header">
 				<div class="console-header__title">
-					<a class="console-header__back" href={ templ.SafeURL("/servers/" + c.ServerID) } title="Back to server details" aria-label="Back to server details" id="btn-console-back"><span aria-hidden="true">←</span></a>
+					<a class="console-header__back" href={ templ.SafeURL("/servers/" + c.ServerID) } title="Back to server details" aria-label="Back to server details" id="btn-console-back">
+						@icon("Back")
+					</a>
+					<img class="tool-world" src={ gameArt(c.GameType) } alt="" width="58" height="51"/>
 					<div>
 						<div class="console-header__name">
 							<h1>{ c.ServerName }</h1>
@@ -95,7 +98,7 @@ templ ConsolePage(page Page, c ConsoleView) {
 					<div class="connection-status connection-status--disconnected" role="status" data-console-status>
 						@Pip("attention")
 						<span>
-							switch {
+							switch  {
 								case c.Socket != "":
 									Connecting…
 								case !c.BindingActive:
@@ -111,7 +114,7 @@ templ ConsolePage(page Page, c ConsoleView) {
 			</div>
 			<div class={ "console-terminal", templ.KV("console-terminal--blocked", !c.allowed()) } id="console-output" aria-label="Console output" tabindex="0" data-console-terminal></div>
 			<div class="console-recovery console-recovery--error" role="alert" data-console-error hidden></div>
-			switch {
+			switch  {
 				case !c.BindingActive:
 					<div class="console-warning" role="alert">
 						{ c.Unavailable }
@@ -121,7 +124,7 @@ templ ConsolePage(page Page, c ConsoleView) {
 					<div class="console-warning" role="alert">You can’t use this server’s console or logs.</div>
 				case c.Mode == "logs":
 					<div class="console-warning">
-						Read-only: the latest 500 lines the server printed, with timestamps.<span data-console-paused-note hidden> Live display is paused.</span>
+						Read-only: the latest 500 lines the server printed, with timestamps.<span data-console-paused-note hidden>Live display is paused.</span>
 					</div>
 				default:
 					<div class="console-warning">

@@ -15,7 +15,6 @@ import (
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/backups"
 	"github.com/Crunging/Ludock/internal/db"
-	"github.com/Crunging/Ludock/internal/jobs"
 	"github.com/Crunging/Ludock/internal/ops"
 	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/web/views"
@@ -38,7 +37,7 @@ func (s *Server) backupsView(r *http.Request, request *Request, d *views.ServerD
 	}
 	// The live header links to progress while browsing. Dismissing the full
 	// progress panel would take the reader out of the folder.
-	if id := r.URL.Query().Get("browse"); id != "" && b.Admin && b.CanRead {
+	if id := r.URL.Query().Get("browse"); id != "" && !isAPI(r) && b.Admin && b.CanRead {
 		b.Browse = s.backupBrowser(r, view.ID, id, s.archiveAccess(r.Context(), request, view.ID))
 		b.Browse.DataActions = b.DataActions
 		b.Browse.PlayerWarning = b.PlayerWarning
@@ -175,7 +174,7 @@ func (s *Server) backupList(w http.ResponseWriter, r *http.Request, request *Req
 		s.fail(w, r, request, err)
 		return
 	}
-	if shown := r.URL.Query().Get("archives"); shown != "" && s.sameBackups(r.Context(), id, shown) {
+	if shown := r.URL.Query().Get("archives"); !isAPI(r) && shown != "" && s.sameBackups(r.Context(), id, shown) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -185,6 +184,10 @@ func (s *Server) backupList(w http.ResponseWriter, r *http.Request, request *Req
 		return
 	}
 	b := s.backupsView(r, request, d)
+	if isAPI(r) {
+		s.archivesReply(w, r, request, b)
+		return
+	}
 	render(w, r, http.StatusOK, views.BackupList(b))
 }
 
@@ -218,101 +221,16 @@ func (s *Server) backupPreflight(w http.ResponseWriter, r *http.Request, request
 		}
 		view.Error = publicMessage(err)
 	}
-	render(w, r, http.StatusOK, views.BackupReadiness(view))
-}
-
-func (s *Server) createBackup(w http.ResponseWriter, r *http.Request, request *Request) {
-	resolved, user := s.confirmedServer(w, r, request, authz.BackupsCreate)
-	if resolved == nil {
-		return
-	}
-	// The --rm refusal comes first: adding a data folder wouldn't lift it.
-	if problem := s.App.Backups.KnownProblem(resolved.Logical.ID, resolved.Logical.BindingRevision, &resolved.Container); problem != nil {
-		s.fail(w, r, request, problem)
-		return
-	}
-	var input map[string]any
-	if warnRequested(r, resolved.Container) {
-		input = map[string]any{jobs.WarnInput: true}
-	}
-	s.enqueue(w, r, request, resolved, user, ops.KindBackup, input)
-}
-
-func (s *Server) restoreBackup(w http.ResponseWriter, r *http.Request, request *Request) {
-	id := r.PathValue("id")
-	resolved, user := s.confirmedServer(w, r, request, authz.BackupsRestore)
-	if resolved == nil {
-		return
-	}
-	backupID := r.PostFormValue("backupId")
-	backup, err := s.App.Backups.Get(r.Context(), id, backupID)
-	if err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	input, err := restoreItemInput(backup, r.PostFormValue("root"), r.PostFormValue("item"))
-	if err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	problem := s.App.Backups.KnownProblem(id, resolved.Logical.BindingRevision, &resolved.Container)
-	if problem != nil && problem != backups.ErrNoRoots && (input == nil || r.PostFormValue("createBackup") == "true" || problem != resolved.Container.FolderProblem) {
-		s.fail(w, r, request, problem)
-		return
-	}
-	fit := backups.FitFor(backup, resolved)
-	if fit.Refusal != "" {
-		s.fail(w, r, request, apperr.New("BACKUP_FOLDERS_DIFFER", http.StatusConflict, fit.Refusal))
-		return
-	}
-	if fit.Moved && r.PostFormValue(jobs.MovedInput) != "true" {
-		s.fail(w, r, request, apperr.New("CONFIRMATION_REQUIRED", http.StatusBadRequest,
-			"This backup was taken when the server’s data lived somewhere else. Reload the page and confirm the restore again."))
-		return
-	}
-	// A whole restore is confirmed by typing the server's name; one item, in
-	// the confirmation dialog, which can ask for a backup first.
-	if input == nil {
-		confirmation := r.PostFormValue("confirmation")
-		if name := resolved.Container.DisplayName; confirmation != name {
-			if renamed(r, confirmation, name) {
-				render(w, r, http.StatusBadRequest, views.Renamed(name, "#restore-confirmation", views.RestoreConfirmation(name)))
-				return
-			}
-			s.fail(w, r, request, apperr.New("CONFIRMATION_REQUIRED", 400, "Type the server name to confirm the restore"))
+	if isAPI(r) {
+		if err != nil {
+			s.fail(w, r, request, err)
 			return
 		}
-		input = map[string]any{"confirmation": confirmation, jobs.ConfirmedInput: true}
-	} else if r.PostFormValue("createBackup") == "true" {
-		input["createBackup"] = true
-	}
-	input["backupId"] = backupID
-	if warnRequested(r, resolved.Container) {
-		input[jobs.WarnInput] = true
-	}
-	if fit.Moved {
-		input[jobs.MovedInput] = true
-	}
-	s.enqueue(w, r, request, resolved, user, ops.KindRestore, input)
-}
-
-func (s *Server) checkBackup(w http.ResponseWriter, r *http.Request, request *Request) {
-	ctx := r.Context()
-	id := r.PathValue("id")
-	user := request.User()
-	logical, err := s.App.Authz.Assert(ctx, user, id, authz.BackupsRead)
-	if err != nil {
-		s.fail(w, r, request, err)
+		p := view.Preflight
+		writeJSON(w, 200, object{"ready": p.Ready, "issues": backupIssues(p.Issues), "checkedAt": p.CheckedAt, "bindingRevision": view.BindingRevision})
 		return
 	}
-	backup, err := s.App.Backups.Get(ctx, id, r.PathValue("backup"))
-	if err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	// The archive belongs to the logical server even after its container is gone.
-	s.enqueue(w, r, request, &servers.Context{Logical: logical}, user, ops.KindBackupCheck,
-		map[string]any{"backupId": backup.ID, "backupCreatedAt": backup.CreatedAt})
+	render(w, r, http.StatusOK, views.BackupReadiness(view))
 }
 
 func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, request *Request) {
@@ -346,6 +264,9 @@ func (s *Server) deleteBackup(w http.ResponseWriter, r *http.Request, request *R
 // no row from before the change stays on screen after the notice.
 func (s *Server) backupOutcome(w http.ResponseWriter, r *http.Request, request *Request, id, message string) {
 	go s.App.Events.Changed(context.Background(), id)
+	if s.reply(w, r, object{"message": message}, nil) {
+		return
+	}
 	d, err := s.detail(r, request, id, "backups", servers.SnapshotOptions{})
 	if err != nil {
 		w.Header().Set("HX-Trigger", "backups-changed, servers-changed")
@@ -369,6 +290,9 @@ func (s *Server) keepBackup(w http.ResponseWriter, r *http.Request, request *Req
 	}
 	s.audit(r, request, "backup.kept", id, map[string]any{"backupId": backupID})
 	go s.App.Events.Changed(context.Background(), id)
+	if s.reply(w, r, nil, nil) {
+		return
+	}
 	showInPage(w, "/servers/"+id+"?tab=backups")
 }
 
@@ -401,6 +325,9 @@ func (s *Server) retryBackupCopy(w http.ResponseWriter, r *http.Request, request
 	}
 	if queued {
 		s.audit(r, request, "backup.copy_retry", id, map[string]any{"backupId": backupID})
+	}
+	if s.reply(w, r, object{"queued": queued}, nil) {
+		return
 	}
 	s.backupList(w, r, request)
 }
@@ -447,29 +374,4 @@ func (s *Server) backupFilename(ctx context.Context, serverID, backupID string) 
 	// A display name may hold a path separator, which browsers cut at.
 	name := strings.NewReplacer("/", "-", "\\", "-").Replace(logical.DisplayName)
 	return name + "-backup-" + time.UnixMilli(backup.CreatedAt).UTC().Format("20060102-150405") + ".tar"
-}
-
-// undoRestore finishes undoing a server's restores that stopped partway. It
-// warns players whenever the game can, since another manager may have
-// started the server.
-func (s *Server) undoRestore(w http.ResponseWriter, r *http.Request, request *Request) {
-	resolved, user, err := s.resolveFresh(r, request, r.PathValue("id"), authz.BackupsRestore)
-	if err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	var input map[string]any
-	if warnOffer(resolved.Container) {
-		input = map[string]any{jobs.WarnInput: true}
-	}
-	if fromDetail(r) {
-		s.enqueue(w, r, request, resolved, user, ops.KindUndoRestore, input)
-		return
-	}
-	if _, err := s.queue(r, request, resolved, user, ops.KindUndoRestore, input); err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	w.Header().Set("HX-Trigger", "servers-changed")
-	render(w, r, http.StatusOK, views.Alert("success", "Undoing the restore of "+resolved.Container.DisplayName+". Its Activity shows how it goes."))
 }

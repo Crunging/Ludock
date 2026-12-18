@@ -5,6 +5,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
 
@@ -27,6 +28,29 @@ async function waitFor(check, what) {
     }
   }
   throw new Error(`timed out waiting for ${what}`);
+}
+
+// Give the running demo games an hour of samples without waiting an hour.
+function demoHistory() {
+  const db = new DatabaseSync(join(dir, "data", "ludock.db"));
+  try {
+    const minute = Math.floor(Date.now() / 60_000);
+    const insert = db.prepare("INSERT OR REPLACE INTO resource_samples(server_id, at, cpu, memory) VALUES(?, ?, ?, ?)");
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.exec("BEGIN IMMEDIATE");
+    for (const { id, display_name } of db.prepare("SELECT id, display_name FROM logical_servers").all()) {
+      if (display_name === "Factorio weekend") continue;
+      const scale = display_name === "Valheim co-op" ? 0.65 : 1;
+      for (let i = 0; i < 60; i++) {
+        const cpu = 2200 + 700 * Math.sin(i * scale * 1.76) + 400 * Math.cos(i / 5) + (i % 7 === 3 ? 1050 : 0);
+        const memory = 1750000 - i * 7300 + (7 - i % 8) * 13100;
+        insert.run(id, (minute - i) * 60_000, Math.round(cpu * scale), Math.round(memory * scale));
+      }
+    }
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
 }
 
 const children = [];
@@ -65,10 +89,18 @@ try {
   await page.getByLabel("Public address").fill("play.example.com");
   await Promise.all([page.waitForResponse("**/settings/connection"), page.getByRole("button", { name: "Save address" }).click()]);
 
-  // The first page after setup: what's left to do, then the servers.
+  demoHistory();
   await page.goto("/");
   await page.locator(".checklist li").first().waitFor();
   await shot("setup.png");
+
+  // The everyday server list, once the setup list is done.
+  await page.goto("/");
+  for (let item = page.locator(".checklist li"); await item.count(); ) {
+    await item.first().getByRole("button", { name: "Dismiss" }).click();
+    await page.waitForTimeout(300);
+  }
+  await shot("servers.png");
 
   const minecraft = "Friends’ survival world";
   const openServer = async (tab, name = minecraft) => {
@@ -76,6 +108,12 @@ try {
     await page.getByRole("link", { name, exact: true }).click();
     if (tab) await page.locator(".section-tabs").getByRole("link", { name: tab }).click();
   };
+  await openServer();
+  await page.setViewportSize({ width: 1350, height: 1100 });
+  await page.locator(".player-names").first().waitFor();
+  await shot("overview.png");
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   const backUp = async () => {
     await page.locator("#create-backup").click();
     // Demo players are online; the screenshots needn't wait out their warning.
@@ -111,21 +149,15 @@ try {
   await page.getByText("server.properties").waitFor();
   await shot("files.png");
 
-  // Sharing with a friend who has no account yet.
+  // Show Theo’s access without publishing the one-time link.
   await openServer("Sharing");
   const share = page.locator("form.share-form");
   await share.getByLabel("Their username").fill("Theo");
   await share.getByRole("button", { name: "Share" }).click();
   await page.getByRole("region", { name: "Invite link for Theo" }).waitFor();
+  await openServer("Sharing");
   await shot("sharing.png");
 
-  // The everyday server list, once the setup list is done.
-  await page.goto("/");
-  for (let item = page.locator(".checklist li"); await item.count(); ) {
-    await item.first().getByRole("button", { name: "Dismiss" }).click();
-    await page.waitForTimeout(300);
-  }
-  await shot("servers.png");
   await browser.close();
 } finally {
   for (const child of children.reverse()) child.kill("SIGTERM");

@@ -71,7 +71,7 @@ func NameList(names []string) string {
 	return text
 }
 
-func checklistTitle(key string) string {
+func ChecklistTitle(key string) string {
 	return map[string]string{
 		ChecklistAlerts:    "Get alerts",
 		ChecklistBackups:   "Back up your servers",
@@ -297,7 +297,7 @@ func Checklist(v ChecklistView) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var10 string
-				templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(checklistTitle(item.Key))
+				templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(ChecklistTitle(item.Key))
 				if templ_7745c5c3_Err != nil {
 					return templ.Error{Err: templ_7745c5c3_Err, FileName: `checklist.templ`, Line: 146, Col: 41}
 				}
@@ -339,7 +339,7 @@ func Checklist(v ChecklistView) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var12 string
-				templ_7745c5c3_Var12, templ_7745c5c3_Err = templruntime.NewAttributeExpression("Dismiss: " + checklistTitle(item.Key)).Resolve(ctx)
+				templ_7745c5c3_Var12, templ_7745c5c3_Err = templruntime.NewAttributeExpression("Dismiss: " + ChecklistTitle(item.Key)).Resolve(ctx)
 				if templ_7745c5c3_Err != nil {
 					return templ.Error{Err: templ_7745c5c3_Err, FileName: `checklist.templ`, Line: 153, Col: 190}
 				}

@@ -71,6 +71,10 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, request *R
 		view.Notifications = append(view.Notifications, views.NotificationDestinationView{Configuration: configuration,
 			Health: healths[configuration.Destination], Open: r.URL.Query().Get("destination") == string(configuration.Destination)})
 	}
+	if isAPI(r) {
+		s.adminReply(w, r, request, settingsReply(view))
+		return
+	}
 	render(w, r, http.StatusOK, views.SettingsPage(s.page(r, request, "Settings"), view))
 }
 
@@ -145,6 +149,9 @@ func (s *Server) saveConnection(w http.ResponseWriter, r *http.Request, request 
 			c.Notice = "Server address saved."
 		}
 	}
+	if s.reply(w, r, nil, err) {
+		return
+	}
 	render(w, r, status, views.ConnectionForm(c))
 }
 
@@ -167,6 +174,10 @@ func (s *Server) checkLudock(w http.ResponseWriter, r *http.Request, request *Re
 	if !s.App.Checks.Enabled(r.Context()) {
 		check = nil
 	}
+	if isAPI(r) {
+		s.adminReply(w, r, request, selfReply(check, s.App.SelfUpdate.Offer(r.Context())))
+		return
+	}
 	render(w, r, http.StatusOK, views.LudockCheckSaved(check, s.App.SelfUpdate.Offer(r.Context())))
 }
 
@@ -174,6 +185,14 @@ func (s *Server) checkLudock(w http.ResponseWriter, r *http.Request, request *Re
 func (s *Server) updateLudock(w http.ResponseWriter, r *http.Request, request *Request) {
 	err := s.App.SelfUpdate.Start(r.Context(), request.User().ID, request.Principal.TokenHash, request.Client.IP)
 	if s.adminRefused(w, r, request, err) {
+		return
+	}
+	if isAPI(r) {
+		if err != nil {
+			s.fail(w, r, request, err)
+		} else {
+			s.ludockUpdate(w, r, request)
+		}
 		return
 	}
 	offer := s.App.SelfUpdate.Offer(r.Context())
@@ -189,6 +208,14 @@ func (s *Server) dismissLudockUpdate(w http.ResponseWriter, r *http.Request, req
 	if s.adminRefused(w, r, request, err) {
 		return
 	}
+	if isAPI(r) {
+		if err != nil {
+			s.fail(w, r, request, err)
+		} else {
+			s.ludockUpdate(w, r, request)
+		}
+		return
+	}
 	offer := s.App.SelfUpdate.Offer(r.Context())
 	if err != nil {
 		offer.Reason, _ = apperr.Public(err)
@@ -198,6 +225,10 @@ func (s *Server) dismissLudockUpdate(w http.ResponseWriter, r *http.Request, req
 
 // ludockUpdate is the notice again, which a waiting page polls.
 func (s *Server) ludockUpdate(w http.ResponseWriter, r *http.Request, request *Request) {
+	if isAPI(r) {
+		s.adminReply(w, r, request, selfReply(s.App.Checks.SelfStatus(r.Context()), s.App.SelfUpdate.Offer(r.Context())))
+		return
+	}
 	s.renderAdmin(w, r, request, http.StatusOK, views.LudockNotice(s.App.Checks.SelfStatus(r.Context()), s.App.SelfUpdate.Offer(r.Context())))
 }
 
@@ -217,6 +248,9 @@ func (s *Server) saveImageUpdateSettings(w http.ResponseWriter, r *http.Request,
 		if enabled {
 			u.Notice = "Image update checks turned on."
 		}
+	}
+	if s.reply(w, r, nil, err) {
+		return
 	}
 	if err != nil {
 		render(w, r, status, views.ImageUpdateSettingsForm(u))
@@ -281,6 +315,9 @@ func (s *Server) saveUploadLimit(w http.ResponseWriter, r *http.Request, request
 	} else {
 		u.Notice = "Upload limit saved."
 	}
+	if s.reply(w, r, nil, err) {
+		return
+	}
 	render(w, r, status, views.UploadLimitForm(u))
 }
 
@@ -304,6 +341,9 @@ func (s *Server) saveLogging(w http.ResponseWriter, r *http.Request, request *Re
 		l.Notice = "Verbose logging is on for the next 24 hours."
 	} else {
 		l.Notice = "Verbose logging is off."
+	}
+	if s.reply(w, r, nil, err) {
+		return
 	}
 	render(w, r, status, views.LoggingForm(l))
 }
@@ -347,6 +387,9 @@ func (s *Server) saveProxies(w http.ResponseWriter, r *http.Request, request *Re
 		p.Notice = "No proxy is trusted. Each visitor’s address is the one that connects to Ludock."
 	} else {
 		p.Notice = "Proxy trusted. New requests through it use each visitor’s own address."
+	}
+	if s.reply(w, r, nil, err) {
+		return
 	}
 	render(w, r, status, views.ProxyForm(p))
 }
@@ -400,6 +443,9 @@ func (s *Server) saveBackupSettings(w http.ResponseWriter, r *http.Request, requ
 		s.audit(r, request, "settings.backups.updated", "", nil)
 		b.Configured, b.Saved, b.Destination = true, true, settings.Destination
 	}
+	if s.reply(w, r, nil, err) {
+		return
+	}
 	render(w, r, status, views.BackupSettingsSaved(b))
 }
 
@@ -412,16 +458,24 @@ func (s *Server) retryData(w http.ResponseWriter, r *http.Request, request *Requ
 	if queued {
 		s.audit(r, request, "backup.data_retry", "", nil)
 	}
+	if s.reply(w, r, object{"queued": queued}, nil) {
+		return
+	}
 	s.backupStorage(w, r, request)
 }
 
 func (s *Server) backupStorage(w http.ResponseWriter, r *http.Request, request *Request) {
-	if at, err := strconv.ParseInt(r.URL.Query().Get("waiting"), 10, 64); err == nil && s.App.Backups.DataSavePending(r.Context(), at) {
+	if at, err := strconv.ParseInt(r.URL.Query().Get("waiting"), 10, 64); !isAPI(r) && err == nil && s.App.Backups.DataSavePending(r.Context(), at) {
 		s.renderAdmin(w, r, request, http.StatusNoContent)
 		return
 	}
 	status := s.App.Backups.Status(r.Context())
-	s.renderAdmin(w, r, request, http.StatusOK, views.BackupStorage(status, s.backupCoverage(r.Context(), request.User(), status.Latest)))
+	coverage := s.backupCoverage(r.Context(), request.User(), status.Latest)
+	if isAPI(r) {
+		s.adminReply(w, r, request, storageReply(status, coverage))
+		return
+	}
+	s.renderAdmin(w, r, request, http.StatusOK, views.BackupStorage(status, coverage))
 }
 
 // destination is the destination named in the path; false means the
@@ -483,6 +537,9 @@ func (s *Server) saveNotifications(w http.ResponseWriter, r *http.Request, reque
 		n.Notice = d.Label() + " settings saved."
 		w.Header().Set("HX-Trigger", "notifications-changed")
 	}
+	if s.reply(w, r, nil, err) {
+		return
+	}
 	render(w, r, status, views.NotificationSaved(n, s.App.Notify.Configurations(r.Context())))
 }
 
@@ -501,6 +558,19 @@ func (s *Server) deliveriesView(r *http.Request) views.DeliveriesView {
 }
 
 func (s *Server) deliveries(w http.ResponseWriter, r *http.Request, request *Request) {
+	if isAPI(r) {
+		list, err := s.App.Notify.Deliveries(r.Context())
+		if err != nil {
+			s.fail(w, r, request, err)
+			return
+		}
+		rows := make([]object, 0, len(list))
+		for i := range list {
+			rows = append(rows, deliveryReply(&list[i]))
+		}
+		s.adminReply(w, r, request, object{"items": rows})
+		return
+	}
 	render(w, r, http.StatusOK, views.Deliveries(s.deliveriesView(r)))
 }
 
@@ -522,6 +592,10 @@ func (s *Server) testNotification(w http.ResponseWriter, r *http.Request, reques
 		n.Test = delivery
 		w.Header().Set("HX-Trigger", "notifications-changed")
 	}
+	if isAPI(r) {
+		s.reply(w, r, deliveryReply(delivery), err)
+		return
+	}
 	render(w, r, http.StatusOK, views.NotificationTestSent(n))
 }
 
@@ -534,6 +608,10 @@ func (s *Server) testResult(w http.ResponseWriter, r *http.Request, request *Req
 	test, err := s.App.Notify.Test(r.Context(), d, r.PathValue("id"))
 	if err != nil {
 		s.fail(w, r, request, err)
+		return
+	}
+	if isAPI(r) {
+		s.adminReply(w, r, request, deliveryReply(test))
 		return
 	}
 	n := s.destinationView(r.Context(), d)
@@ -552,6 +630,10 @@ func (s *Server) retryNotification(w http.ResponseWriter, r *http.Request, reque
 		s.audit(r, request, "notifications.retry_queued", "", map[string]any{"deliveryId": delivery.ID,
 			"destination": string(delivery.Destination)})
 	}
+	if isAPI(r) {
+		s.reply(w, r, deliveryReply(delivery), err)
+		return
+	}
 	d := s.deliveriesView(r)
 	if err != nil {
 		d.Error = publicMessage(err)
@@ -569,6 +651,14 @@ func (s *Server) systemPage(w http.ResponseWriter, r *http.Request, request *Req
 	}
 	if err := s.recheckAdmin(r.Context(), request); err != nil {
 		s.fail(w, r, request, err)
+		return
+	}
+	if isAPI(r) {
+		rows := make([]object, 0, len(diagnostics))
+		for _, d := range diagnostics {
+			rows = append(rows, object{"name": d.Name, "message": d.Message})
+		}
+		s.reply(w, r, object{"version": d.Version, "dockerConnected": d.DockerConnected, "dockerProblem": d.DockerProblem, "diagnostics": rows}, nil)
 		return
 	}
 	render(w, r, http.StatusOK, views.SystemPage(s.page(r, request, "System"), d))

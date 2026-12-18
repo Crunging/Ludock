@@ -419,7 +419,8 @@ func stdinServer(engine *fakedocker.Engine, options fakedocker.GameOptions, onSa
 		case name == "minecraft-bedrock" && verb == kick && !slices.Contains(online, argument):
 			reply = append(reply, bedrockPrefix("ERROR")+"No targets matched selector", "Could not find player "+argument)
 		case name == "vintage-story" && verb == kick && !slices.Contains(online, argument):
-			reply = append(reply, vintageLog("Notification", "Error in argument 1 (player name): No player with name or uid '"+argument+"' exists"))
+			// The game's terminal can echo the player name on its own line.
+			reply = []string{verb, argument, vintageLog("Notification", "Error in argument 1 (player name): No player with name or uid '"+argument+"' exists")}
 		case verb == "fake-leave" || verb == kick:
 			online = slices.DeleteFunc(online, func(who string) bool { return who == argument })
 		case verb == say:

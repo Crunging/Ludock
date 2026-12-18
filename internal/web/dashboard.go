@@ -12,6 +12,7 @@ import (
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/ops"
+	"github.com/Crunging/Ludock/internal/resources"
 	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/update"
 	"github.com/Crunging/Ludock/internal/web/views"
@@ -27,14 +28,25 @@ func backupSummary(user *db.SessionUser, view *servers.View) bool {
 	return (user.Role == db.RoleAdmin && view.Can(authz.ServerView)) || can(view, authz.BackupsRead) || can(view, authz.BackupsCreate)
 }
 
-func (s *Server) serverList(r *http.Request, request *Request, fullPage bool) views.ServerList {
+type listMode uint8
+
+const (
+	fullList listMode = iota
+	refreshList
+	serverPicker
+)
+
+func (s *Server) serverList(r *http.Request, request *Request, mode listMode) views.ServerList {
 	ctx := r.Context()
 	list := views.ServerList{Admin: request.User().Role == db.RoleAdmin, Username: request.User().Username,
 		Search: r.URL.Query().Get("search"), State: r.URL.Query().Get("state"), AddOpen: r.URL.Query().Has("add")}
+	if mode == serverPicker {
+		list.Search, list.State = "", ""
+	}
 	// With no viewers, there's no Docker event stream to update the list.
 	// Reusing it when the first page opens can show old controls for a minute.
 	read := s.App.Servers.List
-	if fullPage && !s.App.Events.Watched() {
+	if mode == fullList && !s.App.Events.Watched() {
 		read = s.App.Servers.ListNow
 	}
 	all, err := read(ctx, request.User())
@@ -43,7 +55,7 @@ func (s *Server) serverList(r *http.Request, request *Request, fullPage bool) vi
 		all, _ = s.App.Servers.ListSaved(ctx, request.User())
 	}
 	list.Total = len(all)
-	if !list.Admin {
+	if !list.Admin && mode != serverPicker {
 		paused, unavailable, err := s.App.Authz.InactiveShares(ctx, request.User())
 		if err != nil {
 			log.Warn("Could not read unavailable shares")
@@ -76,14 +88,21 @@ func (s *Server) serverList(r *http.Request, request *Request, fullPage bool) vi
 		list.States = append(list.States, state)
 	}
 	sort.Strings(list.States)
-	checks := list.Admin && s.App.Checks.Enabled(ctx)
-	blocked := s.undoBlockedAmong(ctx, all)
+	checks := mode != serverPicker && list.Admin && s.App.Checks.Enabled(ctx)
+	now := db.Now()
+	recent, err := s.App.Resources.RecentCPU(ctx, all, now)
+	if err != nil {
+		log.Warn("Could not read recent CPU samples")
+	}
+	var blocked map[string]bool
+	if mode != serverPicker {
+		blocked = s.undoBlockedAmong(ctx, all)
+	}
 	for index := range all {
 		view := all[index]
 		row := s.serverRow(r, request, view, list.ShowBackup, list.DiscoveryUnavailable)
 		row.ShowPlayers, row.Outage = list.ShowPlayers, problems[view.ID]
-		status := row.Status()
-		list.Fleet = append(list.Fleet, views.FleetBlock{Name: view.DisplayName, Label: status.Label, Tone: status.Tone})
+		list.Fleet = append(list.Fleet, row.Status())
 		if list.State != "" && list.State != "all" && view.State != list.State {
 			continue
 		}
@@ -95,9 +114,18 @@ func (s *Server) serverList(r *http.Request, request *Request, fullPage bool) vi
 		if !strings.Contains(strings.ToLower(searched), search) {
 			continue
 		}
+		// Samples use the start of the minute. A previous run's last
+		// reading mustn't look like current load after a restart.
+		if points := recent[view.ID]; len(points) > 0 && !list.DiscoveryUnavailable {
+			last := points[len(points)-1].At
+			if last >= view.StateSince && now-last < 2*resources.Interval {
+				row.CPU = points
+			}
+		}
 		row.CanBackup = row.CanBackup && !blocked[view.ID]
-		if check := s.App.Checks.Status(ctx, view.ID, view.Container.ID); checks && !list.DiscoveryUnavailable && check != nil {
-			row.ImageUpdate = check.State == update.CheckAvailable
+		if checks && !list.DiscoveryUnavailable {
+			check := s.App.Checks.Status(ctx, view.ID, view.Container.ID)
+			row.ImageUpdate = check != nil && check.State == update.CheckAvailable
 		}
 		list.Rows = append(list.Rows, row)
 	}
@@ -181,11 +209,16 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request, request *Requ
 	page := s.page(r, request, "Servers")
 	page.ServerTools = true
 	html(w)
-	views.Dashboard(page, s.serverList(r, request, true)).Render(r.Context(), w)
+	views.Dashboard(page, s.serverList(r, request, fullList)).Render(r.Context(), w)
 }
 
 func (s *Server) serversFragment(w http.ResponseWriter, r *http.Request, request *Request) {
-	list := s.serverList(r, request, false)
+	if htmxTarget(r) == "server-switcher" {
+		list := s.serverList(r, request, serverPicker)
+		render(w, r, http.StatusOK, views.PickerResponse(list, r.URL.Query().Get("selected")))
+		return
+	}
+	list := s.serverList(r, request, refreshList)
 	// Every list request carries the filters as they are, so each keeps the
 	// address bar in step; going back to the list or reloading it keeps them.
 	if htmxTarget(r) == "servers" {
@@ -230,6 +263,17 @@ func (s *Server) attentionFragment(w http.ResponseWriter, r *http.Request, reque
 		if view.Admin {
 			view.TakeOvers = s.takeOvers(r.Context(), view.Items)
 		}
+	}
+	if isAPI(r) {
+		if err == nil {
+			if view.Admin {
+				err = s.recheckAdmin(r.Context(), request)
+			} else {
+				_, err = s.Auth.Recheck(r.Context(), request.Principal)
+			}
+		}
+		s.reply(w, r, attentionReply(view), err)
+		return
 	}
 	html(w)
 	views.NeedsAttention(view).Render(r.Context(), w)

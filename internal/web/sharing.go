@@ -50,6 +50,16 @@ func (s *Server) sharingResult(w http.ResponseWriter, r *http.Request, request *
 	if s.adminRefused(w, r, request, err) {
 		return
 	}
+	if isAPI(r) {
+		if err != nil {
+			s.fail(w, r, request, err)
+			return
+		}
+		var view views.SharingView
+		change(&view)
+		s.adminReply(w, r, request, accessResult(view.Notice, view.Link))
+		return
+	}
 	v, viewErr := s.sharingView(r, request, r.PathValue("id"))
 	if viewErr != nil {
 		s.fail(w, r, request, viewErr)
@@ -83,7 +93,7 @@ func (s *Server) shareServer(w http.ResponseWriter, r *http.Request, request *Re
 		}
 		if err != nil {
 			v.DraftPerson, v.DraftName, v.DraftLevel = person, username, level
-			v.DraftCustom, _ = views.ShareCapabilities(authz.LevelCustom, r.PostForm["capability"])
+			v.DraftCustom, _ = authz.ShareCapabilities(authz.LevelCustom, r.PostForm["capability"])
 			return
 		}
 		v.Notice, v.Link = notice, link
@@ -91,7 +101,7 @@ func (s *Server) shareServer(w http.ResponseWriter, r *http.Request, request *Re
 }
 
 func (s *Server) share(r *http.Request, request *Request, serverID, person, username string, level authz.Level) (string, *views.LinkResult, error) {
-	capabilities, ok := views.ShareCapabilities(level, r.PostForm["capability"])
+	capabilities, ok := authz.ShareCapabilities(level, r.PostForm["capability"])
 	if !ok {
 		return "", nil, errNoLevel
 	}
@@ -135,7 +145,7 @@ func (s *Server) username(r *http.Request, id, fallback string) string {
 func (s *Server) changeShare(w http.ResponseWriter, r *http.Request, request *Request) {
 	serverID, userID := r.PathValue("id"), r.PathValue("user")
 	level := authz.Level(r.PostFormValue("level"))
-	capabilities, ok := views.ShareCapabilities(level, r.PostForm["capability"])
+	capabilities, ok := authz.ShareCapabilities(level, r.PostForm["capability"])
 	revision, err := strconv.ParseInt(r.PostFormValue("bindingRevision"), 10, 64)
 	if level == "none" {
 		// Revoking a saved grant must still work while Docker is offline.

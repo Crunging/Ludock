@@ -38,6 +38,25 @@ test("Ludock is installable and its main pages fit a phone and pass an accessibi
   const checklist = page.getByRole("region", { name: "Finish setting up" });
   await expect(checklist.locator("li").first()).toBeAttached();
   await expect(page.locator(".server-row").first()).toBeInViewport();
+
+  const menu = page.getByRole("button", { name: "Account menu" });
+  const signOut = page.getByRole("button", { name: "Sign out" });
+  const settings = page.getByRole("link", { name: "Settings" });
+  await expect(settings).toBeInViewport();
+  await expect(signOut).toBeHidden();
+  await menu.click();
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(signOut).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(signOut).toBeHidden();
+  await expect(menu).toBeFocused();
+
+  // A server's name, state, address, last backup, and actions fit in a
+  // short card, so several fit on one screen.
+  for (const row of await page.locator(".server-row").all()) {
+    expect((await row.boundingBox()).height).toBeLessThan(220);
+  }
+
   await checklist.getByRole("button", { name: /left$/ }).click();
   await expect(checklist.locator("li").first()).toBeVisible();
 
