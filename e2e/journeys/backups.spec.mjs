@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cli } from "../cli.mjs";
-import { test, expect, admin, asAdmin, serverRow, openServer, createBackup, dataSaves, expectOperationSucceeded, fake, dockerAction, restoreServer } from "./fixtures.mjs";
+import { test, expect, admin, asAdmin, serverRow, openServer, createBackup, submitTo, dataSaves, expectOperationSucceeded, fake, dockerAction, restoreServer } from "./fixtures.mjs";
 
 asAdmin();
 test.describe.configure({ mode: "parallel" });
@@ -16,7 +16,7 @@ async function checkBackup(page, row) {
   await page.getByRole("dialog", { name: "Check this backup?" }).getByRole("button", { name: "Check backup" }).click();
 }
 
-test("a backup made from the command line can be kept in the open panel", { tag: "@cli" }, async ({ page, stoppedServer: server }) => {
+test("a backup made from the command line can be kept in the open panel", { tag: ["@cli", "@smoke"] }, async ({ page, stoppedServer: server }) => {
   const ludock = cli();
   await ludock(["login", admin.username, "--password-stdin"], admin.password + "\n");
   try {
@@ -49,7 +49,7 @@ test("a backup made from the command line can be kept in the open panel", { tag:
 });
 
 // A Compose server uses its service name for the restore confirmation.
-test("backing up, downloading, checking, restoring, and deleting a backup", async ({ page, composeServer: ownServer }) => {
+test("backing up, downloading, checking, restoring, and deleting a backup", { tag: "@smoke" }, async ({ page, composeServer: ownServer }) => {
   // The game recovers before the readiness check, while the header still
   // shows it restarting. The backup must offer to warn players.
   await fake("/fake/crashloop", { container: ownServer.container });
@@ -68,8 +68,8 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(page.locator("#detail-live .server-state")).toContainText("Keeps restarting");
   await expect(page.locator("#backup-readiness")).toBeEmpty();
   await expect(page.locator("main")).not.toContainText("How backups work");
-  // A readiness check that answers while the confirmation is open leaves
-  // the button it would send in place, so confirming still starts the backup.
+  // An earlier readiness check can finish while the dialog is open.
+  // Confirm must still send the choices shown in that dialog.
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   await page.route("**/backups/preflight", async (route) => {
@@ -89,15 +89,16 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   release();
   await preflight;
   await page.unroute("**/backups/preflight");
-  await confirm.getByRole("button", { name: "Create backup" }).click();
-  await expect(page).toHaveURL(/\?tab=backups&operation=/);
-  await expect(tab).toHaveAttribute("aria-current", "page");
-  // Reopening Backups without an operation ID still follows the running backup.
-  await tab.click();
-  await expect(page).toHaveURL(/\?tab=backups$/);
+  const sent = await submitTo(page, `/servers/${ownServer.id}/backups`, confirm.getByRole("button", { name: "Create backup" }));
+  expect(sent.warnPlayers).toBe("true");
+  expect(sent.expectedStopped).toBeUndefined();
+  expect(sent.bindingRevision).toBeTruthy();
+
+  // The rest of the page works with a finished backup. A stopped game can make one immediately.
+  await dockerAction(ownServer.container, "stop");
+  await expect(page.locator(".detail-actions").getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  await createBackup(page, ownServer.name);
   const details = page.locator("#selected-operation");
-  await expect(details).toContainText("Succeeded", { timeout: 45_000 });
-  await expect(details).toContainText("Save command sent before stopping.");
   const rows = page.locator("#backup-list tbody tr");
   await expect(rows).toHaveCount(1);
   // A complete backup needs no state of its own; the stored value never shows.
@@ -128,6 +129,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(page).toHaveURL(/\?tab=backups$/);
   await expect(rows.first().getByRole("link", { name: /^Check passed/ })).toBeVisible();
 
+  await dockerAction(ownServer.container, "start");
   // Coverage links to the same check as the backup's own page.
   await page.goto("/settings");
   const coverage = page.locator("#backup-coverage");
@@ -220,54 +222,12 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   const restart = page.getByRole("dialog", { name: `Restart ${ownServer.name}?` });
   await expect(row.locator(".action-menu__content")).toBeHidden();
   await restart.getByLabel("Back up first").check();
-  // Leaving the page before the restart is accepted would cancel it.
-  const queued = page.waitForResponse((response) => response.request().method() === "POST" && /\/restart$/.test(response.url()));
-  await restart.getByRole("button", { name: "Restart server" }).click();
-  expect((await queued).ok()).toBe(true);
-  await openServer(page, ownServer.name);
-  await tab.click();
-  await expect(page).toHaveURL(/\?tab=backups$/);
-  await expect(rows).toHaveCount(2, { timeout: 45_000 });
-  await expect(page.locator("#create-backup")).toBeEnabled();
-
-  await fake("/fake/remove", { container: ownServer.container });
-  await expect(page.locator("#backups-tab")).toContainText("Its backups stay here until you delete them.", { timeout: 30_000 });
-  await expect(rows).toHaveCount(2);
-  await expect(page.locator("#create-backup")).toHaveCount(0);
-  await expect(rows.getByRole("link", { name: "Restore…" })).toHaveCount(0);
-  const kept = await menuItem(rows.first(), "link", "Download");
-  const [left] = await Promise.all([page.waitForEvent("download"), kept.click()]);
-  expect(readFileSync(await left.path()).subarray(257, 262).toString()).toBe("ustar");
-  await (await menuItem(rows.last(), "button", "Delete")).click();
-  await page.getByRole("dialog", { name: "Delete this backup?" }).getByRole("button", { name: "Delete backup" }).click();
-  await expect(page.locator("#detail-status")).toHaveText("Backup deleted.");
-  await expect(rows).toHaveCount(1);
-  // Removed from Ludock, its backups would be out of reach, so that waits
-  // until they are dealt with.
-  const remove = page.locator(".remove-server");
-  await page.locator(".section-tabs").getByRole("link", { name: "Overview" }).click();
-  await expect(remove).toContainText("Delete this server’s backups on its Backups tab, or move them to its new server, before removing it from Ludock.");
-  // Monitoring says what Ludock sees now, not the last state it checked.
-  await expect(page.locator('section[aria-labelledby=availability-title] dt:has-text("Last seen") + dd')).toHaveText(
-    "Ludock can’t find this server’s container in Docker.");
-  await expect(remove.getByRole("button", { name: "Remove from Ludock" })).toHaveCount(0);
-  await tab.click();
-  await (await menuItem(rows.first(), "button", "Delete")).click();
-  await page.getByRole("dialog", { name: "Delete this backup?" }).getByRole("button", { name: "Delete backup" }).click();
-  await expect(rows).toHaveText(["No backups yet."]);
-  await page.locator(".section-tabs").getByRole("link", { name: "Overview" }).click();
-  await expect(remove).toContainText("Ludock can’t find this server in Docker.");
-  // Its row says once that Docker can't find it.
-  await page.goto("/");
-  await expect(serverRow(page, ownServer.name).locator(".server-row__identity p")).toHaveText(["Ludock can’t find this server’s container in Docker."]);
-  await openServer(page, ownServer.name);
-  await remove.getByRole("button", { name: "Remove from Ludock" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Remove server" }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(serverRow(page, ownServer.name)).toHaveCount(0);
+  const request = await submitTo(page, `/servers/${ownServer.id}/restart`, restart.getByRole("button", { name: "Restart server" }));
+  expect(request.createBackup).toBe("true");
+  expect(request.bindingRevision).toBeTruthy();
 });
 
-test("browsing a backup, downloading one file, and restoring it alone", async ({ page, session, member, ownServer }) => {
+test("browsing a backup, downloading one file, and restoring it alone", async ({ page, member, ownServer }) => {
   const folder = join(ownServer.data, "restore-one");
   const level = join(folder, "world", "level.dat");
   const notes = join(folder, "notes.txt");
@@ -329,18 +289,13 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   await expect(restoreLink).toContainText("Connected players will be disconnected.");
   await expect(restoreLink.getByLabel("Warn players and wait 1 minute")).toBeChecked();
   await restoreLink.getByLabel("Back up first").uncheck();
-  await restoreLink.getByRole("button", { name: "Restore symbolic link" }).click();
-  // A folder opened while the restore runs stays open and gets Restore back.
-  await expect(page).toHaveURL(/[?&]operation=/);
-  const progress = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
-  await progress.goto(page.url());
-  await page.goto(browseURL);
-  await expectOperationSucceeded(progress);
-  await progress.close();
-  await expect(linkRow).toBeVisible();
-  await expect(page.getByRole("link", { name: "Dismiss" })).toHaveCount(0);
-  expect(readlinkSync(link)).toBe("private-world-target");
-  await expect(stop).toBeEnabled();
+  const sent = await submitTo(page, `/servers/${ownServer.id}/restores`,
+    restoreLink.getByRole("button", { name: "Restore symbolic link" }));
+  expect(sent).toMatchObject({ backupId: new URL(browseURL).searchParams.get("browse"),
+    item: "restore-one/current", warnPlayers: "true" });
+  expect(sent.root).toBeTruthy();
+  expect(sent.createBackup).toBeUndefined();
+  expect(sent.expectedStopped).toBeUndefined();
   await dockerAction(ownServer.container, "stop");
   await expect(start).toBeEnabled();
 
@@ -368,7 +323,6 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   const [download] = await Promise.all([page.waitForEvent("download"), row.getByRole("link", { name: "Download" }).click()]);
   expect(download.suggestedFilename()).toBe("level.dat");
   expect(readFileSync(await download.path(), "utf8")).toBe("yesterday's world");
-  const fileURL = await row.locator("a[download]").getAttribute("href");
 
   await row.getByRole("button", { name: "Actions for level.dat" }).click();
   await row.getByRole("button", { name: "Restore…" }).click();
@@ -395,13 +349,6 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
   await expect(operator.locator("#backup-retention")).toBeVisible();
   await expect(operator.locator("#backup-list")).toHaveCount(0);
   await expect(operator.getByRole("link", { name: "Browse files" })).toHaveCount(0);
-  const backupID = new URL(fileURL, page.url()).pathname.split("/")[4];
-  await operator.goto(`${new URL(operator.url()).pathname}?tab=backups&browse=${backupID}`);
-  await expect(operator.locator(".backup-browser")).toHaveCount(0);
-  for (const path of [fileURL, fileURL.replace(/^\/servers\/([^/]+)\/backups\/([^/]+)\/file/, "/fragments/servers/$1/backups/$2/folder")]) {
-    const refused = await operator.request.get(path, { maxRedirects: 0 });
-    expect(refused.status()).not.toBe(200);
-  }
 });
 
 test("keeping and releasing a backup updates another open tab", async ({ page, stoppedServer: ownServer }) => {
@@ -453,26 +400,7 @@ test("keeping and releasing a backup updates another open tab", async ({ page, s
   await expect(otherRow).not.toContainText("before 1.21 update");
 });
 
-test("Ludock saving its own data beside the backups without being asked", async ({ page, ownServer }) => {
-  const backupFolder = join(process.env.LUDOCK_E2E_DIR, "backups");
-  const storage = page.locator("#backup-storage");
-  const line = storage.locator("#ludock-data-save");
-  await page.goto("/settings");
-  await expect(line).toContainText(/Saved (just now|\d+ minutes? ago)/);
-  await expect(line).toContainText("Ludock’s own data");
-  await expect(storage.locator(".backup-storage__issues")).toHaveCount(0);
-
-  // It is one owner-only file in the backup folder, and no server lists it.
-  const saves = dataSaves(backupFolder);
-  expect(saves.length).toBeGreaterThan(0);
-  expect(statSync(join(backupFolder, saves[0])).mode & 0o777).toBe(0o600);
-  await openServer(page, ownServer.name);
-  await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
-  await expect(page.locator("#backup-list")).toBeVisible();
-  await expect(page.locator("main")).not.toContainText("ludock-data");
-});
-
-test("keeping a second copy of every backup and restoring from it", async ({ page, stoppedServer: ownServer }) => {
+test("retrying a failed copy and following the latest check from the backup list", async ({ page, stoppedServer: ownServer }) => {
   const backupFolder = join(process.env.LUDOCK_E2E_DIR, "backups");
   const copyFolder = join(process.env.LUDOCK_E2E_DIR, "copies");
   const settings = page.locator("#backup-settings-form");
@@ -515,71 +443,26 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   const copy = join(copyFolder, `${id}.tar`);
   expect(readFileSync(copy)).toEqual(readFileSync(original));
 
-  // With the archive gone from the backup folder, the copy stands in for it.
+  // Keep the selected copy as the owner navigates, even if a damaged original returns.
   rmSync(original);
   await page.reload();
   await expect(row).toContainText("Missing or damaged in the backup folder; using the second copy");
-  const downloadLink = await menuItem(row, "link", "Download");
-  const [download] = await Promise.all([page.waitForEvent("download"), downloadLink.click()]);
-  expect(readFileSync(await download.path())).toEqual(readFileSync(copy));
-  // While the second folder is away, nothing intact can be read, so the
-  // backup isn't offered for a restore until the folder is back.
-  renameSync(copyFolder, `${copyFolder}.away`);
-  await page.reload();
-  const away = page.locator("#backup-list tbody tr", { hasText: "Missing or damaged in the backup folder, and the second folder can’t be reached" });
-  await expect(away).toHaveCount(1);
-  await expect(away.getByRole("link", { name: "Restore…" })).toHaveCount(0);
-  renameSync(`${copyFolder}.away`, copyFolder);
-  await page.reload();
-  await expect(row).toContainText("using the second copy");
   await (await menuItem(row, "link", "Browse files")).click();
   await expect(page.locator(".backup-browser .alert--warning")).toContainText("reading the second copy");
-  // The original returns at the right size with a damaged tar header.
-  // Opening a folder must keep reading the same copy.
   const damaged = readFileSync(copy);
   damaged[0] ^= 1;
   writeFileSync(original, damaged);
   await page.getByRole("link", { name: "village", exact: true }).click();
   await expect(page.locator("#backup-folder")).toContainText("level.dat");
-  rmSync(original);
-  await page.getByRole("link", { name: "All backups" }).click();
-  await row.getByRole("link", { name: "Restore…" }).click();
-  const restore = page.locator("form.danger-panel");
-  await expect(restore.locator(".alert--warning")).toContainText("restores it from the second copy");
-  await restore.getByLabel(`Type ${ownServer.name} to confirm`).fill(ownServer.name);
-  writeFileSync(original, damaged);
-  await restore.getByRole("button", { name: "Restore game data" }).click();
-  await expectOperationSucceeded(page);
-  await expect(page.locator("#selected-operation")).toContainText("Restored from the verified second copy");
-  expect(readFileSync(original)).toEqual(damaged);
-  await page.getByRole("link", { name: "Dismiss" }).click();
-
-  await (await menuItem(row, "link", "Browse files")).click();
-  await page.getByRole("link", { name: "Try the second copy" }).click();
-  await expect(page.getByRole("link", { name: "village", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "All backups" }).click();
 
-  // The backup links back to the check and the copy that passed even with
-  // a full-size original.
   await checkBackup(page, row);
   const second = page.locator("#selected-operation").getByRole("link", { name: "Download second copy" });
-  await expect(second).toBeVisible();
+  await expect(second).toHaveAttribute("href", `${href}?copy=1`);
   await page.getByRole("link", { name: "Dismiss" }).click();
-  await expect(page.locator("#selected-operation")).toHaveCount(0);
-  await expect(row.getByRole("link", { name: "Download second copy", includeHidden: true })).toHaveAttribute("href", `${href}?copy=1`);
-  await row.getByRole("link", { name: /^Second copy passed/ }).click();
-  const [intact] = await Promise.all([page.waitForEvent("download"), second.click()]);
-  expect(readFileSync(await intact.path())).toEqual(readFileSync(copy));
-  const browse = await menuItem(row, "link", "Browse second copy");
-  await expect(page.locator("#selected-operation").getByRole("link", { name: "Browse second copy" })).toHaveAttribute("href", await browse.getAttribute("href"));
-  await browse.click();
-  await expect(page.locator(".backup-browser")).toContainText("browsing the second copy");
-  await page.getByRole("link", { name: "village", exact: true }).click();
-  const file = page.locator("#backup-folder .file-row", { hasText: "level.dat" });
-  await file.getByRole("button", { name: "Actions for level.dat" }).click();
-  const [level] = await Promise.all([page.waitForEvent("download"), file.getByRole("link", { name: "Download" }).click()]);
-  expect(readFileSync(await level.path(), "utf8")).toBe("a saved world");
-  await page.getByRole("link", { name: "All backups" }).click();
+  await expect(row.getByRole("link", { name: /^Second copy passed/ })).toBeVisible();
+  await expect(await menuItem(row, "link", "Download second copy")).toHaveAttribute("href", `${href}?copy=1`);
+  await page.keyboard.press("Escape");
 
   // A later failure replaces the earlier success for this backup.
   writeFileSync(copy, damaged);
@@ -590,74 +473,8 @@ test("keeping a second copy of every backup and restoring from it", async ({ pag
   await expect(rows.getByRole("link", { name: /^Second copy passed/ })).toHaveCount(0);
   await expect(row.getByRole("link", { name: "Download", exact: true, includeHidden: true })).toHaveAttribute("href", href);
 
-  // Deleting the backup deletes its copy too.
-  await (await menuItem(row, "button", "Delete")).click();
-  await page.getByRole("dialog", { name: "Delete this backup?" }).getByRole("button", { name: "Delete backup" }).click();
-  await expect(page.locator("#detail-status")).toHaveText("Backup deleted.");
-  await expect(row).toHaveCount(0);
-  // The copy is removed beside the deletion, so it may take a moment.
-  await expect.poll(() => existsSync(copy)).toBe(false);
-
-  // The restore's safety backup, lost from both folders, can only be removed.
-  const safety = page.locator("#backup-list tbody tr", { hasText: "Taken before a restore" });
-  const safetyId = (await safety.getByRole("link", { name: "Download", includeHidden: true }).getAttribute("href")).split("/")[4];
-  // Its second copy is written after the restore ends, so it may not be
-  // there yet; removed before that, it would come back.
-  await expect.poll(() => existsSync(join(copyFolder, `${safetyId}.tar`))).toBe(true);
-  for (const folder of [backupFolder, copyFolder]) rmSync(join(folder, `${safetyId}.tar`), { force: true });
-  await page.reload();
-  await expect(safety).toContainText("Its archive is missing or damaged in the backup folder, so it can’t be restored");
-  await expect(safety.getByRole("link", { name: "Restore…" })).toHaveCount(0);
-  await (await menuItem(safety, "button", "Delete")).click();
-  const confirm = page.getByRole("dialog", { name: "Delete this backup?" });
-  await expect(confirm).toContainText("already missing or damaged in the backup folder");
-  await confirm.getByRole("button", { name: "Delete backup" }).click();
-  await expect(safety).toHaveCount(0);
-
   await chooseCopy("No second copy");
   await expect(page.locator("#backup-storage")).not.toContainText("Second copy in");
-});
-
-test("removing a backup whose folder was lost", async ({ page, stoppedServer: ownServer }) => {
-  const backupFolder = join(process.env.LUDOCK_E2E_DIR, "backups");
-  const oldFolder = join(process.env.LUDOCK_E2E_DIR, "copies");
-  const lost = oldFolder + "-lost";
-  const settings = page.locator("#backup-settings-form");
-  const saveIn = async (folder) => {
-    await page.goto("/settings");
-    await page.locator("#advanced-settings > summary").click();
-    await settings.getByLabel("Backup folder").fill(folder);
-    await settings.getByRole("button", { name: "Save backup settings" }).click();
-    await expect(settings.locator(".alert--success")).toContainText("Backup settings saved.");
-    await expect(page.locator("#backup-storage")).toContainText(`Saved in${folder}`);
-    await expect(page.locator("#ludock-data-save").getByText(/^Saved /)).toBeVisible();
-  };
-  // A backup saved in a folder on a disk that is later lost.
-  await saveIn(oldFolder);
-  await openServer(page, ownServer.name);
-  await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
-  await createBackup(page, ownServer.name);
-  const href = await page.locator("#backup-list tbody tr").first().getByRole("link", { name: "Download", includeHidden: true }).getAttribute("href");
-  const id = href.split("/")[4];
-  await saveIn(backupFolder);
-  renameSync(oldFolder, lost);
-  try {
-    await openServer(page, ownServer.name);
-    await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
-    const row = page.locator("#backup-list tbody tr", { has: page.locator(`a[href="${href}"]`) });
-    await expect(row).toContainText("Its backup folder can’t be reached");
-    await (await menuItem(row, "button", "Delete")).click();
-    const dialog = page.getByRole("dialog", { name: "Remove this backup from Ludock?" });
-    await expect(dialog).toContainText("its archive may still be there");
-    await dialog.getByRole("button", { name: "Remove backup" }).click();
-    await expect(page.locator("#detail-status")).toContainText("Backup removed from Ludock.");
-    await expect(row).toHaveCount(0);
-    expect(existsSync(join(lost, `${id}.tar`))).toBe(true);
-  } finally {
-    renameSync(lost, oldFolder);
-    // Later journeys expect only their own files in that folder.
-    for (const name of readdirSync(oldFolder)) rmSync(join(oldFolder, name), { force: true });
-  }
 });
 
 test("a backup Docker fails says so plainly, and the Backups tab shows it until one succeeds", async ({ page }) => {

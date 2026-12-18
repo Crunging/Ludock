@@ -1,5 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { test, expect, signIn, createMember, serverRow, openServer, refreshOverview, shareServer, chooseAccess, dockerAction } from "./fixtures.mjs";
+import { test, expect, signIn, serverRow, openServer, refreshOverview, chooseAccess } from "./fixtures.mjs";
 
 async function openSharing(page, server) {
   await openServer(page, server);
@@ -10,7 +9,7 @@ async function openSharing(page, server) {
 
 const shareRow = (sharing, username) => sharing.locator(".share-row", { has: sharing.page().getByText(username, { exact: true }) });
 
-test("sharing a server with someone new by invite link, and what they can see", async ({ session }) => {
+test("sharing a server with someone new by invite link, and what they can see", { tag: "@smoke" }, async ({ session }) => {
   const admin = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
   const sharing = await openSharing(admin, "Survival");
   const form = sharing.locator("form.share-form");
@@ -92,14 +91,7 @@ test("sharing a server with someone new by invite link, and what they can see", 
   await pal.locator(".section-tabs").getByRole("link", { name: "Overview" }).click();
   await expect(pal.getByText("administrator", { exact: false })).toHaveCount(0);
 
-  // Requests the page doesn't offer are refused.
   const id = pal.url().match(/\/servers\/([^/?]+)/)[1];
-  const csrf = await pal.locator('meta[name="csrf-token"]').getAttribute("content");
-  const headers = { "HX-Request": "true" };
-  for (const action of ["start", "stop", "restart", "sharing"]) {
-    const response = await pal.request.post(`/servers/${id}/${action}`, { form: { _csrf: csrf, person: "new", username: "sneaky", level: "full" }, headers });
-    expect(response.status(), action).toBe(403);
-  }
   // The console page, opened by hand, says they can't use it and names no
   // mode of its own.
   await pal.goto(`/console/${id}`);
@@ -175,61 +167,4 @@ test("changing someone's access and stopping sharing from the server's page", as
   await user.getByRole("button", { name: "Delete" }).click();
   await admin.getByRole("dialog", { name: "Delete pal?" }).getByRole("button", { name: "Delete user" }).click();
   await expect(admin.locator("#users .alert--success")).toHaveText("Deleted pal.");
-});
-
-test("a friend can read logs on one server and only start another", async ({ session, ownServer }) => {
-  // A retry runs on the same install, so the account is new each time.
-  const name = "picky-" + randomBytes(3).toString("hex");
-  const admin = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
-  await createMember(name, "picky password one");
-  await shareServer(admin, "Survival", name, ["Read logs"]);
-  const row = shareRow(admin.locator("#sharing"), name);
-  await expect(row.getByLabel(`Access for ${name}`)).toHaveValue("custom");
-  await expect(row.getByLabel("See the server")).toBeChecked();
-  await expect(row.getByLabel("Read logs")).toBeChecked();
-  await expect(row.getByLabel("Start", { exact: true })).not.toBeChecked();
-
-  const picky = await session();
-  await signIn(picky, name, "picky password one");
-  await picky.getByRole("link", { name: "Survival", exact: true }).click();
-  await expect(picky.locator(".detail-actions").getByRole("link", { name: "Logs" })).toBeVisible();
-  await expect(picky.locator(".detail-actions").getByRole("button")).toHaveCount(0);
-
-  await dockerAction(ownServer.container, "stop");
-  await picky.goto("/");
-  await shareServer(admin, ownServer.name, name, "Can start it");
-  const world = serverRow(picky, ownServer.name);
-  await world.getByRole("button", { name: "Start", exact: true }).click();
-  await expect(world).toContainText("Running");
-  await world.getByRole("link", { name: ownServer.name, exact: true }).click();
-  await expect(picky.getByRole("heading", { level: 1 })).toHaveText(ownServer.name);
-  await expect(picky.locator(".detail-actions")).toHaveCount(0);
-  await admin.goto("/users");
-  const shares = admin.getByRole("list", { name: `Servers shared with ${name}` });
-  await expect(shares).toContainText("Survival Custom");
-  await expect(shares).toContainText(`${ownServer.name} Can start it`);
-});
-
-test("making someone an administrator and back starts them with nothing shared", async ({ session }) => {
-  // A retry runs on the same install, so the account is new each time.
-  const name = "deputy-" + randomBytes(3).toString("hex");
-  const admin = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
-  await createMember(name, "deputy password one");
-  await shareServer(admin, "valheim", name, "Full access");
-  await admin.goto("/users");
-  const user = admin.locator(".user-row", { has: admin.getByText(name, { exact: true }) });
-  await user.getByRole("button", { name: "Make administrator" }).click();
-  await admin.getByRole("dialog", { name: `Make ${name} an administrator?` }).getByRole("button", { name: "Make administrator" }).click();
-  await expect(user).toContainText("Administrator · every server and setting");
-
-  const deputy = await session();
-  await signIn(deputy, name, "deputy password one");
-  await expect(deputy.getByRole("link", { name: "Users" })).toBeVisible();
-  await expect(serverRow(deputy, "Survival")).toBeVisible();
-
-  await user.getByRole("button", { name: "Make member" }).click();
-  await admin.getByRole("dialog", { name: `Make ${name} a member?` }).getByRole("button", { name: "Make member" }).click();
-  await expect(user).toContainText("Nothing shared yet");
-  await deputy.goto("/");
-  await expect(deputy.getByText("No servers shared with you yet")).toBeVisible();
 });

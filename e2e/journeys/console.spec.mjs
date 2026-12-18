@@ -3,7 +3,7 @@ import { test, expect, asAdmin, serverRow, openGameConsole, sendGameCommand, fak
 asAdmin();
 test.describe.configure({ mode: "parallel" });
 
-test("sending game commands, reading logs, and using the shell", async ({ page }) => {
+test("sending game commands, reading logs, and using the shell", { tag: "@smoke" }, async ({ page }) => {
   await openGameConsole(page, "Survival");
   const status = page.locator("[data-console-status]");
   const output = page.locator(".xterm-rows");
@@ -89,17 +89,6 @@ test("the console connects on reload after a server starts elsewhere", async ({ 
   }
 });
 
-test("a command sent just before leaving the page still runs", async ({ page }) => {
-  await openGameConsole(page, "Survival");
-  await sendGameCommand(page, "fake-join Pat");
-
-  await openGameConsole(page, "Survival");
-  await sendGameCommand(page, "list");
-  await expect(page.locator(".xterm-rows")).toContainText("There are 1 of a max of 10 players online: Pat");
-  await sendGameCommand(page, "fake-leave Pat");
-  await expect(page.locator(".xterm-rows")).toContainText("Pat left the game");
-});
-
 test("an open console reports a stopped server and works again after it starts", async ({ page, ownServer }) => {
   await openGameConsole(page, ownServer.name);
   const state = page.locator(".server-state");
@@ -131,8 +120,8 @@ test("the console reconnects by itself after Docker or Ludock was away", async (
   await openGameConsole(page, "Survival");
   const status = page.locator("[data-console-status]");
 
-  // Docker restarting under Ludock isn't a lost permission.
-  await fake("/fake/outage", { seconds: 4 });
+  // Keep Docker away past the console's two-second access check.
+  await fake("/fake/outage", { seconds: 3 });
   await expect(page.getByText("Connection lost. Reconnecting…")).toBeVisible();
   await expect(status).toHaveText("Connected", { timeout: 30_000 });
 

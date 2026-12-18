@@ -1,90 +1,24 @@
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { test, expect, asAdmin, dockerAction, monitoringSettings, openServer, restoreServer, serverRow } from "../fixtures.mjs";
-import { freshStack } from "../../setup.mjs";
 
 asAdmin();
-// Each journey waits for monitoring to notice, so they run beside each other.
-test.describe.configure({ mode: "parallel" });
-
-// Starting through Ludock replaces the monitoring pause left by a previous stop.
-async function startWatched(page) {
-  const grace = "10";
-  await openServer(page, "valheim");
-  await monitoringSettings(page);
-  await page.getByLabel("Monitor this server").check();
-  const wait = page.getByLabel("Wait before alerting (seconds)");
-  if (await wait.inputValue() !== grace) {
-    const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/availability"));
-    await wait.fill(grace);
-    await wait.press("Tab");
-    expect((await saved).ok()).toBe(true);
-  }
-  await page.locator(".detail-actions").getByRole("button", { name: "Start" }).click();
-  await expect(page.locator(".detail-actions").getByRole("button", { name: "Stop" })).toBeVisible();
-  // Start, like Stop, shows its progress in Activity.
-  await page.locator(".section-tabs").getByRole("link", { name: "Overview" }).click();
-}
-
-test.describe("a game that hangs while Ludock restarts", () => {
-  // Restarting Ludock would disturb the other journeys, so this one has an
-  // install of its own.
-  let stack;
-  test.beforeAll(async ({}, info) => {
-    stack = await freshStack(info.parallelIndex);
-  });
-  test.afterAll(async () => {
-    await stack?.stop();
-  });
-
-  test("alerts the owner and recovers after an automatic restart", async ({ session }) => {
-    test.setTimeout(360_000);
-    const page = await session({ baseURL: stack.env.LUDOCK_E2E_URL, storageState: stack.env.LUDOCK_E2E_ADMIN_STATE });
-    await startWatched(page);
-    await expect(page.locator(".overview-game")).toContainText("Answering", { timeout: 45_000 });
-
-    // Restart before the next monitoring tick. Only the first answer
-    // distinguishes a hung game from one that is still starting.
-    await writeFile(join(stack.env.LUDOCK_E2E_DIR, "docker", "data", "valheim", "fake-hang"), "");
-    await page.goto("about:blank");
-    await stack.restart();
-    await openServer(page, "valheim");
-    await expect(page.locator(".overview-game")).toContainText("Not answering", { timeout: 45_000 });
-    await expect(page.locator(".overview-game")).toContainText("the game stopped answering its status check");
-    // The container still runs; only the game went quiet.
-    await expect(page.locator(".detail-actions").getByRole("button", { name: "Stop" })).toBeVisible();
-    await page.goto("/");
-    const attention = page.locator("#attention");
-    await expect(attention).toContainText("Game not answering", { timeout: 90_000 });
-    const row = serverRow(page, "valheim");
-    await expect(row.locator(".server-row__state")).toContainText("Not answering");
-    await expect(page.locator("#fleet")).toContainText("1 not answering");
-    await row.getByRole("link", { name: "valheim", exact: true }).click();
-    await expect(page.locator(".detail-header__identity")).toContainText("Not answering");
-    await expect(page.locator("#availability-title + p")).toHaveText("The game isn’t answering.");
-    await expect(page.getByRole("region", { name: "Monitoring" }).locator(".metadata-list")).toContainText("Running, but the game isn’t answering");
-
-    const saved = page.waitForResponse((response) => response.url().endsWith("/availability"));
-    await page.getByLabel("Restart it if the game stops answering").check();
-    expect((await saved).ok()).toBe(true);
-    const status = page.locator(".recovery-status");
-    await expect(status).toContainText("because the game stopped answering", { timeout: 120_000 });
-    await expect(status).toContainText("It answered again.", { timeout: 60_000 });
-    await expect(page.locator(".detail-header__identity")).toContainText("Running");
-    await page.locator(".section-tabs").getByRole("link", { name: "Activity" }).click();
-    await expect(page.getByText("By Ludock, because the game stopped answering").first()).toBeVisible();
-    await page.getByRole("link", { name: "Restart" }).first().click();
-    const operation = page.locator(".metadata-list");
-    await expect(operation).toContainText("Ludock, because the game stopped answering");
-    await operation.getByRole("link", { name: "valheim", exact: true }).click();
-    await expect(page.locator("#availability-title + p")).toHaveText("No outage detected.", { timeout: 30_000 });
-  });
-});
 
 test("an outage reaches an open server list when its grace period ends, and clears", async ({ page }) => {
   test.setTimeout(150_000);
   try {
-    await startWatched(page);
+    // Starting through Ludock replaces the monitoring pause left by a previous stop.
+    const grace = "10";
+    await openServer(page, "valheim");
+    await monitoringSettings(page);
+    await page.getByLabel("Monitor this server").check();
+    const wait = page.getByLabel("Wait before alerting (seconds)");
+    if (await wait.inputValue() !== grace) {
+      const saved = page.waitForResponse((response) => response.request().method() === "POST" && response.url().endsWith("/availability"));
+      await wait.fill(grace);
+      await wait.press("Tab");
+      expect((await saved).ok()).toBe(true);
+    }
+    await page.locator(".detail-actions").getByRole("button", { name: "Start" }).click();
+    await expect(page.locator(".detail-actions").getByRole("button", { name: "Stop" })).toBeVisible();
     const detail = await page.context().newPage();
     await openServer(detail, "valheim");
 

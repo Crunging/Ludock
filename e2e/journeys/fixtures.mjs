@@ -191,6 +191,16 @@ export async function monitoringSettings(page) {
   return settings;
 }
 
+// Check the panel's submission when the CLI or Go tests already cover the result.
+export async function submitTo(page, path, button) {
+  const url = new URL(path, page.url()).href;
+  await page.route(url, route => route.fulfill({ status: 204 }), { times: 1 });
+  const [request] = await Promise.all([page.waitForRequest(url, { timeout: 5_000 }), button.click()]);
+  expect(request.method()).toBe("POST");
+  expect(request.headers()["x-csrf-token"]).toBeTruthy();
+  return request.postDataJSON();
+}
+
 /** Waits for the operation the server's page follows to finish. */
 export async function expectOperationSucceeded(page) {
   await expect(page).toHaveURL(/[?&]operation=/);

@@ -8,7 +8,7 @@ const run = promisify(execFile);
 export function cli(env = process.env, name = "admin") {
   const command = join(process.env.LUDOCK_E2E_BIN, "ludock");
   const session = join(env.LUDOCK_E2E_DIR, name + ".session");
-  return async (args, input = "") => {
+  return async (args, input) => {
     const stream = args[0] === "logs" || args[0] === "console";
     const result = run(command, ["--url", env.LUDOCK_E2E_URL, "--session", session,
       ...(stream ? [] : ["--json"]), ...args], { timeout: 45_000 });

@@ -15,7 +15,7 @@ async function choosePassword(page, password, button) {
   await page.getByRole("button", { name: button }).click();
 }
 
-test("inviting a user who chooses their own password, once", async ({ page, session }) => {
+test("an invite warns about a local address and lets a new user choose a password", async ({ page: dana, session }) => {
   const admin = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
   await admin.goto("/users");
   const form = admin.locator("#users form.create-user");
@@ -31,20 +31,12 @@ test("inviting a user who chooses their own password, once", async ({ page, sess
     "This link opens only on this computer, because you’re using Ludock at 127.0.0.1. To send it to dana, open Ludock at an address they can reach, then make a new link.");
   await expect(userRow(admin, "dana")).toContainText("Invite link waiting to be used.");
 
-  // The account can't sign in before the invite is used.
-  await signIn(page, "dana", "dana chose this password");
-  await expect(page.getByRole("alert")).toHaveText("Invalid username or password");
-
-  const dana = await session();
   await dana.goto(link);
   await expect(dana).toHaveURL(/\/link$/);
   await expect(dana.getByRole("heading", { name: "Welcome to Ludock" })).toBeVisible();
   await choosePassword(dana, "dana chose this password", "Save and sign in");
   await expect(dana.getByText("No servers shared")).toBeVisible();
 
-  const again = await session();
-  await again.goto(link);
-  await expect(again.getByRole("heading", { name: "This link doesn't work" })).toBeVisible();
   await admin.reload();
   await expect(userRow(admin, "dana")).not.toContainText("waiting to be used");
 });

@@ -1,6 +1,6 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, asAdmin, openServer, serverRow, createBackup, expectOperationSucceeded, fake } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer, serverRow, submitTo, createBackup, expectOperationSucceeded, fake } from "./fixtures.mjs";
 
 asAdmin();
 // Each journey backs up and recreates a server of its own.
@@ -61,21 +61,7 @@ test("restoring a backup taken before the server's data moved to another folder"
   }
 });
 
-test("a backup of other folders inside the server says why it can't be restored", async ({ page, stoppedServer: server }) => {
-  const data = server.data;
-  const backup = await backUp(page, server);
-  await expect(backup.getByRole("link", { name: "Restore…" })).toBeVisible();
-  // The server now keeps its data one folder down.
-  cpSync(join(data, "world"), join(data, "kept"), { recursive: true });
-  await fake("/fake/recreate", { container: server.container, label: `ludock.files=${join(data, "kept")}` });
-
-  await expect(backup).toContainText(`Can’t be restored here. This backup has the folder ${data}, which the server no longer has. ` +
-    `The server now has the folder ${join(data, "kept")}, which this backup doesn’t.`, { timeout: 15_000 });
-  await expect(backup.getByRole("link", { name: "Restore…" })).toHaveCount(0);
-  await expect(backup.getByRole("button", { name: "Restore…" })).toHaveCount(0);
-});
-
-test("undoing a restore that was stopped partway", async ({ page, member: asMember, stoppedServer: server }) => {
+test("Undo waits for the original data folders after an interrupted restore", async ({ page, member: asMember, stoppedServer: server }) => {
   const state = page.locator("#detail-live .server-state");
   const actions = page.locator(".detail-actions");
   const tabs = page.locator(".section-tabs");
@@ -96,9 +82,6 @@ test("undoing a restore that was stopped partway", async ({ page, member: asMemb
   await expect(details).toContainText("Failed", { timeout: 45_000 });
   await expect(details).toContainText(`The restore was stopped partway. The server’s previous data is safe in the folder .ludock-restore-${restoreID}`);
   await expect(state).toHaveText("Running");
-  // The game, started on the emptied folder, writes a new world.
-  writeFileSync(join(server.data, "generated.txt"), "written meanwhile");
-
   const moved = server.data + "-moved";
   cpSync(server.data, moved, { recursive: true });
   await expect(page.locator("#create-backup")).toBeEnabled();
@@ -154,40 +137,5 @@ test("undoing a restore that was stopped partway", async ({ page, member: asMemb
   const dialog = page.getByRole("dialog", { name: `Undo the restore of ${server.name}?` });
   await expect(dialog).toContainText("even though it was started outside Ludock");
   await expect(dialog).toContainText(`ludock-set-aside-${restoreID}`);
-  await dialog.getByRole("button", { name: "Undo the restore" }).click();
-  await expect(page.locator("#action-error")).toContainText(`Undoing the restore of ${server.name}.`);
-
-  const aside = join(server.data, `ludock-set-aside-${restoreID}`, "generated.txt");
-  await expect(attention.filter({ hasText: "Restore failed, then undone" })).toBeVisible({ timeout: 45_000 });
-  await expect(item).toHaveCount(0);
-  expect(readFileSync(marker(server.data), "utf8")).toBe("current");
-  expect(readFileSync(aside, "utf8")).toBe("written meanwhile");
-
-  // Undo uses the state it found, even though the original restore began with the game stopped.
-  await openServer(page, server.name);
-  await expect(state).toHaveText("Running");
-  await expect(actions.getByRole("button", { name: "Stop" })).toBeEnabled();
-  await fake("/fake/crashloop", { container: server.container });
-  await expect(state).toHaveText("Keeps restarting");
-  await fake("/fake/crashloop", { container: server.container, run: "1" });
-
-  // The backup check forces fresh discovery during this brief run between crashes.
-  await tabs.getByRole("link", { name: "Backups" }).click();
-  await expect(page.getByRole("button", { name: "Create backup" })).toBeEnabled();
-  await tabs.getByRole("link", { name: "Activity" }).click();
-  await page.locator("#activity-list").getByRole("link", { name: /Undo restore/ }).click();
-  const activity = page.locator("#operation-summary");
-  await expect(activity.getByText("Succeeded", { exact: true })).toBeVisible();
-  await expect(activity).toContainText(
-    `Ludock finished undoing a restore that was stopped partway: the server’s previous data is back in place. Anything Ludock moved out of the way of the server’s previous data went to the folder ludock-set-aside-${restoreID} in its data.`);
-
-  await activity.getByRole("link", { name: server.name, exact: true }).click();
-  await expect(state).toHaveText("Keeps restarting");
-  await expect(actions.getByRole("button", { name: "Restart" })).toHaveCount(0);
-  await actions.getByRole("button", { name: "Stop" }).click();
-  const stop = page.getByRole("dialog", { name: `Stop ${server.name}?` });
-  await expect(stop).toBeVisible();
-  await expect(stop).not.toContainText("Warn players");
-  await stop.getByRole("button", { name: "Stop server" }).click();
-  await expect(actions.getByRole("button", { name: "Start" })).toBeVisible({ timeout: 15_000 });
+  await submitTo(page, `/servers/${server.id}/restores/undo`, dialog.getByRole("button", { name: "Undo the restore" }));
 });

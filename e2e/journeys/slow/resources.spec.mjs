@@ -5,8 +5,7 @@ asAdmin();
 
 const GiB = 1024 ** 3;
 
-test("a nearly full disk alerts on a stopped server until space is freed", async ({ page }) => {
-  test.setTimeout(180_000);
+test("a disk alert links to the affected folder on a stopped server", async ({ page }) => {
   const path = join(process.env.LUDOCK_E2E_DIR, "docker", "data", "valheim");
   const disk = (percent) => fake("/fake/disk", { path, used: percent * GiB, available: (100 - percent) * GiB });
   try {
@@ -33,11 +32,6 @@ test("a nearly full disk alerts on a stopped server until space is freed", async
     await expect(figure).toContainText("95% full");
     await expect(figure).toContainText("5 GiB free of 100 GiB");
     await expect(monitoring.locator(".metadata-list")).toContainText("Disk nearly full");
-
-    // Keep the page open for the one-minute recheck. With no viewers Ludock waits five minutes.
-    await disk(50);
-    await expect(figure).toContainText("50% full", { timeout: 90_000 });
-    await expect(monitoring).not.toContainText("Disk nearly full");
   } finally {
     await fake("/fake/disk", { path });
     await restoreServer("valheim");

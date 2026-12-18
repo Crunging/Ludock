@@ -31,8 +31,17 @@ Docker. No npm install or browser is needed.
 
 For browser tests, run `npm ci` and `npx playwright install chromium` once
 in `e2e/`. Use `LUDOCK_E2E_CHROMIUM=/path/to/chrome` for an installed browser.
-The phone test needs full Chromium. Run `npm test` there for both suites in
-parallel, including the fake game comparisons. They share one build.
+The phone test needs full Chromium. In `e2e/`, run `npm run test:smoke` for
+the CLI suite alongside a small set of browser checks tagged `@smoke`.
+Run `npm test` for every journey, including the fake game comparisons.
+Both commands build the binaries once.
+
+Check shared behavior once. Use Go for permissions, failures and timing,
+and the CLI for workflows through the running application. In the browser,
+use `submitTo` from [fixtures](../e2e/journeys/fixtures.mjs) to check a
+form's destination and fields when the result is covered elsewhere. Let
+the server answer when the test needs to see what happens next, such as
+keeping a draft after a refusal or updating another open tab.
 
 From the repository root, narrow a run by test name.
 

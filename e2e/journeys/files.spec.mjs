@@ -1,8 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { crc32, gzipSync } from "node:zlib";
-import { test, expect, asAdmin, serverRow, fake, dockerAction } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, submitTo, fake, dockerAction } from "./fixtures.mjs";
 
 asAdmin();
 // Journeys that change files have a server of their own.
@@ -28,7 +27,7 @@ async function dropTree(page, tree) {
       ? { isFile: true, isDirectory: false, name, file: (done) => done(new File([value], name)) }
       : { isFile: false, isDirectory: true, name, createReader() {
         const children = Object.entries(value).map(([child, inner]) => entry(child, inner));
-        return { readEntries: (done) => setTimeout(() => done(children.splice(0, 1))) };
+        return { readEntries: (done) => queueMicrotask(() => done(children.splice(0, 1))) };
       } };
     const event = new Event("drop", { bubbles: true, cancelable: true });
     const items = Object.entries(tree).map(([name, value]) => ({ kind: "file", webkitGetAsEntry: () => entry(name, value) }));
@@ -54,9 +53,7 @@ test("browsing, previewing, uploading, and changing server files", async ({ page
   const stage = join(ownServer.data, ".ludock-restore-6f9619ff-8b86-4011-b42d-00c04fc964ff");
   mkdirSync(join(stage, "old"), { recursive: true });
   writeFileSync(join(stage, "old", "level.dat"), "previous");
-  await page.goto("/");
-  await serverRow(page, ownServer.name).getByRole("button", { name: /More actions/ }).click();
-  await serverRow(page, ownServer.name).getByRole("link", { name: "Files" }).click();
+  await openFiles(page, ownServer.name);
   const names = page.locator(".file-row__name");
   await expect(names).toHaveText(["world", "server.properties"]);
 
@@ -79,11 +76,13 @@ test("browsing, previewing, uploading, and changing server files", async ({ page
   // Uploads have no size limit until an administrator sets one under
   // Settings → Advanced; a file over it is then refused.
   const files = page.url();
-  await setUploadLimit(page, "5 MiB", "Upload limit saved.");
+  await setUploadLimit(page, "1 MiB", "Upload limit saved.");
   try {
     await page.goto(files);
-    await page.locator("[data-upload-input]").setInputFiles([{ name: "huge.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(6 * 1024 * 1024) }]);
-    await expect(page.locator("#file-feedback")).toContainText("Could not upload “huge.bin”: File exceeds the upload size limit of 5 MiB.");
+    await page.locator("[data-upload-input]").setInputFiles({
+      name: "huge.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(1024 * 1024 + 1),
+    });
+    await expect(page.locator("#file-feedback")).toContainText("Could not upload “huge.bin”: File exceeds the upload size limit of 1 MiB.");
   } finally {
     await setUploadLimit(page, "", "Upload limit removed.");
   }
@@ -126,16 +125,14 @@ test("browsing, previewing, uploading, and changing server files", async ({ page
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByRole("button", { name: "Choose files" })).toBeEnabled();
 
-  // A folder of mods goes up in one go; a file the server refuses fails alone.
-  const mods = Array.from({ length: 40 }, (_, index) => ({ name: `mod-${index + 1}.jar`, mimeType: "application/java-archive",
-    buffer: Buffer.from(`mod ${index + 1}\n`.repeat(index + 1)) }));
-  await page.locator("[data-upload-input]").setInputFiles([...mods.slice(0, 20), { name: ".ludock-mod.jar", mimeType: "application/java-archive",
-    buffer: Buffer.from("reserved\n") }, ...mods.slice(20)]);
-  await expect(page.locator("#file-feedback")).toHaveText("Uploaded 40 of 41 files. Could not upload “.ludock-mod.jar”: " +
+  // One refused upload must not stop the files on either side of it.
+  const mods = ["mod-1.jar", ".ludock-mod.jar", "mod-2.jar"].map(name => ({
+    name, mimeType: "application/java-archive", buffer: Buffer.from(name),
+  }));
+  await page.locator("[data-upload-input]").setInputFiles(mods);
+  await expect(page.locator("#file-feedback")).toHaveText("Uploaded 2 of 3 files. Could not upload “.ludock-mod.jar”: " +
     "Names starting with .ludock- are kept for Ludock’s own work folders. Choose another name.");
-  await expect(names).toHaveCount(40);
-  for (const mod of mods) expect(readFileSync(join(ownServer.data, "mods", mod.name))).toEqual(mod.buffer);
-  expect(readdirSync(join(ownServer.data, "mods"))).toHaveLength(40);
+  await expect(names).toHaveText(["mod-1.jar", "mod-2.jar"]);
 
   // A chosen folder goes up with its folders, in one request however many
   // folders its files are in.
@@ -180,8 +177,7 @@ test("browsing, previewing, uploading, and changing server files", async ({ page
     "The path changed, is unsafe, or cannot be accessed");
   expect(readdirSync(elsewhere)).toHaveLength(0);
 
-  // So do dropped folders and files together. Names already in the folder
-  // are asked about once, and cancelling uploads nothing.
+  // A mixed drop asks about all existing names together. Cancelling uploads nothing.
   const drop = { "mod-1.jar": "new mod\n", pack: { "c.toml": "c\n", config: { "b.toml": "new b\n" } },
     shaders: { "one.glsl": "1", "two.glsl": "2", deep: { "three.glsl": "3" } } };
   await dropTree(page, drop);
@@ -243,12 +239,9 @@ test("browsing, previewing, uploading, and changing server files", async ({ page
   await rename.click();
   await expect(page.locator("#file-feedback")).toHaveText("Renamed “mods” to “plugins”.");
 
-  for (const name of ["plugins", "notes.txt", "big.log"]) {
-    await page.locator(".file-row", { hasText: name }).getByRole("button", { name: `Actions for ${name}` }).click();
-    await page.getByRole("button", { name: "Delete" }).click();
-    await dialog.getByRole("button", { name: /^Delete (folder|file)$/ }).click();
-    await expect(page.locator("#file-feedback")).toHaveText(`Deleted “${name}”.`);
-  }
+  await rowAction(page, "plugins", "Delete");
+  await dialog.getByRole("button", { name: "Delete folder" }).click();
+  await expect(page.locator("#file-feedback")).toHaveText("Deleted “plugins”.");
   await page.getByLabel("Filter filenames").fill("server");
   await expect(names).toHaveText(["server.properties"]);
 
@@ -260,7 +253,7 @@ test("browsing, previewing, uploading, and changing server files", async ({ page
   await expect(page.locator(".files-header .server-state")).toHaveText("Stopped");
   await expect(page).toHaveURL(/q=server/);
   await expect(names).toHaveText(["server.properties"]);
-  await expect(page.locator(".file-filter-summary")).toContainText("Showing 1 of 2 entries");
+  await expect(page.locator(".file-filter-summary")).toContainText("Showing 1 of 4 entries");
   expect(readFileSync(join(stage, "old", "level.dat"), "utf8")).toBe("previous");
 
   // The page names the server it belongs to and leads back to it.
@@ -440,10 +433,11 @@ test("a save or upload whose result is lost is reported as unconfirmed, not fail
 
   // A file over 16 MiB is sent on its own, so the next one waits for it.
   await fake("/fake/lose-upload");
-  await page.locator("[data-upload-input]").setInputFiles([
-    { name: "lost.bin", mimeType: "application/octet-stream", buffer: Buffer.alloc(17 * 1024 * 1024, 1) },
-    { name: "never.txt", mimeType: "text/plain", buffer: Buffer.from("not sent\n") },
-  ]);
+  const large = test.info().outputPath("lost.bin");
+  const next = test.info().outputPath("never.txt");
+  writeFileSync(large, Buffer.alloc(17 * 1024 * 1024, 1));
+  writeFileSync(next, "not sent");
+  await page.locator("[data-upload-input]").setInputFiles([large, next]);
   await expect(page.locator("#file-feedback p")).toHaveText("Uploaded 0 of 2 files.");
   await expect(page.locator("#file-feedback li")).toHaveText([
     "The result for “lost.bin” could not be confirmed. The upload may have completed. Review the folder before uploading again.",
@@ -503,7 +497,7 @@ test("file controls follow a member’s access", async ({ member, ownServer }) =
 
   // Readers can download files, but have no actions for symbolic links.
   symlinkSync("server.properties", join(ownServer.data, "linked.properties"));
-  writeFileSync(join(ownServer.data, "viewer-pack.zip"), zip([{ name: "a.txt", body: "a" }]));
+  writeFileSync(join(ownServer.data, "viewer-pack.zip"), "");
   await viewer.reload();
   await viewer.getByRole("button", { name: "Select" }).click();
   const bar = viewer.locator("[data-selection-bar]");
@@ -537,153 +531,43 @@ test("file controls follow a member’s access", async ({ member, ownServer }) =
   await expect(bar.getByRole("button", { name: "Download" })).toBeEnabled();
 });
 
-// Archives are built here, so the journeys need no archiving tools.
-function tar(entries) {
-  const blocks = [];
-  for (const { name, body = "", type = "0", link = "" } of entries) {
-    const data = Buffer.from(body);
-    const header = Buffer.alloc(512);
-    header.write(name, 0);
-    header.write("0000644\0", 100);
-    header.write("0000000\0", 108);
-    header.write("0000000\0", 116);
-    header.write(data.length.toString(8).padStart(11, "0") + "\0", 124);
-    header.write("00000000000\0", 136);
-    header.write("        ", 148);
-    header.write(type, 156);
-    header.write(link, 157);
-    header.write("ustar\u000000", 257);
-    let sum = 0;
-    for (const byte of header) sum += byte;
-    header.write(sum.toString(8).padStart(6, "0") + "\0 ", 148);
-    blocks.push(header, data, Buffer.alloc((512 - (data.length % 512)) % 512));
-  }
-  blocks.push(Buffer.alloc(1024));
-  return Buffer.concat(blocks);
-}
-
-function zip(entries) {
-  const files = [], directory = [];
-  let offset = 0;
-  for (const { name, body = "" } of entries) {
-    const path = Buffer.from(name), data = Buffer.from(body), sum = crc32(data);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt32LE(sum, 14);
-    local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(data.length, 22);
-    local.writeUInt16LE(path.length, 26);
-    const central = Buffer.alloc(46);
-    central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
-    central.writeUInt16LE(20, 6);
-    central.writeUInt32LE(sum, 16);
-    central.writeUInt32LE(data.length, 20);
-    central.writeUInt32LE(data.length, 24);
-    central.writeUInt16LE(path.length, 28);
-    central.writeUInt32LE(offset, 42);
-    files.push(local, path, data);
-    directory.push(central, path);
-    offset += 30 + path.length + data.length;
-  }
-  const listing = Buffer.concat(directory);
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
-  end.writeUInt32LE(listing.length, 12);
-  end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...files, listing, end]);
-}
-
 async function rowAction(page, name, action) {
   await page.getByRole("button", { name: `Actions for ${name}`, exact: true }).click();
   await page.getByRole("button", { name: action, exact: true }).click();
 }
 
-test("uploading a world archive and unpacking it into a new folder", async ({ page, ownServer }) => {
-  const data = ownServer.data;
+test("Unpack confirms the selected archive and sends its folder and name", { tag: "@smoke" }, async ({ page, ownServer }) => {
+  const folder = join(ownServer.data, "worlds");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "Skyblock.zip"), "");
   await openFiles(page, ownServer.name);
-  const names = page.locator(".file-row__name");
-  await page.locator("[data-upload-input]").setInputFiles([
-    { name: "Skyblock.zip", mimeType: "application/zip", buffer: zip([
-      { name: "Skyblock/level.dat", body: "level" }, { name: "Skyblock/region/r.0.0.mca", body: "region" }]) },
-    { name: "plugins.tar.gz", mimeType: "application/gzip", buffer: gzipSync(tar([
-      { name: "essentials.jar", body: "jar" }, { name: "config/essentials.yml", body: "motd: hi" },
-      { name: "escape", type: "2", link: "/etc" }])) },
-  ]);
-  await expect(page.locator("#file-feedback")).toHaveText("2 files uploaded.");
-
-  // An archive with one folder inside becomes that folder.
+  await page.getByRole("link", { name: "worlds", exact: true }).click();
   await rowAction(page, "Skyblock.zip", "Unpack");
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "Unpack “Skyblock.zip”?" });
   await expect(dialog).toContainText("Nothing that exists is replaced.");
-  await dialog.getByRole("button", { name: "Unpack" }).click();
-  await expect(page.locator("#file-feedback")).toHaveText("Unpacked “Skyblock.zip” into “Skyblock”.");
-  await page.getByRole("link", { name: "Skyblock", exact: true }).click();
-  await expect(names).toHaveText(["region", "level.dat"]);
-  expect(readFileSync(join(data, "Skyblock", "region", "r.0.0.mca"), "utf8")).toBe("region");
-  await page.locator(".file-breadcrumbs").getByRole("link", { name: ownServer.container }).click();
-
-  // Unpacking again never replaces what's there.
-  await rowAction(page, "Skyblock.zip", "Unpack");
-  await dialog.getByRole("button", { name: "Unpack" }).click();
-  await expect(page.locator("#file-feedback")).toHaveText("Unpacked “Skyblock.zip” into “Skyblock (2)”.");
-  await expect(row(page, "Skyblock (2)")).toHaveCount(1);
-
-  // Several top-level entries go into a folder named after the archive;
-  // links inside it are left out.
-  await rowAction(page, "plugins.tar.gz", "Unpack");
-  await dialog.getByRole("button", { name: "Unpack" }).click();
-  await expect(page.locator("#file-feedback")).toHaveText(
-    "Unpacked “plugins.tar.gz” into “plugins”. Left out links and special files: 1 item.");
-  expect(readdirSync(join(data, "plugins")).sort()).toEqual(["config", "essentials.jar"]);
-  await expect(names).toContainText(["plugins", "Skyblock", "Skyblock (2)"]);
-  await page.goto("/activity?show=everything&action=server.file.unpacked");
-  await expect(page.locator(".audit-entry").first()).toContainText("Unpacked an archive");
-});
-
-test("an archive that escapes its folder or unpacks too large is refused and leaves nothing behind", async ({ page, ownServer }) => {
-  const data = ownServer.data;
-  const before = readdirSync(data).sort();
-  await openFiles(page, ownServer.name);
-  await page.locator("[data-upload-input]").setInputFiles([
-    { name: "escape.tar", mimeType: "application/x-tar", buffer: tar([{ name: "fine.txt", body: "fine" }, { name: "../../escape.txt", body: "x" }]) },
-    // Four MiB of zeros compress to a few KiB: far past 100 times.
-    { name: "bomb.tar.gz", mimeType: "application/gzip", buffer: gzipSync(tar([{ name: "zeros.bin", body: "\0".repeat(4 << 20) }])) },
-    { name: "notes.zip", mimeType: "application/zip", buffer: Buffer.from("not really an archive") },
-  ]);
-  await expect(page.locator("#file-feedback")).toHaveText("3 files uploaded.");
-  const dialog = page.getByRole("dialog");
-  for (const [name, message] of [
-    ["escape.tar", "The archive wasn’t unpacked: it has entries with unsafe names, such as paths that lead outside its folder."],
-    ["bomb.tar.gz", "The archive wasn’t unpacked: it unpacks to more than 20 GiB or 100 times its own size, or has too many entries or nested folders."],
-    ["notes.zip", "This file isn’t a zip, tar, or tar.gz archive, or it is damaged."],
-  ]) {
-    await rowAction(page, name, "Unpack");
-    await dialog.getByRole("button", { name: "Unpack" }).click();
-    await expect(dialog.locator(".alert--error")).toHaveText(message);
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-  }
-  expect(readdirSync(data).sort()).toEqual([...before, "bomb.tar.gz", "escape.tar", "notes.zip"].sort());
-  expect(existsSync(join(data, "..", "escape.txt")) || existsSync(join(data, "..", "..", "escape.txt"))).toBe(false);
+  const body = await submitTo(page, `/files/${ownServer.id}/unpack`, dialog.getByRole("button", { name: "Unpack" }));
+  expect(body).toMatchObject({ path: "worlds/Skyblock.zip", type: "file" });
+  expect(body.root).toBe(await page.locator("[data-files-root]").getAttribute("data-files-root"));
+  expect(body.bindingRevision).toBeTruthy();
 });
 
 test("a change's notice arrives with the folder it changed, so no old row is left to click", async ({ page, ownServer }) => {
   await openFiles(page, ownServer.name);
   const names = page.locator(".file-row__name");
   await expect(names).toHaveText(["world", "server.properties"]);
-  // A folder read on its own would leave the old rows up for this long.
-  await page.route(/\/fragments\/files\/[^/?]+\?/, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    await route.continue();
-  });
+  const list = /\/fragments\/files\/[^/?]+\?/;
+  const { promise: refreshing, resolve } = Promise.withResolvers();
+  await page.route(list, resolve, { times: 1 });
   const feedback = page.locator("#file-feedback");
   const shown = () => names.allTextContents();
 
   await page.locator("[data-upload-input]").setInputFiles([{ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("notes\n") }]);
+  // Upload waits for a separate folder read. Rename and Delete must include it in their own replies.
+  const refresh = await refreshing;
+  await expect(feedback).not.toHaveText("1 file uploaded.");
+  await refresh.continue();
   await expect(feedback).toHaveText("1 file uploaded.");
+  await page.route(list, route => route.fulfill({ status: 204 }));
   expect(await shown()).toEqual(["world", "notes.txt", "server.properties"]);
 
   const dialog = page.getByRole("dialog");

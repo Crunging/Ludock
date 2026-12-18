@@ -18,7 +18,7 @@ async function refreshList(page) {
   await page.locator("#server-filters").evaluate((form) => form.requestSubmit());
 }
 
-test("finding servers and starting and stopping one from the list", async ({ page }) => {
+test("finding servers and starting and stopping one from the list", { tag: "@smoke" }, async ({ page }) => {
   // Pages are compressed; the server list repeats its markup for each server.
   const response = await page.goto("/");
   expect(response.headers()["content-encoding"]).toBe("gzip");
@@ -209,6 +209,7 @@ test("on a phone, navigation stays in reach and servers stay compact", async ({ 
 });
 
 test("copying a server's address", async ({ page, context }) => {
+  await page.clock.install();
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
   const copy = serverRow(page, "Survival").getByRole("button", { name: "Copy address for Survival" });
@@ -216,10 +217,12 @@ test("copying a server's address", async ({ page, context }) => {
   await expect(copy).toHaveText("✓");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/:25565$/);
   // The icon comes back, ready for another copy.
+  await page.clock.fastForward(2000);
   await expect(copy.locator("svg")).toBeVisible();
 });
 
 test("filters changed while the list is loading all apply", async ({ page }) => {
+  await page.clock.install();
   await page.goto("/");
   await expect(page.locator(".server-row").first()).toBeVisible();
   // hold() refreshes the list and holds its response, so the changes made
@@ -253,7 +256,7 @@ test("filters changed while the list is loading all apply", async ({ page }) => 
   // A search, then a state chosen and set back, which leaves the search.
   release = await hold();
   await page.getByPlaceholder("Find a server…").fill("valh");
-  await page.waitForTimeout(400);
+  await page.clock.fastForward(400);
   await page.getByLabel("State").selectOption("exited");
   await page.getByLabel("State").selectOption("all");
   release();

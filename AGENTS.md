@@ -35,10 +35,12 @@ as plain tar without Ludock.
   `go tool staticcheck ./...` and `node scripts/test-go.mjs origin/main`
   for affected packages and their callers under `-race`. If a test reads
   files outside its package, include those inputs in the selector.
-- Run `node --test e2e/cli.test.mjs` for CLI and shared API workflows.
-  Run affected Playwright journeys for visible changes and the full suite
-  (`cd e2e && npm test`) for shared UI changes. Tag browser journeys that
-  invoke the CLI with `@cli`.
+- Test shared workflows with `node --test e2e/cli.test.mjs`. For panel
+  wiring, check the submitted request with `submitTo` when the outcome is
+  already covered. Keep browser journeys for behavior users see. Tag those
+  that invoke the CLI with `@cli`. In `e2e/`, `npm run test:smoke` runs
+  the CLI and key browser checks. Run affected journeys for visible
+  changes and `npm test` for shared UI changes.
 - Keep the smallest test that catches a real regression. Name tests after
   behavior, e.g. `TestRestoreSpacePerDisk`. Extend an existing journey or
   table first. Exercise visible behavior through the binary. Use Go for

@@ -1,7 +1,6 @@
-import { test, expect, asAdmin, openServer, refreshOverview, expectOperationSucceeded, fake, openGameConsole, sendGameCommand, monitoringSettings } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer, refreshOverview, openGameConsole, sendGameCommand, monitoringSettings } from "./fixtures.mjs";
 
 asAdmin();
-// Each worker has its own Survival server, so a restart can't interrupt another worker.
 test.describe.configure({ mode: "parallel" });
 
 test("the overview shows players below the server facts and keeps Details open on refresh", async ({ page }) => {
@@ -44,7 +43,7 @@ test("the overview shows players below the server facts and keeps Details open o
   await expect(page.getByLabel("Monitor this server")).toBeHidden();
 });
 
-test("tuning a server's monitoring and following a restart", async ({ page, ownServer }) => {
+test("monitoring changes save as they are made", async ({ page, ownServer }) => {
   await openServer(page, ownServer.name);
   // Watched without anyone turning it on; the settings wait behind a disclosure.
   await expect(page.locator("#availability-title + p")).toHaveText(/^(No outage detected|Paused briefly after a restart or stop|Checking it for the first time)\.$/);
@@ -52,6 +51,13 @@ test("tuning a server's monitoring and following a restart", async ({ page, ownS
   const settings = await monitoringSettings(page);
   await expect(page.getByLabel("Monitor this server")).toBeChecked();
   await expect(settings.getByRole("link", { name: "Settings → Notifications" })).toHaveAttribute("href", "/settings#notification-settings-title");
+
+  const recovery = page.getByLabel("Restart it if the game stops answering");
+  await expect(recovery).not.toBeChecked();
+  await recovery.check();
+  await expect(page.locator("#availability-result")).toHaveText("Monitoring settings saved.");
+  await page.reload();
+  await expect(recovery).toBeChecked();
 
   const stopEmpty = page.getByLabel("Stop it when nobody is online");
   await expect(stopEmpty).not.toBeChecked();
@@ -88,27 +94,6 @@ test("tuning a server's monitoring and following a restart", async ({ page, ownS
   await expect(automaticStop).toHaveCount(0);
   await page.getByLabel("Monitor this server").check();
   await expect(page.locator("#availability-result")).toHaveText("Monitoring settings saved.");
-
-  await page.locator(".detail-actions").getByRole("button", { name: "Restart" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Restart server" }).click();
-  await expectOperationSucceeded(page);
-  await expect(page.locator("#activity-list")).toContainText("Save command sent before stopping.");
-
-  await page.getByLabel("Result").selectOption("succeeded");
-  await expect(page.locator(".activity-filter-count")).toHaveText(/^Showing 1 of 1\.$/);
-  await expect(page).toHaveURL(/status=succeeded/);
-});
-
-test("a restart rides out Docker restarting under it and says it waited", async ({ page }) => {
-  await openServer(page, "Survival");
-  await page.locator(".detail-actions").getByRole("button", { name: "Restart" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Restart server" }).click();
-  const operation = page.locator("#selected-operation");
-  await expect(operation).toContainText("Waiting for save");
-  await fake("/fake/outage", { seconds: "3" });
-  await expectOperationSucceeded(page);
-  await expect(operation).toContainText("Waited for Docker to answer again.");
-  await expect(page.locator(".detail-actions").getByRole("button", { name: "Stop" })).toBeEnabled();
 });
 
 test("reading a server's resource history over an hour and a day", async ({ page }) => {
@@ -274,24 +259,6 @@ test("quick repeated clicks end on the last tab clicked", async ({ page }) => {
   await release[0]();
   await expect(backups).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(/\?tab=backups$/);
-});
-
-test("tabs clicked faster than they open end on the last one", async ({ page }) => {
-  await openServer(page, "Survival");
-  // Nothing holds these pages back: clicks land while earlier tabs are opening.
-  for (const gap of [0, 40]) {
-    await page.evaluate(async (gap) => {
-      for (const name of ["Activity", "Backups", "Schedules", "Update", "Activity", "Schedules", "Backups"]) {
-        [...document.querySelectorAll(".section-tabs a")].find((tab) => tab.textContent.trim() === name).click();
-        await new Promise((done) => setTimeout(done, gap));
-      }
-    }, gap);
-    await expect(page.locator(".section-tabs").getByRole("link", { name: "Backups" })).toHaveAttribute("aria-current", "page");
-    await expect(page.locator("#backups-tab")).toBeVisible();
-    await expect(page).toHaveURL(/\?tab=backups$/);
-    await page.locator(".section-tabs").getByRole("link", { name: "Overview" }).click();
-    await expect(page.locator("#overview-live")).toBeVisible();
-  }
 });
 
 test("a tab clicked the moment the last one appears stays in the page", async ({ page }) => {

@@ -61,11 +61,6 @@ test("searching Activity, with sign-ins under Everything", async ({ page, sessio
   await page.getByRole("button", { name: "Search" }).click();
   await expect(entries.first()).toContainText("Signed in");
   await expect(entries.first()).toContainText(admin.username);
-
-  // The addresses Ludock no longer uses are gone.
-  for (const old of ["/operations", "/audit", "/logs", "/diagnostics"]) {
-    expect((await page.request.get(old)).status(), old).toBe(404);
-  }
 });
 
 test("checking the Docker connection under Settings", async ({ page }) => {

@@ -1,6 +1,6 @@
 import { test, expect, admin } from "./fixtures.mjs";
 
-test("signing in, returning to the requested page, and signing out", async ({ page }) => {
+test("signing in, returning to the requested page, and signing out", { tag: "@smoke" }, async ({ page }) => {
   await page.goto("/activity?status=failed");
   await expect(page).toHaveURL(/\/login\?next=/);
   await expect(page.getByRole("heading", { name: "Sign in to Ludock" })).toBeVisible();

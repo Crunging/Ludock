@@ -12,7 +12,7 @@ async function moreOptions(form) {
   if (!(await more.evaluate((details) => details.open))) await more.locator("summary").click();
 }
 
-test("scheduling, editing, pausing, and deleting a restart", async ({ page, session, ownServer }) => {
+test("scheduling, editing, pausing, and deleting a restart", { tag: "@smoke" }, async ({ page, session, ownServer }) => {
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
   const form = page.locator("#schedule-form");

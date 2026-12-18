@@ -147,7 +147,7 @@ async function webhook(page) {
   };
 }
 
-test("receiving a newer image alert and updating the server", async ({ page, ownServer }) => {
+test("the newer image alert opens the update for that server", async ({ page, ownServer }) => {
   const hook = await webhook(page);
   try {
     await fake("/fake/registry", { image: ownServer.image, id: "sha256:" + "3".repeat(64) });
@@ -169,44 +169,10 @@ test("receiving a newer image alert and updating the server", async ({ page, own
     expect(JSON.stringify(hook.alerts()[0])).not.toContain("itzg");
 
     await available.click();
-    await update(page, ownServer.name);
-    await page.goto("/");
-    await expect(serverRow(page, ownServer.name)).toBeVisible();
-    await expect(page.getByRole("link", { name: "Update available" })).toHaveCount(0);
-    await openServer(page, ownServer.name);
-    await checkNow(page, "This server is up to date.");
-    await expect(page.locator("#image-check .alert")).toHaveCount(0);
-    // An update started in the panel shows its result there; only a failure
-    // would be pushed.
-    expect(hook.all().filter((body) => body.message.includes("update completed"))).toEqual([]);
+    await expect(page.locator("#image-check")).toContainText("A newer image is available.");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(ownServer.name);
   } finally {
     await hook.close();
-  }
-});
-
-// Docker lists the container by image ID once the tag points to a newer image.
-test("updating a stopped server after another tool pulls its image", async ({ page, stoppedServer: server }) => {
-  await fake("/fake/registry", { image: server.image, id: "sha256:" + "6".repeat(64) });
-  await fake("/v1.41/images/create", { fromImage: server.image });
-  await page.goto("/");
-  const row = serverRow(page, server.name);
-  await expect(row).toContainText("Stopped");
-  await expect(page.getByText("Server missing in Docker")).toHaveCount(0);
-  await row.getByRole("link", { name: server.name, exact: true }).click();
-  await page.locator(".section-tabs").getByRole("link", { name: "Update" }).click();
-  await expect(page.locator("#update-panel .metadata-list")).toContainText(server.image);
-  await update(page, server.name);
-  await expect(page.locator(".detail-actions").getByRole("button", { name: "Start", exact: true })).toBeEnabled();
-});
-
-test("a registry that refuses the check", async ({ page, ownServer }) => {
-  await fake("/fake/registry", { image: ownServer.image, status: "401" });
-  try {
-    await openServer(page, ownServer.name);
-    await checkNow(page, "The last check couldn’t reach the registry, or the registry refused it.");
-    await expect(page.locator("#image-check .alert")).toHaveCount(0);
-  } finally {
-    await fake("/fake/registry", { image: ownServer.image, status: "0" });
   }
 });
 

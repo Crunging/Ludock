@@ -1,25 +1,6 @@
-import { test, expect, asAdmin, serverRow, openServer, restoreServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer, restoreServer } from "./fixtures.mjs";
 
 asAdmin();
-test.describe.configure({ mode: "parallel" });
-
-test("a server on a supported game image appears by itself, with its game and address", async ({ page }) => {
-  await page.goto("/");
-  // The fake daemon's Enshrouded container has no Ludock labels, and also
-  // publishes the older game port 15636, which a first-port guess would pick.
-  const row = serverRow(page, "enshrouded");
-  await expect(row.locator(".server-row__game")).toHaveText("Enshrouded");
-  await expect(row.locator(".server-row__address")).toContainText(":15637");
-});
-
-test("Valheim's files and backups leave out the server its image downloads", async ({ page }) => {
-  // lloesche/valheim-server's README also mounts the 4 GB server download at
-  // /opt/valheim, which every backup copied.
-  await openServer(page, "valheim");
-  const disks = page.locator(".overview-disks > li");
-  await expect(disks).toHaveCount(1);
-  await expect(disks).toContainText("/data/valheim");
-});
 
 test("taking Valheim down says who is on, though the game can't be warned", async ({ page }) => {
   // Valheim's status check counts two players; it has no console to message them.
@@ -29,6 +10,8 @@ test("taking Valheim down says who is on, though the game can't be warned", asyn
     await expect(page.locator("#selected-operation")).toContainText("Succeeded");
     await page.locator(".section-tabs").getByRole("link", { name: "Overview" }).click();
     await expect(page.locator(".overview-players")).toContainText(/2\s*of 10 online/, { timeout: 45_000 });
+    await expect(page.locator(".overview-players")).toContainText("Counted by the game’s status check");
+    await expect(page.locator(".overview-players .player-slot--taken")).toHaveCount(2);
     // The header's dialog text follows its own refresh.
     const online = "2 players are online and will be disconnected.";
     await expect(async () => {

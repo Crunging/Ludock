@@ -51,8 +51,7 @@ const testJobs = !base || files.some(file => {
 const journeys = [
   { part: "quick 1/2", project: "quick", shard: "1/2", workers: 4 },
   { part: "quick 2/2", project: "quick", shard: "2/2", workers: 4 },
-  { part: "slow 1/2", project: "slow", shard: "1/2", workers: 10 },
-  { part: "slow 2/2", project: "slow", shard: "2/2", workers: 10 },
+  { part: "slow", project: "slow", shard: "1/1", workers: 6 },
   { part: "fake games", project: "game-parity", shard: "1/1", workers: 3 },
 ].filter(({ project }) => run.has("journeys") || run.has(project));
 if (run.has("handoff") && !journeys.some(job => job.project === "quick")) {
