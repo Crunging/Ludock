@@ -32,14 +32,14 @@
 
   var colors = getComputedStyle(document.documentElement);
   var css = function (name, fallback) { return colors.getPropertyValue(name).trim() || fallback; };
-  var background = css("--terminal", "#0e1019");
+  var background = css("--terminal", "#111417");
   var fontFamily = css("--mono", "monospace");
   var terminal = new window.Terminal({
     theme: {
-      background: background, foreground: css("--terminal-fg", "#e7e7f3"), cursor: css("--brand", "#baadff"),
-      cursorAccent: background, selectionBackground: "rgba(186, 173, 255, 0.3)",
+      background: background, foreground: css("--terminal-fg", "#f1f0e9"), cursor: css("--brand", "#ffc15c"),
+      cursorAccent: background, selectionBackground: "rgba(255, 193, 92, 0.3)",
       black: background, red: "#ff919b", green: "#93df9f", yellow: "#ffd18b", blue: "#9ab5ff", magenta: "#d0a2ff",
-      cyan: "#72dbc5", white: "#e7e7f3", brightBlack: "#9397ae", brightRed: "#ffb0a8", brightGreen: "#a4ecac",
+      cyan: "#72dbc5", white: "#f1f0e9", brightBlack: "#9397ae", brightRed: "#ffb0a8", brightGreen: "#a4ecac",
       brightYellow: "#fbe08a", brightBlue: "#b3c3ff", brightMagenta: "#e2c4ff", brightCyan: "#a8e8ee", brightWhite: "#f2f7f6",
     },
     // xterm measures glyph width once, so start on a font that is already present.

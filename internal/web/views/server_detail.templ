@@ -170,6 +170,7 @@ func headerClass(d ServerDetail) string {
 templ ServerDetailPage(page Page, d ServerDetail, list ServerList) {
 	@Shell(page) {
 		<div class="page server-detail" hx-sse:connect={ "/events?" + url.Values{"server": {d.Row.Server.ID}, "told": {page.Told}}.Encode() } hx-trigger="load, live-retry" hx-swap="none">
+			@liveWarning()
 			@Switcher(list, d.Row.Server.ID, d.Tab == "overview")
 			// In-page links replace only this part, so the event stream stays open.
 			@DetailBody(d)
@@ -546,7 +547,8 @@ templ OverviewLive(d ServerDetail) {
 				if d.Admin {
 					<dd>
 						<details id={ "player-note-editor-" + server.ID } data-keep-draft>
-							<summary class="text-link">
+							<summary>
+								@icon("Next")
 								if d.PlayerNote == "" {
 									Add a note for players
 								} else {
@@ -569,7 +571,13 @@ templ OverviewLive(d ServerDetail) {
 			// the Disk line why one with no data folders has none.
 			if d.Row.BackupSummary && (server.LatestBackup != nil || (!server.Refuses(ops.KindBackup) && !server.NoDataFolders)) {
 				<div>
-					<dt>Last backup</dt>
+					<dt>
+						if hasTab(d, "backups") {
+							<a href={ detailURL(server.ID, "tab=backups") } { inPage()... }>Last backup @icon("Next")</a>
+						} else {
+							Last backup
+						}
+					</dt>
 					<dd>
 						if backup := server.LatestBackup; backup != nil {
 							@Time(backup.CreatedAt, "sentence", "")
@@ -582,15 +590,12 @@ templ OverviewLive(d ServerDetail) {
 						} else {
 							Never
 						}
-						if hasTab(d, "backups") {
-							<a class="text-link" href={ detailURL(server.ID, "tab=backups") } { inPage()... }>Backups</a>
-						}
 					</dd>
 				</div>
 			}
 			if d.ShowSchedule && d.SchedulesReady {
 				<div>
-					<dt>Next scheduled</dt>
+					<dt><a href={ detailURL(server.ID, "tab=schedules") } { inPage()... }>Next scheduled @icon("Next")</a></dt>
 					<dd>
 						if waiting := d.WaitingSchedule; waiting != nil {
 							<span class="schedule-waiting">{ ActionLabel(waiting.Action) } { scheduleWaitLabel(waiting) }, until</span>
@@ -607,7 +612,6 @@ templ OverviewLive(d ServerDetail) {
 						if d.Suspended > 0 {
 							<span class="muted">{ map[bool]string{true: "1 schedule is", false: intText(d.Suspended) + " schedules are"}[d.Suspended == 1] } suspended</span>
 						}
-						<a class="text-link" href={ detailURL(server.ID, "tab=schedules") } { inPage()... }>Schedules</a>
 					</dd>
 				</div>
 			}
@@ -1395,7 +1399,8 @@ templ joinAddressEditor(server servers.View) {
 	{{ ignored := server.SavedAddress != "" && (server.Connection == nil || server.Connection.Source != "panel") }}
 	<dd>
 		<details id={ "address-help-" + server.ID } data-keep-draft>
-			<summary class="text-link">
+			<summary>
+				@icon("Next")
 				switch  {
 					case ignored:
 						Check saved address

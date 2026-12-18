@@ -171,7 +171,6 @@ templ cpuTrend(points []resources.Point) {
 			</svg>
 			<span title="Latest CPU reading, sampled once per minute">{ WholePercent(points[len(points)-1].CPU) }</span>
 		} else {
-			<span class="spark spark--empty"></span>
 			<span class="muted">—</span>
 		}
 	</span>
@@ -224,13 +223,7 @@ templ ResourceHistory(h resources.History) {
 								<span class="resource-chart__tick" style={ tick.Bottom }><span>{ tick.Label }</span></span>
 							}
 							<svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-								<defs>
-									<linearGradient id={ "plot-" + c.Title } x1="0%" x2="0%" y1="0%" y2="100%">
-										<stop offset="0%" stop-color="currentColor" stop-opacity=".32"></stop>
-										<stop offset="100%" stop-color="currentColor" stop-opacity=".01"></stop>
-									</linearGradient>
-								</defs>
-								<path fill={ "url(#plot-" + c.Title + ")" } d={ c.Area }></path>
+								<path class="resource-chart__area" d={ c.Area }></path>
 								<path class="resource-chart__line" d={ c.Line }></path>
 								<path class="resource-chart__dots" d={ c.Dots }></path>
 							</svg>

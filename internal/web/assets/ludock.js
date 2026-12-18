@@ -1209,8 +1209,6 @@
   // missed events, so live views refresh. htmx retries a stream that drops,
   // but not one that never opened.
   function liveStatus(connected) {
-    var indicator = document.querySelector("[data-live-indicator]");
-    if (indicator) indicator.hidden = !connected;
     document.querySelectorAll("[data-live-status]").forEach(function (element) { element.hidden = connected; });
   }
   var streamed = false;

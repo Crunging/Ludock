@@ -28,7 +28,7 @@ test("a backup made from the command line can be kept in the open panel", async 
   await ludock("login", admin.username, "--password-stdin");
   try {
     await openServer(page, server.name);
-    await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
+    await page.getByRole("link", { name: "Last backup" }).click();
     const list = page.locator("#backup-list");
     await expect(list).toBeVisible();
     await page.locator("#create-backup").click();

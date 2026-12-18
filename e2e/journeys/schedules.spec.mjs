@@ -103,7 +103,7 @@ test("scheduling, editing, pausing, and deleting a restart", async ({ page, sess
 // warns anyone still on. The rest waits under More options.
 test("a new schedule opens on a daily restart that backs up first", async ({ page, ownServer }) => {
   await openServer(page, ownServer.name);
-  await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
+  await page.getByRole("link", { name: "Next scheduled" }).click();
   const form = page.locator("#schedule-form");
   await expect(form.getByLabel("Action")).toHaveValue("restart");
   await expect(form.getByLabel("Back up first")).toBeChecked();

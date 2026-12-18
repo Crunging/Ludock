@@ -200,7 +200,7 @@ type GameChoice struct{ Type, Name string }
 // The dashboard can stay open while a game is added in Docker.
 templ addServersLoader(open bool) {
 	<details id="missing-server" open?={ open }>
-		<summary class="text-link">Missing a server?</summary>
+		<summary>@icon("Next") Missing a server?</summary>
 		<div id="add-servers" aria-live="polite">
 			@refreshContainers(map[bool]string{true: "load, "}[open] + "toggle from:#missing-server, click")
 		</div>
@@ -321,12 +321,7 @@ templ Dashboard(page Page, list ServerList) {
 				@serverFilters(list)
 			</div>
 			<div id="action-error" aria-live="polite"></div>
-			<div class="server-connection" role="status" data-live-status hidden>
-				<div>
-					<p>Live updates are disconnected.</p>
-					<p class="muted">Showing the last known state. Ludock reconnects automatically.</p>
-				</div>
-			</div>
+			@liveWarning()
 			<div id="attention" hx-get="/fragments/attention" hx-trigger="load, server from:document delay:500ms, servers-changed from:document delay:500ms" hx-swap="innerHTML"></div>
 			// Refreshes carry the current filters, which stay outside the swap
 			// so typing is never interrupted. Outside requests queue behind the
@@ -496,7 +491,9 @@ templ Switcher(list ServerList, selected string, overview bool) {
 	<div class="switcher">
 		<details id="switch-servers" open?={ overview && list.Total > 0 && list.Total <= 4 }>
 			<summary>
-				Servers <span id="switch-count">{ strconv.Itoa(list.Total) }</span>
+				<span class="switcher__label-open">Servers</span>
+				<span class="switcher__label-closed">Switch server</span>
+				<span id="switch-count">{ strconv.Itoa(list.Total) }</span>
 				@icon("Next")
 			</summary>
 			<label class="search-field">
@@ -514,7 +511,7 @@ templ Switcher(list ServerList, selected string, overview bool) {
 				@pickerList(list, selected)
 			</div>
 		</details>
-		<a class="text-link switcher__back" href="/">All servers</a>
+		<a class="switcher__back" href="/">@icon("Back") All servers</a>
 	</div>
 }
 
