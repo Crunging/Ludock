@@ -198,11 +198,13 @@ export async function freshStack(index, { worker = false, ...options } = {}) {
   }
 }
 
-export function build(...extra) {
+export function build({ gameParity = false } = {}) {
   const dir = mkdtempSync(join(scratch(), "ludock-e2e-"));
   const bin = join(dir, "bin");
   const env = { ...process.env, CGO_ENABLED: "0" };
-  const args = ["build", "-ldflags=-s -w", "-o", bin + "/", "./cmd/ludock", "./cmd/fakedocker", ...extra];
+  const flags = gameParity ? "-s -w -X main.fakeGameParity=true" : "-s -w";
+  const args = ["build", "-ldflags=" + flags, "-o", bin + "/", "./cmd/ludock", "./cmd/fakedocker"];
+  if (gameParity) args.push("./e2e/parity/commands");
   execFileSync("go", args, { cwd: root, env, stdio: "inherit" });
 
   process.env.LUDOCK_E2E_BIN = bin;
@@ -213,6 +215,5 @@ export function build(...extra) {
 
 export default function setup({ projects }) {
   if (process.env.LUDOCK_E2E_BIN) return;
-  if (projects.some(project => project.name === "game-parity")) return build("./e2e/parity/commands");
-  return build();
+  return build({ gameParity: projects.some(project => project.name === "game-parity") });
 }

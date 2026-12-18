@@ -37,8 +37,7 @@ The phone test needs full Chromium. From `e2e/`, choose the checks you need.
 - `npm run test:smoke` runs the CLI suite and panel journeys tagged `@smoke`.
 - `npx playwright test` runs just the panel journeys.
 - `npm run test:games` compares fake games with the recorded
-  [real games](#parity). Some comparisons wait a full minute for players
-  to receive a warning. CI runs these in a separate job.
+  [real games](#parity). CI runs these in a separate job.
 
 Check shared behavior once. Use Go for permissions, failures and timing,
 and the CLI for workflows through the running application. In the browser,
@@ -109,6 +108,10 @@ Omit the game ID for all worlds. Copy finished WebP files to
   `internal/docker/fakedocker/testdata/`, rerun the test and align the fake.
 - **Games.** Add games in [games.mjs](../e2e/real/games.mjs). The `parity`
   flag opts a game into both the real and fake comparisons.
+  Only the fake comparison build shortens the warning countdown to five
+  seconds and the wait after a synchronous save to one millisecond. It
+  still checks the warning the player received and the shutdown order.
+  The real recordings use the full waits.
   [Game parity](../.github/workflows/game-parity.yaml) chooses real runs
   via [matrix.mjs](../e2e/real/matrix.mjs). On a mismatch check the
   `real-game-<game>` artifact. Review the diff and require a final

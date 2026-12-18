@@ -33,6 +33,9 @@ import (
 // version is set at build time with -ldflags "-X main.version=…".
 var version = "dev"
 
+// Set at link time only for the disposable fake game comparisons.
+var fakeGameParity string
+
 var log = logging.New("server")
 
 func main() {
@@ -128,6 +131,11 @@ func serve() int {
 		return 1
 	}
 	services := app.New(cfg, database, setup)
+	if fakeGameParity == "true" {
+		// Leave time to observe the warning. The fake games save synchronously.
+		services.Jobs.WarningLead = 5 * time.Second
+		services.Jobs.SaveSettle = time.Millisecond
+	}
 	services.SelfUpdate.Version, services.SelfUpdate.PutBack = version, putBack
 	accounts := services.Auth
 	server := &web.Server{App: services, DB: database, Auth: accounts, ClientIP: services.ClientIP, Docker: services.Docker.Ping, Version: version}

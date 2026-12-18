@@ -1,7 +1,6 @@
 import panel from "./playwright.config.mjs";
 
-// Each comparison starts a fresh installation. Two games wait a full
-// minute for the warning countdown recorded against the real game.
+// Each comparison starts a fresh installation.
 export default {
   ...panel,
   name: "game-parity",

@@ -90,7 +90,7 @@ async function gameConsole(context, id, observer) {
   };
 }
 
-export async function record({ page, line, observer, ready, bot, commandsBin, fixtureDir }) {
+export async function record({ page, line, observer, ready, bot, commandsBin, fixtureDir, synchronousReplies = false }) {
   const context = page.context();
   await page.goto("/");
   const row = page.locator(".server-row");
@@ -161,16 +161,17 @@ export async function record({ page, line, observer, ready, bot, commandsBin, fi
     const reply = await terminal.send(cmd, recipe.transport === "container-stdin" && cmd === recipe.players && listFromLog);
     line(purpose, cmd + " → " + JSON.stringify(cmd === recipe.players ? listOrder(reply) : reply));
     if (target && recipe.transport === "container-stdin") {
-      // A following list reply bounds a command the game answers at once.
-      // Vintage Story looks up an unknown name with its account server first
-      // and answers after it, so a command without a reply takes the full wait.
+      // The fakes finish logging a command before the next list reply.
+      // Real games can answer later, e.g. after a Vintage Story account lookup.
       await terminal.send(recipe.players, listFromLog);
       let result = [];
-      await expect.poll(async () => {
+      const readReply = async () => {
         result = plain(await observer.logs(since)).split("\n").map(s => normalize(s).replace(/^:\s*/, ""))
           .filter(s => !s.endsWith(cmd) && (s.includes(target) || /no targets|unknown command|no such player|not found|not online/i.test(s)));
         return result.length;
-      }, { timeout: 15_000 }).toBeGreaterThan(0).catch(() => {});
+      };
+      if (synchronousReplies) await readReply();
+      else await expect.poll(readReply, { timeout: 15_000 }).toBeGreaterThan(0).catch(() => {});
       line("  game reply", JSON.stringify(result));
     }
   };

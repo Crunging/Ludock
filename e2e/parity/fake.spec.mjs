@@ -28,7 +28,7 @@ for (const [name, game] of Object.entries(games)) {
           return who + ": " + message;
         },
       };
-      await record({ page: await context.newPage(), line, observer, bot, ready: async () => {},
+      await record({ page: await context.newPage(), line, observer, bot, ready: async () => {}, synchronousReplies: true,
         commandsBin: join(process.env.LUDOCK_E2E_BIN, "commands"), fixtureDir: join(dir, "docker") });
       await context.close();
       compare(file, name);
