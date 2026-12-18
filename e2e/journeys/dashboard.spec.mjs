@@ -1,4 +1,4 @@
-import { test, expect, asAdmin, serverRow, addServer, fake } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, openServer, addServer, fake } from "./fixtures.mjs";
 
 asAdmin();
 
@@ -32,7 +32,8 @@ test("finding servers and starting and stopping one from the list", async ({ pag
   // Typing keeps going while results arrive: the keyboard types into
   // whatever has focus, so a replaced search box would lose the "e".
   const search = page.getByPlaceholder("Find a server…");
-  await search.click();
+  await page.keyboard.press("/");
+  await expect(search).toBeFocused();
   await page.keyboard.type("valh");
   await expect(page.locator(".server-row")).toHaveCount(1);
   await expect(page.locator("#server-count")).toHaveText("1 of 8 servers");
@@ -42,11 +43,28 @@ test("finding servers and starting and stopping one from the list", async ({ pag
   await expect(search).toBeFocused();
   await expect(page).toHaveURL(/\/\?search=valhe$/);
 
+  // Another game’s page follows this one too, even while finding it by name.
+  const other = await page.context().newPage();
+  await openServer(other, "Survival");
+  await other.keyboard.press("/");
+  const find = other.getByRole("searchbox", { name: "Find server" });
+  await expect(find).toBeFocused();
+  await find.fill("valh");
+  const match = other.getByRole("navigation", { name: "Choose a server" }).getByRole("link");
+  await expect(match).toHaveText("valheim");
+  await expect(serverRow(other, "valheim")).toContainText("Stopped");
+
   // Live refreshes after an action keep the filter.
   const valheim = serverRow(page, "valheim");
   await valheim.getByRole("button", { name: "Start" }).click();
   await expect(valheim).toContainText("Running");
   await expect(fleet).toHaveText("6 running, 2 stopped");
+  await expect(serverRow(other, "valheim")).toContainText("Running");
+  await expect(find).toBeFocused();
+  await expect(match).toHaveText("valheim");
+  await find.press("Enter");
+  await expect(other.getByRole("heading", { name: "valheim", exact: true })).toBeVisible();
+  await other.close();
   await expect(page.locator(".server-row")).toHaveCount(1);
   await expect(search).toHaveValue("valhe");
 
@@ -165,17 +183,19 @@ test("list refreshes show local times from the first frame", async ({ page }) =>
   expect(shown.filter((text) => text.includes("UTC"))).toEqual([]);
 });
 
-test("on a phone, the menu holds the navigation and servers stay compact", async ({ page }) => {
+test("on a phone, navigation stays in reach and servers stay compact", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  const menu = page.getByRole("button", { name: "Menu" });
+  const menu = page.getByRole("button", { name: "Account menu" });
+  const signOut = page.getByRole("button", { name: "Sign out" });
   const settings = page.getByRole("link", { name: "Settings" });
-  await expect(settings).toBeHidden();
+  await expect(settings).toBeInViewport();
+  await expect(signOut).toBeHidden();
   await menu.click();
   await expect(menu).toHaveAttribute("aria-expanded", "true");
-  await expect(settings).toBeInViewport();
+  await expect(signOut).toBeInViewport();
   await page.keyboard.press("Escape");
-  await expect(settings).toBeHidden();
+  await expect(signOut).toBeHidden();
   await expect(menu).toBeFocused();
 
   // A server's name, state, address, last backup, and actions fit in a
@@ -184,7 +204,6 @@ test("on a phone, the menu holds the navigation and servers stay compact", async
     expect((await row.boundingBox()).height).toBeLessThan(220);
   }
 
-  await menu.click();
   await settings.click();
   await expect(page).toHaveURL(/\/settings$/);
 });

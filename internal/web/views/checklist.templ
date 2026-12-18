@@ -62,7 +62,7 @@ func NameList(names []string) string {
 	return text
 }
 
-func checklistTitle(key string) string {
+func ChecklistTitle(key string) string {
 	return map[string]string{
 		ChecklistAlerts:    "Get alerts",
 		ChecklistBackups:   "Back up your servers",
@@ -143,14 +143,14 @@ templ Checklist(v ChecklistView) {
 				for _, item := range v.Items {
 					<li class={ "checklist__item", templ.KV("checklist__item--quiet", item.Key == ChecklistTwoFactor) }>
 						<div class="checklist__text">
-							<strong>{ checklistTitle(item.Key) }</strong>
+							<strong>{ ChecklistTitle(item.Key) }</strong>
 							<span class="muted">
 								@checklistDetail(item)
 							</span>
 						</div>
 						<div class="checklist__actions">
 							@checklistAction(item)
-							<button type="button" class="text-link checklist__dismiss" hx-post={ "/checklist/" + item.Key + "/dismiss" } hx-target="#checklist" aria-label={ "Dismiss: " + checklistTitle(item.Key) }>Dismiss</button>
+							<button type="button" class="text-link checklist__dismiss" hx-post={ "/checklist/" + item.Key + "/dismiss" } hx-target="#checklist" aria-label={ "Dismiss: " + ChecklistTitle(item.Key) }>Dismiss</button>
 						</div>
 					</li>
 				}

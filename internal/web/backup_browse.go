@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/backups"
@@ -26,10 +25,7 @@ import (
 func (s *Server) backupBrowser(r *http.Request, serverID, backupID string, check func() error) *views.BackupBrowser {
 	query := r.URL.Query()
 	browser := &views.BackupBrowser{ServerID: serverID, Path: query.Get("path"), Filter: strings.TrimSpace(query.Get("q")),
-		Limit: views.FilePage, CopyOnly: query.Get("copy") == "1"}
-	if limit, err := strconv.Atoi(query.Get("limit")); err == nil && limit > views.FilePage {
-		browser.Limit = min(limit, 1<<20)
-	}
+		Limit: listingLimit(query.Get("limit")), CopyOnly: query.Get("copy") == "1"}
 	backup, err := s.App.Backups.Get(r.Context(), serverID, backupID)
 	if err != nil {
 		browser.Error = publicMessage(err)
@@ -100,6 +96,10 @@ func (s *Server) backupFolder(w http.ResponseWriter, r *http.Request, request *R
 	browser.DataActions = dataActions(snapshot, snapshot.Server.ActiveOperation == nil && s.undoBlocked(r.Context(), id))
 	browser.PlayerWarning = s.playerWarning(r.Context(), id, snapshot.Server.Container)
 	s.fitBrowser(r.Context(), snapshot.Server, browser)
+	if isAPI(r) {
+		s.archiveFolderReply(w, r, request, browser)
+		return
+	}
 	// Tabs opened before the upgrade swap just the rows.
 	if htmxTarget(r) == "backup-folder" {
 		render(w, r, http.StatusOK, views.BackupFolder(*browser))
@@ -210,17 +210,4 @@ func closed(done <-chan struct{}) bool {
 	default:
 		return false
 	}
-}
-
-// restoreItemInput checks a selective restore's root and item against the
-// backup; empty values mean a whole restore.
-func restoreItemInput(backup *backups.Backup, root, item string) (map[string]any, error) {
-	if root == "" && item == "" {
-		return nil, nil
-	}
-	if clean, err := backups.CleanPath(item); err != nil || clean == "" ||
-		!slices.ContainsFunc(backup.Roots, func(candidate backups.Root) bool { return candidate.ID == root }) {
-		return nil, apperr.New("UNSAFE_PATH", http.StatusBadRequest, "That path isn’t allowed.")
-	}
-	return map[string]any{"root": root, "item": item}, nil
 }

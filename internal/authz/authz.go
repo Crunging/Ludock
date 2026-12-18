@@ -89,6 +89,37 @@ var levelCapabilities = map[Level][]Capability{
 // Capabilities lists what a named level allows; other levels allow nothing.
 func (l Level) Capabilities() []Capability { return slices.Clone(levelCapabilities[l]) }
 
+// ShareCapabilities reads a submitted level, or a custom choice of
+// capabilities. Seeing the server comes with any of them, and changing files
+// with reading them. ok is false for a level the form doesn't offer.
+func ShareCapabilities(level Level, custom []string) (capabilities []Capability, ok bool) {
+	if level != LevelCustom {
+		return level.Capabilities(), slices.Contains(Levels, level)
+	}
+	selected := map[Capability]bool{}
+	for _, value := range custom {
+		selected[Capability(value)] = true
+	}
+	if len(selected) > 0 {
+		selected[ServerView] = true
+	}
+	if selected[FilesWrite] {
+		selected[FilesRead] = true
+	}
+	for _, capability := range All {
+		if selected[capability] {
+			capabilities = append(capabilities, capability)
+		}
+	}
+	// Anything else is refused when saved.
+	for value := range selected {
+		if !slices.Contains(capabilities, value) {
+			capabilities = append(capabilities, value)
+		}
+	}
+	return capabilities, len(capabilities) > 0
+}
+
 // LevelOf names a set of capabilities, or LevelCustom when no level matches.
 func LevelOf(capabilities []Capability) Level {
 	if !slices.Contains(capabilities, ServerView) {

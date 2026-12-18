@@ -2,12 +2,12 @@ package web
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/Crunging/Ludock/internal/app"
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
@@ -17,106 +17,89 @@ import (
 	"github.com/Crunging/Ludock/internal/web/views"
 )
 
-func (s *Server) queueLifecycle(kind string) func(http.ResponseWriter, *http.Request, *Request) {
+func (s *Server) submit(kind string) func(http.ResponseWriter, *http.Request, *Request) {
 	return func(w http.ResponseWriter, r *http.Request, request *Request) {
-		capability := authz.Capability("server." + kind)
-		createBackup := kind == ops.KindRestart && r.PostFormValue("createBackup") == "true"
-		resolved, user, err := s.resolveFresh(r, request, r.PathValue("id"), capability)
-		// Refused before the backup checks, whose refusals would mislead.
-		if err == nil {
-			err = resolved.Container.Refusal(kind)
-		}
-		if err == nil && servers.StopsServer(kind) && bindingChanged(r, resolved) {
-			w.Header().Set("HX-Trigger", "servers-changed")
-			err = errServerChanged
-		}
-		if err == nil && createBackup {
-			if _, err = s.App.Authz.Assert(r.Context(), user, resolved.Logical.ID, authz.BackupsCreate); err == nil {
-				err = jobs.AssertRunningForBackupRestart(resolved.Container.State)
-			}
-			if err == nil {
-				if problem := s.App.Backups.KnownProblem(resolved.Logical.ID, resolved.Logical.BindingRevision, &resolved.Container); problem != nil {
-					err = problem
-				}
-			}
-		}
+		value := r.PostFormValue
+		revision, err := strconv.ParseInt(value("bindingRevision"), 10, 64)
 		if err != nil {
+			revision = -1
+		}
+		command := app.Operation{Kind: kind, ServerID: r.PathValue("id"), RequestKey: requestKey(r),
+			BindingRevision: revision, ExpectedStopped: value("expectedStopped") == "true", WarnPlayers: value(jobs.WarnInput) == "true",
+			CreateBackup: value("createBackup") == "true", ForceRecreate: value("forceRecreate") == "true", Confirmation: value("confirmation"),
+			BackupID: value("backupId"), Root: value("root"), Item: value("item"), DataMoved: value(jobs.MovedInput) == "true"}
+		if isAPI(r) && r.PostForm.Has("requestKey") && command.RequestKey == "" {
+			s.fail(w, r, request, apperr.New("INVALID_REQUEST_KEY", 400, "Use 1–128 letters, digits, dots, underscores or dashes for the request key."))
+			return
+		}
+		if kind == ops.KindUpdate {
+			command.Confirmation = value("skipBackupConfirmation")
+		}
+		if kind == ops.KindBackupCheck {
+			command.BackupID = r.PathValue("backup")
+		}
+		result, err := s.App.Submit(r.Context(), request.Principal, request.Client, command)
+		if err != nil {
+			if !isAPI(r) && operationConflict(w, r, command, result, err) {
+				return
+			}
 			s.fail(w, r, request, err)
 			return
 		}
-		input := map[string]any{}
-		if createBackup {
-			input["createBackup"] = true
-		}
-		if warnRequested(r, resolved.Container) {
-			input[jobs.WarnInput] = true
-		}
-		job, err := s.queue(r, request, resolved, user, kind, input)
-		if err != nil {
-			s.fail(w, r, request, err)
+		if isAPI(r) {
+			writeJSON(w, http.StatusAccepted, operationReply(result.Job, request.User().Role == db.RoleAdmin))
 			return
 		}
-		if fromDetail(r) {
-			followOperation(w, resolved.Logical.ID, job)
+		switch kind {
+		case ops.KindUndoRestore:
+			if !fromDetail(r) {
+				w.Header().Set("HX-Trigger", "servers-changed")
+				render(w, r, http.StatusOK, views.Alert("success", "Undoing the restore of "+result.Name+". Its Activity shows how it goes."))
+				return
+			}
+		case ops.KindStart, ops.KindStop, ops.KindRestart:
+			if !fromDetail(r) {
+				changed(w)
+				return
+			}
 		}
+		followOperation(w, command.ServerID, result.Job)
 		changed(w)
 	}
 }
 
-func (s *Server) resolveFresh(r *http.Request, request *Request, id string, capability authz.Capability) (*servers.Context, *db.SessionUser, error) {
-	resolved, err := s.App.Servers.ResolveAuthorized(r.Context(), request.User(), id, capability, -1)
-	if err != nil {
-		return nil, nil, err
-	}
-	current, err := s.App.Auth.Recheck(r.Context(), request.Principal)
-	if err != nil {
-		return nil, nil, err
-	}
-	if _, err := s.App.Authz.Assert(r.Context(), &current.User, id, capability); err != nil {
-		return nil, nil, err
-	}
-	return resolved, &current.User, nil
-}
-
-var errServerChanged = apperr.New("SERVER_BINDING_CHANGED", http.StatusConflict, "The server changed in Docker or this page is out of date. Check the server and try again.")
-
-// A missing revision from an older page counts as a change.
-func bindingChanged(r *http.Request, resolved *servers.Context) bool {
-	return r.PostFormValue("bindingRevision") != strconv.FormatInt(resolved.Logical.BindingRevision, 10)
-}
-
-func (s *Server) confirmedServer(w http.ResponseWriter, r *http.Request, request *Request, capability authz.Capability) (*servers.Context, *db.SessionUser) {
-	id := r.PathValue("id")
-	resolved, user, err := s.resolveFresh(r, request, id, capability)
-	if err != nil {
-		s.fail(w, r, request, err)
-		return nil, nil
-	}
-	// A replacement needs a fresh form even if the owner can see its new name.
-	if bindingChanged(r, resolved) {
-		switch {
-		case capability == authz.ServerUpdate || capability == authz.ServerRecreate:
-			// A newer panel may already be open when this response arrives.
+// Refresh only the controls that made an outdated promise. Keep the conflict
+// notice outside any panel that is about to be replaced.
+func operationConflict(w http.ResponseWriter, r *http.Request, o app.Operation, result app.Submitted, err error) bool {
+	switch {
+	case apperr.Is(err, "SERVER_BINDING_CHANGED"):
+		switch o.Kind {
+		case ops.KindUpdate:
 			w.Header().Set("HX-Retarget", "closest #update-panel")
 			w.Header().Set("HX-Reswap", "innerHTML")
-			render(w, r, http.StatusConflict, views.UpdateChanged(id))
-		case resolved.Container.AutoRemove:
-			s.fail(w, r, request, servers.ErrAutoRemove)
+			render(w, r, http.StatusConflict, views.UpdateChanged(o.ServerID))
+			return true
+		case ops.KindStop, ops.KindRestart:
+			w.Header().Set("HX-Trigger", "servers-changed")
 		default:
-			// Keep the error outside the panel that replaces the stale controls.
 			w.Header().Set("HX-Retarget", "#detail-status")
 			w.Header().Set("HX-Trigger", "servers-changed, actions-changed")
-			s.fail(w, r, request, errServerChanged)
 		}
-		return nil, nil
-	}
-	// A confirmation shown while the game was stopped didn't mention disconnecting players.
-	if r.PostFormValue("expectedStopped") == "true" && s.playerWarning(r.Context(), id, resolved.Container).Running {
+	case apperr.Is(err, "SERVER_STARTED"):
 		w.Header().Set("HX-Trigger", "servers-changed")
-		s.fail(w, r, request, apperr.New("SERVER_STARTED", http.StatusConflict, "The server is running now. Confirm again if you’re ready to disconnect anyone playing."))
-		return nil, nil
+	case apperr.Is(err, "CONFIRMATION_REQUIRED") && renamed(r, o.Confirmation, result.Name):
+		if o.Kind == ops.KindUpdate {
+			render(w, r, http.StatusBadRequest, views.Renamed(result.Name, "#skip-backup-confirmation", views.SkipBackupConfirmation(result.Name, result.NoData, false)))
+		} else {
+			render(w, r, http.StatusBadRequest, views.Renamed(result.Name, "#restore-confirmation", views.RestoreConfirmation(result.Name)))
+		}
+		return true
 	}
-	return resolved, user
+	return false
+}
+
+func (s *Server) resolveFresh(r *http.Request, request *Request, id string, capability authz.Capability) (*servers.Context, *db.SessionUser, error) {
+	return s.App.ResolveFresh(r.Context(), request.Principal, id, capability)
 }
 
 // Distinguish a stale confirmation from a typo.
@@ -137,52 +120,6 @@ func (s *Server) playerWarning(ctx context.Context, id string, c servers.Contain
 // The job checks who is online when it runs.
 func warnOffer(container servers.Container) bool {
 	return container.State == "running" && jobs.CanWarn(container)
-}
-
-func warnRequested(r *http.Request, container servers.Container) bool {
-	return r.PostFormValue(jobs.WarnInput) == "true" && warnOffer(container)
-}
-
-func (s *Server) enqueue(w http.ResponseWriter, r *http.Request, request *Request, resolved *servers.Context, user *db.SessionUser,
-	kind string, input map[string]any) {
-	job, err := s.queue(r, request, resolved, user, kind, input)
-	if err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	followOperation(w, resolved.Logical.ID, job)
-	changed(w)
-}
-
-func (s *Server) queue(r *http.Request, request *Request, resolved *servers.Context, user *db.SessionUser,
-	kind string, input map[string]any) (*ops.Job, error) {
-	if err := resolved.Container.Refusal(kind); err != nil {
-		return nil, err
-	}
-	options := ops.EnqueueOptions{ServerID: resolved.Logical.ID, ActorID: user.ID, Kind: kind,
-		BindingRevision: resolved.Logical.BindingRevision, Input: input, IdempotencyKey: requestKey(r)}
-	// Check the exact session when enqueuing. The runner only knows the account.
-	capabilities := jobs.StartCapabilities(&ops.Job{Kind: kind, Input: input})
-	var job *ops.Job
-	write := func(tx *sql.Tx) error {
-		err := s.App.Authz.AssertIn(r.Context(), tx, user.ID, request.Principal.TokenHash, resolved.Logical.ID, capabilities...)
-		if err == nil {
-			job, err = s.App.Runner.Enqueue(r.Context(), tx, options)
-		}
-		return err
-	}
-	var err error
-	if kind == ops.KindBackupCheck || kind == ops.KindRestore || kind == ops.KindUpdate || kind == ops.KindUndoRestore {
-		err = s.App.DB.AdminMutation(r.Context(), user.ID, request.Principal.TokenHash, db.Now(), write)
-	} else {
-		err = s.App.DB.Tx(r.Context(), write)
-	}
-	if err != nil {
-		return nil, authz.AdminMutationError(err)
-	}
-	s.App.DB.PruneAuditIfNeeded(r.Context())
-	s.App.Runner.Wake()
-	return job, nil
 }
 
 // requestKey is the optional idempotency key of a form submission.

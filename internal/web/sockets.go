@@ -4,6 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
+
+	"github.com/Crunging/Ludock/internal/api"
+	"github.com/Crunging/Ludock/internal/apperr"
 	"sync"
 	"time"
 
@@ -233,6 +237,24 @@ func (s *Server) consoleSocket(w http.ResponseWriter, r *http.Request, request *
 		http.Error(w, "Administrator access required", http.StatusForbidden)
 		return
 	}
+	options := console.StreamOptions{IP: request.Client.IP}
+	if isAPI(r) {
+		if !auth.IsSameOrigin(r) || !csrfMatches(r.Header.Get(api.CSRFHeader), request.CSRF) {
+			apiFailure(w, apperr.New("INVALID_CSRF", 403, "A matching origin and session token are required."))
+			return
+		}
+		options.ReportCompletion = true
+		options.CommandsOnly = query.Get("logs") != "1"
+		options.Snapshot = mode == "logs" && query.Get("follow") != "1"
+		if query.Has("tail") {
+			tail, err := strconv.Atoi(query.Get("tail"))
+			if err != nil || tail < 1 || tail > 500 {
+				apiFailure(w, apperr.New("INVALID_TAIL", 400, "Choose 1 to 500 lines."))
+				return
+			}
+			options.Tail = tail
+		}
+	}
 	// Admission is counted before the upgrade so concurrent handshakes
 	// cannot pass the caps together.
 	pending := &socketChannel{userID: request.User().ID, tokenHash: request.Principal.TokenHash,
@@ -319,7 +341,6 @@ func (s *Server) consoleSocket(w http.ResponseWriter, r *http.Request, request *
 			}
 		}
 	}()
-	ip := request.Client.IP
 	id := r.PathValue("id")
 	switch mode {
 	case "logs":
@@ -327,14 +348,14 @@ func (s *Server) consoleSocket(w http.ResponseWriter, r *http.Request, request *
 			for range input {
 			}
 		}()
-		s.App.Sessions.Logs(ctx, channel, validate, id, ip)
+		s.App.Sessions.Logs(ctx, channel, validate, id, options)
 	case "game":
-		s.App.Sessions.Console(ctx, channel, validate, id, console.GameMode, input, ip)
+		s.App.Sessions.Console(ctx, channel, validate, id, console.GameMode, input, options)
 	case "shell":
-		s.App.Sessions.Console(ctx, channel, validate, id, console.ShellMode, input, ip)
+		s.App.Sessions.Console(ctx, channel, validate, id, console.ShellMode, input, options)
 	}
 	// Logs end when the stream does; consoles when the browser leaves.
-	if channel.Open() && mode == "logs" {
+	if channel.Open() && mode == "logs" && !options.Snapshot {
 		<-ctx.Done()
 	}
 	channel.Close(1000, "")

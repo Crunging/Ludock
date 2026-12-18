@@ -13,9 +13,9 @@ import (
 // chart is one measure of the resource history, drawn in a 1000×100 box
 // that stretches to the plot.
 type chart struct {
-	Title, Average, Peak string
-	Line, Area, Dots     string
-	Ticks                []chartTick
+	Title, Average, Peak, Latest string
+	Line, Area, Dots             string
+	Ticks                        []chartTick
 	// Points are [time, value, peak] for the readout; peak is empty when a
 	// bucket holds one sample.
 	Points string
@@ -107,6 +107,9 @@ func plot(h resources.History, values []float64, scale float64) (line, area, dot
 func newChart(h resources.History, title string, values, peaks []float64, scale float64, format, tick func(float64) string,
 	average, peak float64) chart {
 	c := chart{Title: title, Average: format(average), Peak: format(peak)}
+	if len(values) > 0 {
+		c.Latest = format(values[len(values)-1])
+	}
 	c.Line, c.Area, c.Dots = plot(h, values, scale)
 	for _, share := range []float64{0, 0.5, 1} {
 		c.Ticks = append(c.Ticks, chartTick{Label: tick(scale * share), Bottom: fmt.Sprintf("bottom: %g%%", share*100)})
@@ -157,6 +160,35 @@ func resourceCharts(h resources.History) []chart {
 	}
 }
 
+templ cpuTrend(points []resources.Point) {
+	<span class="server-row__cpu">
+		if len(points) > 0 {
+			{{ line, area, dots := cpuPlot(points) }}
+			<svg class="spark" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+				<path class="spark__area" d={ area }></path>
+				<path class="spark__line" d={ line }></path>
+				<path class="spark__dots" d={ dots }></path>
+			</svg>
+			<span title="Latest CPU reading, sampled once per minute">{ WholePercent(points[len(points)-1].CPU) }</span>
+		} else {
+			<span class="spark spark--empty"></span>
+			<span class="muted">—</span>
+		}
+	</span>
+}
+
+func cpuPlot(points []resources.Point) (string, string, string) {
+	r := resources.Range{Span: 30 * resources.Interval, Step: resources.Interval}
+	h := resources.History{Points: points, Range: r, Start: points[len(points)-1].At - r.Span}
+	values := make([]float64, len(points))
+	peak := 0.0
+	for i, sample := range points {
+		values[i] = sample.CPU
+		peak = max(peak, sample.CPU)
+	}
+	return plot(h, values, max(10, niceCeil(peak)))
+}
+
 func resourcesURL(serverID, key string) string {
 	return "/fragments/servers/" + serverID + "/resources?range=" + key
 }
@@ -181,6 +213,7 @@ templ ResourceHistory(h resources.History) {
 					<figure class="resource-chart" data-points={ c.Points } data-start={ strconv.FormatInt(h.Start, 10) } data-span={ strconv.FormatInt(h.Range.Span, 10) } data-step={ strconv.FormatInt(h.Range.Step, 10) }>
 						<figcaption class="resource-chart__head">
 							<h3>{ c.Title }</h3>
+							<span class="resource-chart__latest" title="Last sample in this range"><span class="sr-only">Last sample </span>{ c.Latest }</span>
 							<span class="resource-chart__summary">
 								<span>Average <strong>{ c.Average }</strong></span>
 								<span>Peak <strong>{ c.Peak }</strong></span>
@@ -191,7 +224,13 @@ templ ResourceHistory(h resources.History) {
 								<span class="resource-chart__tick" style={ tick.Bottom }><span>{ tick.Label }</span></span>
 							}
 							<svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-								<path class="resource-chart__area" d={ c.Area }></path>
+								<defs>
+									<linearGradient id={ "plot-" + c.Title } x1="0%" x2="0%" y1="0%" y2="100%">
+										<stop offset="0%" stop-color="currentColor" stop-opacity=".32"></stop>
+										<stop offset="100%" stop-color="currentColor" stop-opacity=".01"></stop>
+									</linearGradient>
+								</defs>
+								<path fill={ "url(#plot-" + c.Title + ")" } d={ c.Area }></path>
 								<path class="resource-chart__line" d={ c.Line }></path>
 								<path class="resource-chart__dots" d={ c.Dots }></path>
 							</svg>

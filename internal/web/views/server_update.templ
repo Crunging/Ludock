@@ -3,6 +3,7 @@ package views
 import (
 	"strconv"
 
+	"github.com/Crunging/Ludock/internal/api"
 	"github.com/Crunging/Ludock/internal/update"
 )
 
@@ -170,7 +171,9 @@ templ UpdateForm(u UpdateView) {
 	{{ capability := u.Capability }}
 	<form
 		class="stack-form"
-		hx-post={ "/servers/" + u.ServerID + "/updates" }
+		hx-post={ api.Update.Path(u.ServerID, "") }
+		data-command={ jobCommand(api.Update, u.ServerID) }
+		data-backup-default
 		hx-target="#update-status"
 		hx-confirm={ "Update " + u.ServerName + "?" }
 		data-confirm-detail={ updateDetail(u.Running) }

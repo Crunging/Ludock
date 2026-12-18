@@ -365,23 +365,23 @@ func seedDemo(engine *fakedocker.Engine, dir string) {
 	}
 
 	id, minecraft := server("minecraft", "Friends\u2019 survival world", "itzg/minecraft-server:java21", "25565/tcp", true, 3*time.Hour)
+	// Opening the game sockets also takes the engine lock.
+	game, rcon, query := minecraftGame(engine, "minecraft", "demo-rcon-secret", 10, nil, "Mara", "Theo")
 	engine.Update(id, func(c *fakedocker.Container) {
-		game, rcon, query := minecraftGame(engine, "minecraft", "demo-rcon-secret", 10, nil, "Mara", "Theo")
-		game.allowed, game.allowlistOn, c.Files = []string{"Mara", "Theo", "Juno", "Rafi"}, true, map[string]string{}
-		game.publish = func(files map[string]string) {
-			engine.Update(id, func(c *fakedocker.Container) { maps.Copy(c.Files, files) })
-		}
-		go func() {
-			game.mu.Lock()
-			defer game.mu.Unlock()
-			game.publishLists()
-		}()
+		c.Files = map[string]string{}
 		c.Config.Labels["ludock.query.port"] = query
 		c.Config.Env = []string{"EULA=TRUE", "RCON_PASSWORD=demo-rcon-secret", "RCON_PORT=" + rcon}
 		c.Logs = []string{"[Server thread/INFO]: Starting minecraft server version 1.21.4",
 			"[Server thread/INFO]: Preparing level \"world\"", "[Server thread/INFO]: Done (4.1s)! For help, type \"help\"",
 			"[Server thread/INFO]: Mara joined the game", "[Server thread/INFO]: Theo joined the game"}
 	})
+	game.mu.Lock()
+	game.allowed, game.allowlistOn = []string{"Mara", "Theo", "Juno", "Rafi"}, true
+	game.publish = func(files map[string]string) {
+		engine.Update(id, func(c *fakedocker.Container) { maps.Copy(c.Files, files) })
+	}
+	game.publishLists()
+	game.mu.Unlock()
 	touchDirs(minecraft, ago(2*time.Hour), "logs", "plugins", "world", "world_nether", "world_the_end")
 	write(minecraft, "eula.txt", "eula=true\n", ago(9*24*time.Hour))
 	write(minecraft, "server.properties", "motd=Friends' survival world\ndifficulty=normal\nmax-players=12\nview-distance=12\nwhite-list=true\n"+

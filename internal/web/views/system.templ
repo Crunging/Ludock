@@ -158,7 +158,12 @@ templ SystemPage(page Page, d SystemView) {
 							for _, game := range games.Integrations {
 								{{ f := game.Features() }}
 								<tr>
-									<td>{ game.Name }</td>
+									<td>
+										<span class="game-label">
+											<img src={ gameArt(game.GameType) } alt="" width="46" height="40" loading="lazy"/>
+											{ game.Name }
+										</span>
+									</td>
 									<td>{ strings.Join(game.Repositories, ", ") }</td>
 									<td>{ consoleText(f) }</td>
 									<td>{ statusCheckText(f) }</td>

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Crunging/Ludock/internal/api"
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/db"
@@ -81,7 +82,8 @@ func (s *Server) principal(r *http.Request) (*auth.Principal, error) {
 // with their own limits.
 func readForm(w http.ResponseWriter, r *http.Request) error {
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if strings.HasPrefix(kind, "multipart/") {
+	apiForm := isAPI(r) && r.Method == http.MethodPost && r.ContentLength != 0
+	if strings.HasPrefix(kind, "multipart/") || (apiForm && kind != "application/x-www-form-urlencoded") {
 		return apperr.New("UNSUPPORTED_MEDIA_TYPE", 415, "Forms must be sent URL-encoded")
 	}
 	if kind == "application/octet-stream" {
@@ -109,6 +111,10 @@ func readForm(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) loginRedirect(w http.ResponseWriter, r *http.Request) {
+	if isAPI(r) {
+		apiFailure(w, apperr.New("AUTH_REQUIRED", 401, "Sign in to Ludock."))
+		return
+	}
 	if r.Header.Get("Upgrade") != "" {
 		http.Error(w, "Authentication required", http.StatusUnauthorized)
 		return
@@ -147,11 +153,15 @@ func (s *Server) authed(handler func(http.ResponseWriter, *http.Request, *Reques
 				s.fail(w, r, nil, err)
 				return
 			}
-			token := r.Header.Get("X-CSRF-Token")
+			token := r.Header.Get(api.CSRFHeader)
 			if token == "" {
 				token = r.PostFormValue("_csrf")
 			}
 			if !csrfMatches(token, CSRFToken(principal.Token)) {
+				if isAPI(r) {
+					apiFailure(w, apperr.New("INVALID_CSRF", 403, "Invalid session token. Sign in again."))
+					return
+				}
 				http.Error(w, "Cross-site request rejected", http.StatusForbidden)
 				return
 			}
@@ -168,7 +178,7 @@ func (s *Server) authed(handler func(http.ResponseWriter, *http.Request, *Reques
 func (s *Server) admin(handler func(http.ResponseWriter, *http.Request, *Request)) http.HandlerFunc {
 	return s.authed(func(w http.ResponseWriter, r *http.Request, request *Request) {
 		if err := auth.RequireAdmin(request.Principal); err != nil {
-			if r.Method == http.MethodGet && !isHTMX(r) {
+			if r.Method == http.MethodGet && !isHTMX(r) && !isAPI(r) {
 				http.Redirect(w, r, "/", http.StatusSeeOther)
 				return
 			}

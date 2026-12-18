@@ -1,5 +1,7 @@
 package views
 
+import "strings"
+
 // Page describes the signed-in shell around a page.
 type Page struct {
 	Title    string
@@ -26,8 +28,8 @@ templ Document(title, csrf string, scripts, styles []string) {
 		<head>
 			<meta charset="UTF-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-			<meta name="theme-color" content="#081a1e"/>
-			<meta name="color-scheme" content="light dark"/>
+			<meta name="theme-color" content="#11131c"/>
+			<meta name="color-scheme" content="dark"/>
 			<meta name="description" content="Manage your existing Docker game servers with Ludock."/>
 			// Back and forward reload the page rather than restoring it in place.
 			// The CSP allows no evaluated script, so no attribute uses js: or hx-on.
@@ -66,22 +68,42 @@ templ Document(title, csrf string, scripts, styles []string) {
 	</html>
 }
 
-// LudockMark is an L of four stacked blocks, drawn like the state markers.
-// It takes the current color (the brand orange).
 templ LudockMark(class string) {
-	<svg class={ class } viewBox="0 0 64 64" fill="currentColor" aria-hidden="true" focusable="false">
-		<rect x="17" y="9" width="14" height="14" rx="2.5"></rect>
-		<rect x="17" y="25" width="14" height="14" rx="2.5"></rect>
-		<rect x="17" y="41" width="14" height="14" rx="2.5"></rect>
-		<rect x="33" y="41" width="14" height="14" rx="2.5"></rect>
+	<img class={ class } src={ Asset("ludock-mark.svg") } width="28" height="28" alt=""/>
+}
+
+var icons = map[string]string{
+	"Servers":  "M4 4h16v6H4ZM4 14h16v6H4ZM7 7h.4M7 17h.4",
+	"Activity": "M2 12h5l3-8 4 16 3-8h5",
+	"Users":    "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75",
+	"Settings": "M3 6h5m4 0h9M3 18h10m4 0h4M8 3v6h4V3ZM13 15v6h4v-6Z",
+	"Sign out": "M10 4H4v16h6M10 12h11m-5-5 5 5-5 5",
+	"Back":     "M15 5l-7 7 7 7",
+	"Next":     "M9 5l7 7-7 7",
+	"Search":   "M16 10a6 6 0 1 1-12 0a6 6 0 1 1 12 0M15 15l6 6",
+	"Start":    "M6 4v16l13-8Z",
+	"Stop":     "M5 5h14v14H5Z",
+	"Restart":  "M3 11a9 9 0 1 1 1 5M3 4v7h7",
+	"Console":  "M4 6l6 6-6 6M13 18h7",
+	"Files":    "M3 5h7l2 3h9v12H3Z",
+	"Address":  "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 1 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 1 0 7 7l1-1",
+	"Clock":    "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7v5l3 2",
+	"Add":      "M5 12h14M12 5v14",
+	"Backups":  "M3 4h18v5H3ZM5 9v11h14V9M10 13h4",
+	"Account":  "M19 21v-2a6 5 0 0 0-6-5h-2a6 5 0 0 0-6 5v2M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0",
+}
+
+templ icon(name string) {
+	<svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+		<path d={ icons[name] }></path>
 	</svg>
 }
 
-func navClass(page Page, to string) string {
-	if navCurrent(page, to) != "" {
-		return "harbor__link harbor__link--current"
+func initial(name string) string {
+	for _, r := range strings.TrimSpace(name) {
+		return strings.ToUpper(string(r))
 	}
-	return "harbor__link"
+	return ""
 }
 
 func navCurrent(page Page, to string) string {
@@ -97,52 +119,84 @@ func navCurrent(page Page, to string) string {
 }
 
 templ navLink(page Page, to, label string) {
-	<a href={ templ.SafeURL(to) } class={ navClass(page, to) } aria-current={ navCurrent(page, to) }>{ label }</a>
+	<a href={ templ.SafeURL(to) } class="rail__link" aria-current={ navCurrent(page, to) } title={ label }>
+		@icon(label)
+		<span>{ label }</span>
+	</a>
 }
 
-// Shell is the signed-in layout: a harbor bar across the top, then the page.
+templ navigation(page Page) {
+	<header class="rail">
+		<a class="rail__brand" href="/" aria-label="Ludock servers">
+			@LudockMark("rail__mark")
+			<span>Ludock</span>
+		</a>
+		<nav class="rail__nav" aria-label="Primary navigation">
+			@navLink(page, "/", "Servers")
+			@navLink(page, "/activity", "Activity")
+			if page.Admin {
+				@navLink(page, "/users", "Users")
+				@navLink(page, "/settings", "Settings")
+			}
+		</nav>
+		<div class="rail__session">
+			<button class="rail__toggle" type="button" aria-expanded="false" aria-controls="account-menu" aria-label="Account menu" data-account-menu>
+				<span class="avatar" aria-hidden="true">{ initial(page.Username) }</span>
+			</button>
+			<div id="account-menu" class="rail__menu">
+				<a href="/account" class="rail__account" aria-current={ navCurrent(page, "/account") } title={ page.Username + " · Account" }>
+					<span class="avatar" aria-hidden="true">{ initial(page.Username) }</span>
+					<span class="rail__user">
+						<span>{ page.Username }</span>
+						<small>{ page.RoleName }</small>
+					</span>
+				</a>
+				<form method="post" action="/logout" class="rail__signout">
+					<input type="hidden" name="_csrf" value={ page.CSRF }/>
+					<button type="submit" title="Sign out" aria-label="Sign out">
+						@icon("Sign out")
+						<span>Sign out</span>
+					</button>
+				</form>
+			</div>
+		</div>
+	</header>
+}
+
+templ location(page Page) {
+	<div class="location">
+		<div class="location__path">
+			@icon("Servers")
+			<span>Ludock</span>
+			@icon("Next")
+			if page.Path == "/" {
+				<strong>Servers</strong>
+			} else {
+				if page.ServerTools {
+					<a href="/">Servers</a>
+					@icon("Next")
+				} else if strings.HasPrefix(page.Path, "/settings/") {
+					<a href="/settings">Settings</a>
+					@icon("Next")
+				}
+				<strong>{ page.Title }</strong>
+			}
+		</div>
+		<span class="location__live" data-live-indicator hidden>Live</span>
+	</div>
+}
+
 templ Shell(page Page) {
 	@Document(page.Title+" · Ludock", page.CSRF, page.Scripts, page.Styles) {
 		<div class={ "app", templ.KV("app--console", page.Console) }>
 			<a class="skip-link" href="#main-content">Skip to content</a>
 			if !page.Console {
-				<header class="harbor" data-harbor>
-					<a class="harbor__brand" href="/" aria-label="Ludock servers">
-						@LudockMark("harbor__mark")
-						<span>Ludock</span>
-					</a>
-					// Phones fold the navigation and session behind this button.
-					<button type="button" class="harbor__menu-button" aria-expanded="false" aria-controls="harbor-menu" data-harbor-menu>
-						<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 4h12M2 8h12M2 12h12"></path></svg>
-						Menu
-					</button>
-					<div class="harbor__menu" id="harbor-menu">
-						<nav class="harbor__nav" aria-label="Primary navigation">
-							<div class="harbor__group">
-								@navLink(page, "/", "Servers")
-								@navLink(page, "/activity", "Activity")
-							</div>
-							if page.Admin {
-								<div class="harbor__group" role="group" aria-label="Administration">
-									@navLink(page, "/users", "Users")
-									@navLink(page, "/settings", "Settings")
-								</div>
-							}
-						</nav>
-						<div class="harbor__session">
-							<a href="/account" class={ "harbor__account", templ.KV("harbor__account--current", page.Path == "/account") } aria-current={ navCurrent(page, "/account") }>
-								<span class="harbor__username">{ page.Username }</span>
-								<span class="harbor__role">{ page.RoleName }</span>
-							</a>
-							<form method="post" action="/logout" class="harbor__signout">
-								<input type="hidden" name="_csrf" value={ page.CSRF }/>
-								<button type="submit">Sign out</button>
-							</form>
-						</div>
-					</div>
-				</header>
+				@navigation(page)
 			}
 			<main id="main-content" tabindex="-1" class="main">
+				if !page.Console {
+					@location(page)
+				}
 				{ children... }
 			</main>
 			// ludock.js says here when a request can't reach Ludock.
@@ -172,6 +226,7 @@ templ ConfirmDialog() {
 					<p class="lifecycle-confirmation__help"></p>
 				</div>
 			</template>
+			@commandLine(true)
 			<div class="lifecycle-confirmation__actions">
 				<button class="secondary-btn" type="submit" value="cancel" autofocus>Cancel</button>
 				<button class="primary-btn" type="submit" value="confirm" data-confirm-button>Confirm</button>

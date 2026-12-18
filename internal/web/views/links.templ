@@ -22,9 +22,10 @@ type LinkForm struct {
 templ LinkPage(form LinkForm) {
 	@Document(map[bool]string{true: "Welcome · Ludock", false: "Choose a new password · Ludock"}[form.Purpose == db.LinkInvite], "", nil, nil) {
 		<main class="login-page">
-			@LudockMark("login-mark")
+			<img class="login-world" src={ gameArt("") } alt="" width="124" height="109"/>
 			<form class="login-card" method="post" action="/link">
 				<h1 class="login-card__title">
+					@LudockMark("login-mark")
 					if form.Purpose == db.LinkInvite {
 						Welcome to Ludock
 					} else {
@@ -73,9 +74,12 @@ templ LinkPage(form LinkForm) {
 templ LinkUnavailable(message string) {
 	@Document("Link unavailable · Ludock", "", nil, nil) {
 		<main class="login-page">
-			@LudockMark("login-mark")
+			<img class="login-world" src={ gameArt("") } alt="" width="124" height="109"/>
 			<section class="login-card" aria-labelledby="link-unavailable-title">
-				<h1 class="login-card__title" id="link-unavailable-title">This link doesn't work</h1>
+				<h1 class="login-card__title" id="link-unavailable-title">
+					@LudockMark("login-mark")
+					This link doesn't work
+				</h1>
 				<p class="login-card__description" role="alert">{ message }</p>
 				<a class="login-card__submit" href="/login">Go to sign in</a>
 			</section>

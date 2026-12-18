@@ -118,7 +118,10 @@ func TestLogsAreRedactedAndStopOnRevocation(t *testing.T) {
 	channel := &fakeChannel{}
 	streamCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() { f.sessions.Logs(streamCtx, channel, f.validate(f.friend), f.serverID, ""); close(done) }()
+	go func() {
+		f.sessions.Logs(streamCtx, channel, f.validate(f.friend), f.serverID, StreamOptions{})
+		close(done)
+	}()
 	eventually(func() bool { return strings.Contains(channel.text(), "ok") })
 	text := channel.text()
 	if !strings.Contains(text, "joined") || strings.Contains(text, "hunter2-secret") || !strings.Contains(text, "[redacted]") {
@@ -152,7 +155,7 @@ func TestLogAccessChecksAreBounded(t *testing.T) {
 	channel := &fakeChannel{}
 	streamCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
-	go func() { f.sessions.Logs(streamCtx, channel, validate, f.serverID, ""); close(done) }()
+	go func() { f.sessions.Logs(streamCtx, channel, validate, f.serverID, StreamOptions{}); close(done) }()
 	eventually(func() bool { return strings.Contains(channel.text(), "line 1999") })
 	cancel()
 	<-done
@@ -171,7 +174,7 @@ func TestConsoleAccess(t *testing.T) {
 	input <- `{"type":"input","data":"list"}`
 	input <- `not json`
 	close(input)
-	f.sessions.Console(ctx, channel, f.validate(f.friend), f.serverID, GameMode, input, "")
+	f.sessions.Console(ctx, channel, f.validate(f.friend), f.serverID, GameMode, input, StreamOptions{})
 	text := channel.text()
 	// The reply has no trailing newline, so Ludock ends its line.
 	if !strings.Contains(text, "system:Connected to the game console") || !strings.Contains(text, "stdout:There are 0 players (password [redacted])\nstdout:\r\n") || strings.Contains(text, "hunter2") ||
@@ -179,7 +182,7 @@ func TestConsoleAccess(t *testing.T) {
 		t.Fatal(text)
 	}
 	shell := &fakeChannel{}
-	f.sessions.Console(ctx, shell, f.validate(f.friend), f.serverID, ShellMode, make(chan string), "")
+	f.sessions.Console(ctx, shell, f.validate(f.friend), f.serverID, ShellMode, make(chan string), StreamOptions{})
 	if shell.closed != ClosePolicy || !strings.Contains(shell.text(), "unavailable or access was denied") {
 		t.Fatal(shell.text())
 	}
@@ -212,7 +215,7 @@ func TestCommandsRunOnlyOnceAudited(t *testing.T) {
 	input := make(chan string, 1)
 	input <- `{"type":"input","data":"stop"}`
 	close(input)
-	f.sessions.Console(ctx, channel, f.validate(f.friend), f.serverID, GameMode, input, "")
+	f.sessions.Console(ctx, channel, f.validate(f.friend), f.serverID, GameMode, input, StreamOptions{})
 	if ran || !strings.Contains(channel.text(), "could not record this command") {
 		t.Fatal(ran, channel.text())
 	}
@@ -220,7 +223,7 @@ func TestCommandsRunOnlyOnceAudited(t *testing.T) {
 	f.sessions.DB.Exec(`CREATE TRIGGER no_open_audit BEFORE INSERT ON audit_log
 		WHEN NEW.action = 'server.game-console.opened' BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`)
 	closed := &fakeChannel{}
-	f.sessions.Console(ctx, closed, f.validate(f.friend), f.serverID, GameMode, make(chan string), "")
+	f.sessions.Console(ctx, closed, f.validate(f.friend), f.serverID, GameMode, make(chan string), StreamOptions{})
 	if closed.closed != CloseInternal || strings.Contains(closed.text(), "Connected to") {
 		t.Fatal(closed.closed, closed.text())
 	}
@@ -256,7 +259,7 @@ func TestCommandsFinishAfterTheBrowserLeaves(t *testing.T) {
 		input <- `{"type":"input","data":"save-all"}`
 		input <- `{"type":"input","data":"stop"}`
 		close(input)
-		f.sessions.Console(session, channel, f.validate(f.friend), f.serverID, GameMode, input, "")
+		f.sessions.Console(session, channel, f.validate(f.friend), f.serverID, GameMode, input, StreamOptions{})
 		want := "save-all,stop"
 		if revoked {
 			want = "save-all"
@@ -306,7 +309,7 @@ func TestCommandStopsWhenAccessEndsAfterTheBrowserLeaves(t *testing.T) {
 		leave()
 		revoked.Store(true)
 	}()
-	f.sessions.Console(session, channel, validate, f.serverID, ShellMode, input, "")
+	f.sessions.Console(session, channel, validate, f.serverID, ShellMode, input, StreamOptions{})
 	if finished.Load() {
 		t.Fatal("the command ran to the end after its sender lost access")
 	}
@@ -325,7 +328,7 @@ func TestConsoleShowsSetupGuidance(t *testing.T) {
 	input := make(chan string, 1)
 	input <- `{"type":"input","data":"list"}`
 	close(input)
-	f.sessions.Console(ctx, channel, f.validate(f.admin), f.serverID, GameMode, input, "")
+	f.sessions.Console(ctx, channel, f.validate(f.admin), f.serverID, GameMode, input, StreamOptions{})
 	if !strings.Contains(channel.text(), "error:Set ludock.console.port to the container's console port") {
 		t.Fatal(channel.text())
 	}

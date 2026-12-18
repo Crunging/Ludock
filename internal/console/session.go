@@ -22,9 +22,9 @@ import (
 	"github.com/Crunging/Ludock/internal/servers"
 )
 
-// Channel is one browser connection (WebSocket or SSE).
+// Channel carries a live log or command session.
 type Channel interface {
-	// Send delivers {type, data}; types are stdout, stderr, system, error.
+	// Send delivers an output, status or completion frame.
 	Send(kind, data string)
 	ServerState(state, health string, exit *servers.Exit)
 	Close(code int, reason string)
@@ -249,8 +249,18 @@ func unrecorded(channel Channel) {
 	channel.Close(CloseInternal, "Audit unavailable")
 }
 
-// Logs follows a server's logs until ctx ends or access changes.
-func (s *Sessions) Logs(ctx context.Context, channel Channel, validate func(context.Context) *db.SessionUser, serverID, ip string) {
+// StreamOptions lets scripts request a finite log and distinguish the end
+// of a command from another line of console output.
+type StreamOptions struct {
+	IP               string
+	Tail             int
+	Snapshot         bool
+	CommandsOnly     bool
+	ReportCompletion bool
+}
+
+// Logs reads a snapshot or follows the log until access or the connection ends.
+func (s *Sessions) Logs(ctx context.Context, channel Channel, validate func(context.Context) *db.SessionUser, serverID string, options StreamOptions) {
 	access := s.Authorize(ctx, channel, validate, serverID, authz.LogsRead, "Server logs are unavailable or access was denied")
 	if access == nil {
 		return
@@ -258,7 +268,7 @@ func (s *Sessions) Logs(ctx context.Context, channel Channel, validate func(cont
 	defer access.Stop()
 	containerID := access.Context.Logical.ContainerID
 	if err := s.audit(access.User(), "server.logs.opened", serverID, map[string]any{"containerId": containerID,
-		"bindingRevision": access.Context.Logical.BindingRevision}, ip); err != nil {
+		"bindingRevision": access.Context.Logical.BindingRevision}, options.IP); err != nil {
 		unrecorded(channel)
 		return
 	}
@@ -268,10 +278,22 @@ func (s *Sessions) Logs(ctx context.Context, channel Channel, validate func(cont
 			channel.Send(kind, data)
 		}
 	}
-	send("system", "Following the server’s logs")
-	err := Follow(ctx, s.Runtime.Docker, containerID, FollowOptions{Tail: 500, Timestamps: true, Secrets: access.Context.Observation.Secrets,
-		Allowed: func() bool { return access.Allowed(authz.LogsRead) }, Send: send,
-		EndedMessage: "The log ended (the server may have stopped)"})
+	opts := FollowOptions{Tail: options.Tail, Timestamps: true, Secrets: access.Context.Observation.Secrets,
+		Allowed: func() bool { return access.Allowed(authz.LogsRead) }, Send: send}
+	if opts.Tail == 0 {
+		opts.Tail = 500
+	}
+	var err error
+	if options.Snapshot {
+		err = followRun(ctx, s.Runtime.Docker, containerID, docker.LogsOptions{Stdout: true, Stderr: true, Tail: opts.Tail, Timestamps: true}, opts)
+		if err == nil {
+			send("complete", "succeeded")
+		}
+	} else {
+		send("system", "Following the server’s logs")
+		opts.EndedMessage = "The log ended (the server may have stopped)"
+		err = Follow(ctx, s.Runtime.Docker, containerID, opts)
+	}
 	if err != nil {
 		// Nothing else uses this stream; closing lets the browser reconnect.
 		channel.Close(CloseInternal, "Docker logs unavailable")
@@ -302,7 +324,7 @@ const commandLimit = 90 * time.Second
 // client messages, {"type":"input","data":"..."}; it closes with the
 // connection.
 func (s *Sessions) Console(ctx context.Context, channel Channel, validate func(context.Context) *db.SessionUser, serverID string,
-	mode Mode, input <-chan string, ip string) {
+	mode Mode, input <-chan string, options StreamOptions) {
 	capability := authz.ConsoleExecute
 	if mode == ShellMode {
 		capability = authz.ConsoleShell
@@ -331,7 +353,7 @@ func (s *Sessions) Console(ctx context.Context, channel Channel, validate func(c
 		opened, prefix = "server.shell.opened", "server.shell"
 	}
 	if err := s.audit(access.User(), opened, serverID, map[string]any{"containerId": containerID,
-		"bindingRevision": access.Context.Logical.BindingRevision}, ip); err != nil {
+		"bindingRevision": access.Context.Logical.BindingRevision}, options.IP); err != nil {
 		unrecorded(channel)
 		return
 	}
@@ -357,7 +379,7 @@ func (s *Sessions) Console(ctx context.Context, channel Channel, validate func(c
 	}()
 	// A console grant never grants general log reading, including the
 	// initial history usually shown in game consoles.
-	if ok, _ := s.Authz.Has(ctx, access.User(), serverID, authz.LogsRead); ok {
+	if ok, _ := s.Authz.Has(ctx, access.User(), serverID, authz.LogsRead); ok && !options.CommandsOnly {
 		logs, stopLogs := context.WithCancel(ctx)
 		defer stopLogs()
 		go Follow(logs, s.Runtime.Docker, containerID, FollowOptions{Tail: 200, Secrets: secrets,
@@ -397,8 +419,15 @@ func (s *Sessions) Console(ctx context.Context, channel Channel, validate func(c
 				}
 			}
 		}()
-		succeeded := s.execute(run, access, mode, raw, secrets, send, prefix, ip)
+		succeeded := s.execute(run, access, mode, raw, secrets, send, prefix, options.IP)
 		cancel()
+		if options.ReportCompletion {
+			outcome := "failed"
+			if succeeded {
+				outcome = "succeeded"
+			}
+			send("complete", outcome)
+		}
 		// The command's lock is released by now, so a reading can take it.
 		if succeeded && mode == GameMode && s.Commanded != nil {
 			s.Commanded(serverID)

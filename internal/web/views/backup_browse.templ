@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Crunging/Ludock/internal/api"
 	"github.com/Crunging/Ludock/internal/backups"
 )
 
@@ -337,7 +338,9 @@ func (b BackupBrowser) restoreItemOptions() []ConfirmOption {
 templ restoreItem(b BackupBrowser, item backups.ArchiveEntry) {
 	{{ kind := map[string]string{"directory": "folder", "file": "file", "symlink": "symbolic link"}[item.Type] }}
 	<form
-		hx-post={ "/servers/" + b.ServerID + "/restores" }
+		hx-post={ api.Restore.Path(b.ServerID, "") }
+		data-command={ itemCommand(b.ServerID, b.Backup.ID, b.Root.ID, b.child(item.Name)) }
+		data-backup-default
 		hx-include="#restore-source"
 		hx-target="#detail-status"
 		hx-confirm={ "Restore the " + kind + " “" + item.Name + "”?" }

@@ -5,6 +5,7 @@ package resources
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"math"
 	"sync"
 
@@ -99,6 +100,42 @@ type sample struct {
 // time, instead of scanning every sample each minute; the foreign key keeps
 // every sample's server in logical_servers.
 const pruneSQL = "DELETE FROM resource_samples WHERE server_id IN (SELECT id FROM logical_servers) AND at < ?"
+
+// RecentCPU reads the last half hour of samples for an already authorized
+// server list. A dashboard refresh must not request live stats per container.
+func (s *Service) RecentCPU(ctx context.Context, list []servers.View, now int64) (map[string][]Point, error) {
+	var ids []string
+	for i := range list {
+		v := &list[i]
+		if v.State == "running" && v.BindingStatus == identity.StatusActive && v.Can(authz.ServerView) {
+			ids = append(ids, v.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	selected, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	end := now - now%Interval
+	rows, err := s.DB.QueryContext(ctx, `SELECT server_id,at,cpu FROM resource_samples
+		WHERE server_id IN (SELECT value FROM json_each(?)) AND at BETWEEN ? AND ? ORDER BY server_id,at`, string(selected), end-30*Interval, end)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make(map[string][]Point)
+	for rows.Next() {
+		var id string
+		var at, cpu int64
+		if err := rows.Scan(&id, &at, &cpu); err != nil {
+			return nil, err
+		}
+		result[id] = append(result[id], Point{At: at, CPU: float64(cpu) / 100})
+	}
+	return result, rows.Err()
+}
 
 // Record samples every running server once per minute and removes samples
 // older than the longest range. current is the discovery result of the same

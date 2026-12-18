@@ -61,6 +61,39 @@
     });
   }
 
+  // Only mirror the job options. Confirmation text, credentials and other
+  // form fields never belong on a clipboard or in shell history.
+  function commandLine(panel, source, body, options) {
+    var line = source && source.dataset.command;
+    panel.hidden = !line;
+    if (!line) return;
+    function enabled(name) {
+      var option = options.find(function (o) { return o.name === name; });
+      return option ? option.box.checked : body.get(name) === "true";
+    }
+    if (enabled("warnPlayers")) line += " --warn";
+    if (enabled("forceRecreate")) line += " --recreate";
+    if (enabled("dataMoved")) line += " --data-moved";
+    if (source.hasAttribute("data-backup-default")) {
+      if (!enabled("createBackup")) line += " --skip-backup";
+    } else if (enabled("createBackup")) line += " --backup";
+    panel.querySelector("code").textContent = line;
+    panel.querySelector("[data-copy]").dataset.copy = line;
+  }
+
+  function restoreCommand() {
+    var panel = document.querySelector("form[data-command] .command-line[open]");
+    if (!panel) return;
+    var form = panel.closest("form");
+    commandLine(panel, form, new FormData(form), []);
+  }
+  document.addEventListener("toggle", function (event) {
+    if (event.target.matches(".command-line")) restoreCommand();
+  }, true);
+  document.addEventListener("change", function (event) {
+    if (event.target.name === "warnPlayers") restoreCommand();
+  });
+
   // showConfirm fills the page's confirm dialog from request and opens it;
   // done hears whether it was confirmed and the names of the options ticked.
   function showConfirm(dialog, request, done) {
@@ -82,7 +115,10 @@
       return { name: option.name, box: box };
     });
     list.hidden = boxes.length === 0;
+    var panel = dialog.querySelector(".command-line");
+    panel.open = false;
     function updateSelection() {
+      commandLine(panel, request.source, request.body, boxes);
       button.disabled = !!request.servers && !boxes.some(function (option) { return option.box.checked; });
     }
     updateSelection();
@@ -116,6 +152,7 @@
     var live = choice && playerStatus(choice);
     if (!live) return;
     choice.disabled = choice.hidden = !live.dataset.warnPlayers;
+    restoreCommand();
     var form = choice.form, note = form.querySelector("[data-player-disconnect]");
     var message = live.dataset.disconnect;
     choice.toggleAttribute("data-expect-stopped", !message);
@@ -162,7 +199,7 @@
     }
     var servers = elt.hasAttribute("data-confirm-servers");
     confirming = elt;
-    showConfirm(dialog, { title: ctx.confirm, servers: servers, detail: detail, options: options,
+    showConfirm(dialog, { source: elt, body: ctx.request.body, title: ctx.confirm, servers: servers, detail: detail, options: options,
       action: elt.getAttribute("data-confirm-action"), danger: elt.hasAttribute("data-confirm-danger") }, function (confirmed, ticked) {
       confirming = null;
       // An action in a menu closed the menu; focus returns to its button.
@@ -217,6 +254,7 @@
   document.addEventListener("htmx:before:request", function (event) {
     var ctx = event.detail.ctx, button = busyButton(ctx.sourceElement);
     if (!button || button.hasAttribute("data-idle-label")) return;
+    ctx.idleContents = Array.from(button.childNodes);
     button.setAttribute("data-idle-label", button.textContent);
     button.textContent = button.getAttribute("data-busy-label");
     button.disabled = true;
@@ -287,7 +325,7 @@
   document.addEventListener("htmx:finally:request", function (event) {
     var ctx = event.detail.ctx, button = ctx.busyButton;
     if (button && button.hasAttribute("data-idle-label")) {
-      button.textContent = button.getAttribute("data-idle-label");
+      button.replaceChildren(...ctx.idleContents);
       button.removeAttribute("data-idle-label");
       button.disabled = false;
       if (button.matches("[data-save-changes]") && button.form) updateSave(button);
@@ -307,6 +345,11 @@
   }
   var missedPoll = false;
   document.addEventListener("htmx:config:request", function (event) {
+    var target = event.detail.ctx.target;
+    if (target?.id === "server-switcher" && !target.closest("details").open) {
+      event.preventDefault();
+      return;
+    }
     if (document.hidden && timed(event.detail.ctx)) {
       missedPoll = true;
       event.preventDefault();
@@ -688,6 +731,11 @@
   });
   document.addEventListener("htmx:after:swap", function (event) {
     var ctx = event.detail.ctx, node = ctx.region && document.getElementById(ctx.region);
+    if (ctx.region === "server-switcher") filterPicker();
+    if (ctx.target && ctx.target.id === "detail-body") {
+      var picker = document.getElementById("switch-servers");
+      if (picker && !document.querySelector('#tab-overview[aria-current="page"]')) picker.open = false;
+    }
     var tag = ctx.response && ctx.response.status === 200 && ctx.response.headers.get("ETag");
     if (tag && node) shown[ctx.region] = { node: node, tag: tag };
   });
@@ -1101,32 +1149,68 @@
     });
   });
 
-  // Phones fold the navigation into a menu; without this script it wraps.
-  document.querySelectorAll("[data-harbor]").forEach(function (harbor) { harbor.classList.add("harbor--menu"); });
-  function harborMenu(open) {
-    document.querySelectorAll("[data-harbor]").forEach(function (harbor) {
-      harbor.classList.toggle("harbor--open", open);
-      var button = harbor.querySelector("[data-harbor-menu]");
-      if (button) button.setAttribute("aria-expanded", open ? "true" : "false");
+  // Filter only the names and games already visible to this account.
+  var pickerSearch = document.getElementById("switch-search");
+  function filterPicker() {
+    var query = pickerSearch.value.trim().toLowerCase();
+    document.querySelectorAll("#server-switcher .server-row").forEach(function (row) {
+      var name = row.querySelector(".server-row__name").textContent;
+      var game = row.querySelector(".server-row__game").textContent;
+      row.hidden = !(name + " " + game).toLowerCase().includes(query);
     });
   }
-  document.addEventListener("click", function (event) {
-    if (event.target.closest && event.target.closest("[data-harbor-menu]")) {
-      harborMenu(event.target.closest("[data-harbor-menu]").getAttribute("aria-expanded") !== "true");
+  if (pickerSearch) {
+    pickerSearch.addEventListener("input", filterPicker);
+    pickerSearch.addEventListener("keydown", function (event) {
+      if (event.isComposing) return;
+      if (event.key === "Enter") {
+        event.preventDefault();
+        document.querySelector("#server-switcher .server-row:not([hidden]) .server-row__name")?.click();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        pickerSearch.value = "";
+        filterPicker();
+        pickerSearch.closest("details").querySelector("summary").focus();
+      }
+    });
+  }
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "/" || event.ctrlKey || event.altKey || event.metaKey || event.isComposing ||
+      event.target.closest("input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) return;
+    if (pickerSearch) pickerSearch.closest("details").open = true;
+    var search = pickerSearch || document.querySelector("#server-filters input[type=search]");
+    if (search && search.getClientRects().length) {
+      event.preventDefault();
+      search.focus();
+      search.select();
     }
   });
-  document.addEventListener("keydown", function (event) {
-    var button = document.querySelector("[data-harbor-menu][aria-expanded=true]");
-    if (event.key !== "Escape" || !button) return;
-    harborMenu(false);
-    button.focus();
-  });
+
+  var account = document.querySelector("[data-account-menu]");
+  if (account) {
+    account.classList.add("ready");
+    document.addEventListener("click", function (event) {
+      if (account.contains(event.target)) {
+        account.setAttribute("aria-expanded", String(account.getAttribute("aria-expanded") !== "true"));
+      } else if (!account.parentElement.contains(event.target)) {
+        account.setAttribute("aria-expanded", "false");
+      }
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && account.getAttribute("aria-expanded") === "true") {
+        account.setAttribute("aria-expanded", "false");
+        account.focus();
+      }
+    });
+  }
 
   // Live updates arrive over an event stream, which htmx closes while the tab
   // is hidden and reopens when it shows. A stream that reconnects may have
   // missed events, so live views refresh. htmx retries a stream that drops,
   // but not one that never opened.
   function liveStatus(connected) {
+    var indicator = document.querySelector("[data-live-indicator]");
+    if (indicator) indicator.hidden = !connected;
     document.querySelectorAll("[data-live-status]").forEach(function (element) { element.hidden = connected; });
   }
   var streamed = false;

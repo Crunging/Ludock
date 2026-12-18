@@ -1,5 +1,54 @@
 package views
 
+import (
+	"strings"
+	"unicode"
+
+	"github.com/Crunging/Ludock/internal/api"
+	"github.com/Crunging/Ludock/internal/helper"
+	"github.com/Crunging/Ludock/internal/identity"
+)
+
+// Logical IDs keep a copied command unambiguous across name changes.
+func jobCommand(job api.JobRoute, server string, backup ...string) string {
+	if !identity.ValidID(server) {
+		return ""
+	}
+	line := "ludock " + job.Command + " " + server
+	if len(backup) != 0 {
+		if !helper.ValidID(backup[0]) {
+			return ""
+		}
+		line += " " + backup[0]
+	}
+	return line + " --wait"
+}
+
+func itemCommand(server, backup, root, path string) string {
+	line := jobCommand(api.Restore, server, backup)
+	if line == "" || strings.IndexFunc(root+path, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+		return ""
+	}
+	// A game supplies the name. Quote each argument for a POSIX shell and
+	// use the equals form so a leading dash is always part of the value.
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+	return line + " --root=" + quote(root) + " --path=" + quote(path)
+}
+
+templ commandLine(hidden bool) {
+	<details class="command-line disclosure" hidden?={ hidden }>
+		<summary>Command line</summary>
+		<div>
+			@copyCommand("")
+		</div>
+	</details>
+}
+
+templ copyCommand(line string) {
+	<code>{ line }</code>
+	<button type="button" class="secondary-btn" data-copy={ line } data-copied-label="Copied">Copy command</button>
+}
+
 templ Alert(kind, message string) {
 	<div class={ "alert", "alert--" + kind } role={ map[bool]string{true: "alert", false: "status"}[kind == "error"] }>{ message }</div>
 }

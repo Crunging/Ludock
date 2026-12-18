@@ -12,6 +12,17 @@ Open <http://127.0.0.1:3000> within ten minutes or use the printed setup
 code. Rerun after edits. State lives in `data/dev/`. Override the address
 with `LUDOCK_LISTEN`.
 
+Use `data/dev/bin/ludock setup alex` or `data/dev/bin/ludock login alex` in a
+second terminal for the same instance. Set `LUDOCK_URL` if you changed its
+address. For a separate session, set `LUDOCK_SESSION_FILE` to a path under
+`data/dev/`.
+
+The panel and command line share request handlers in `internal/web/routes.go`.
+`endpoint` registers the browser path and its `/api/v1` counterpart. Both use
+the same services and authorization checks. Keep durable job requests in
+`internal/app/operations.go`. Return only fields the caller can see in the
+panel and add the command with its help text in `internal/cli/cli.go`.
+
 ## Checks
 
 In `e2e/` run `npm ci` and `npx playwright install chromium` once.
@@ -62,6 +73,12 @@ and game console connection counts at `/fake/rcon`.
 
 Run `(cd e2e && node screenshots.mjs)` to rebuild the README captures
 in `docs/screenshots` with the demo game data.
+
+The small worlds on the server list are original Blender scenes. The app
+ships only their transparent WebP renders. To edit or render one, run
+`uv run --python 3.11 --with bpy==4.5.3 scripts/worlds.py /tmp/worlds --blend valheim`.
+Omit the game ID for all worlds. Copy finished WebP files to
+`internal/web/assets/worlds/`.
 
 ## Parity
 

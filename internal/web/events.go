@@ -118,9 +118,6 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, request *Request
 		},
 		Send: func(event events.Event) {
 			id := event.ServerID
-			if id != "" && server != "" && server != id {
-				return
-			}
 			select {
 			case messages <- id:
 			default:
@@ -164,13 +161,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request, request *Request
 			flusher.Flush()
 			return
 		case id := <-messages:
-			// The dashboard checklist also listens for global refreshes.
-			if server == "" {
+			// A change to a different visible game updates just the switcher.
+			// Only the selected game needs the detailed refresh and player polling.
+			if server == "" || (id != "" && server != id) {
 				fmt.Fprint(w, "event: server\ndata:\n\n")
 			}
 			if id == "" {
 				fmt.Fprint(w, "event: refresh\ndata:\n\n")
-			} else if server != "" {
+			} else if server == id {
 				fmt.Fprintf(w, "event: server-%s\ndata:\n\n", id)
 			}
 			flusher.Flush()

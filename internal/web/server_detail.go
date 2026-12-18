@@ -285,7 +285,7 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 	}
 	page := s.page(r, request, d.Row.Server.DisplayName)
 	page.Path = "/"
-	render(w, r, http.StatusOK, views.ServerDetailPage(page, *d))
+	render(w, r, http.StatusOK, views.ServerDetailPage(page, *d, s.serverList(r, request, serverPicker)))
 }
 
 func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Request) {
@@ -294,6 +294,9 @@ func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Req
 	d, err := s.detail(r, request, r.PathValue("id"), tab, servers.SnapshotOptions{})
 	// If access ended, the whole page or tab that lost access has to go.
 	if htmxTarget(r) == "detail-live" && (authz.Hidden(err) || err == nil && tab != "" && tab != d.Tab) {
+		if s.reply(w, r, nil, nil) {
+			return
+		}
 		w.Header().Set("HX-Refresh", "true")
 	}
 	if err != nil {
@@ -342,6 +345,14 @@ func (s *Server) detailResources(w http.ResponseWriter, r *http.Request, request
 		resources.RangeFor(r.URL.Query().Get("range")), db.Now())
 	if err != nil {
 		s.fail(w, r, request, err)
+		return
+	}
+	if isAPI(r) {
+		points := make([]object, 0, len(history.Points))
+		for _, p := range history.Points {
+			points = append(points, object{"at": p.At, "cpu": p.CPU, "cpuPeak": p.CPUPeak, "memory": p.Memory, "memoryPeak": p.MemoryPeak})
+		}
+		writeJSON(w, 200, object{"items": points, "range": history.Range.Key, "start": history.Start, "end": history.End, "cpu": history.CPU, "cpuPeak": history.CPUPeak, "memory": history.Memory, "memoryPeak": history.MemoryPeak})
 		return
 	}
 	render(w, r, http.StatusOK, views.ResourceHistory(*history))
@@ -467,6 +478,9 @@ func (s *Server) configureAvailability(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 	s.audit(r, request, "availability.configured", id, nil)
+	if s.reply(w, r, nil, nil) {
+		return
+	}
 	w.Header().Set("HX-Trigger", "availability-changed")
 	render(w, r, http.StatusOK, views.Alert("success", "Monitoring settings saved."))
 }
@@ -553,6 +567,9 @@ func (s *Server) saveServerDetail(w http.ResponseWriter, r *http.Request, reques
 		return
 	}
 	go s.App.Events.Changed(context.Background(), id)
+	if s.reply(w, r, nil, nil) {
+		return
+	}
 	w.Header().Set("HX-Refresh", "true")
 	w.WriteHeader(http.StatusOK)
 }
@@ -582,6 +599,9 @@ func (s *Server) confirmChange(w http.ResponseWriter, r *http.Request, request *
 	}
 	s.audit(r, request, "server.change.confirmed", id, nil)
 	go s.App.Events.ServerListChanged(context.Background(), id)
+	if s.reply(w, r, nil, nil) {
+		return
+	}
 	w.Header().Set("HX-Refresh", "true")
 	render(w, r, http.StatusOK, views.Alert("success", "Confirmed. Everyone you shared this server with can use it again."))
 }

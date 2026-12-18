@@ -37,6 +37,8 @@ RUN apk upgrade --no-cache
 COPY --from=build /out/ludock /usr/local/bin/ludock
 
 ENV LUDOCK_DATA_DIR=/data
+# The Compose service has a read-only root filesystem and a private tmpfs.
+ENV LUDOCK_SESSION_FILE=/tmp/ludock-session.json
 VOLUME ["/data"]
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

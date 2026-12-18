@@ -280,6 +280,51 @@ use. Ludock ignores invalid addresses. Choose **Check saved address** or
 Text files that mix line endings can't be edited in the browser, since it
 can't keep them; download those instead.
 
+## Command line
+
+Run `ludock --help` for command groups, `ludock files --help` for the commands
+in a group, and `ludock files upload --help` for arguments and options.
+[Getting started](GUIDE.md#use-the-command-line) covers installation and sign-in.
+
+| Option | Meaning |
+| --- | --- |
+| `--url URL` | Address of the running panel. Defaults to `LUDOCK_URL` or `http://127.0.0.1:3000`. |
+| `--session FILE` | Private session file. Defaults to `LUDOCK_SESSION_FILE` or one file per address under the user’s configuration directory. |
+| `--json` | Read results on standard output. Logs and consoles emit one JSON object per line. |
+| `--timeout 10m` | Stop waiting after ten minutes. Accepted jobs continue on the server. |
+
+Treat the session file like a password. It’s bound to one address. Inside
+the default Compose service it lives in `/tmp` and disappears on restart.
+Use `ludock logout` to end that session or revoke it from **Account**.
+Sign-in codes, links, passwords and notification secrets can be read from
+standard input with the options listed under `--help`. Use one line per
+value. Keep printed invite links and recovery codes private too.
+
+For scripts, prefer the server ID from `ludock servers --json`. A name must
+have a single match. Commands that ask for confirmation accept `--yes`.
+A full restore or an update without a safety backup also needs `--confirm`
+with the exact server name. To retry the same job submission, reuse its
+`--key`. Give each new job a fresh key.
+
+```sh
+ludock servers show Oakheart --json
+ludock activity list --server Oakheart
+ludock logs Oakheart --tail 50 --follow
+ludock console game Oakheart --command list
+ludock schedules preview Oakheart restart --time 04:00 --timezone Europe/Paris
+```
+
+`--wait` reports the job’s final outcome. You can also use `ludock activity
+wait ID`. An exit status of 0 means success, 1 means the request or job
+failed and 2 means the command was used incorrectly. With `--json`, errors
+on standard error have `error.code` and `error.message`.
+
+Use `ludock files list SERVER` or `ludock backups browse SERVER BACKUP` to
+find folder IDs for `--root`. Paths are relative to that folder. A download
+won’t overwrite an existing file. Use `-` as the output to pipe its bytes
+to another program without `--json`. To avoid overwriting a newer edit,
+pass the `version` from `files preview --json` to `files save --version`.
+
 ## Health check
 
 `GET /api/v1/health` needs no sign-in. It answers 200 with

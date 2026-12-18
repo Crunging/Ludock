@@ -176,6 +176,14 @@ func TestHistoryBuckets(t *testing.T) {
 	if h.CPU != 30 || h.CPUPeak != 50 || h.Memory != 11264*1024/5 || h.MemoryPeak != 4096*1024 {
 		t.Fatalf("%+v", h)
 	}
+	running := servers.Container{State: "running"}
+	trends, err := s.RecentCPU(ctx, []servers.View{
+		{ID: id, Container: running, BindingStatus: identity.StatusActive, Permissions: []authz.Capability{authz.ServerView}},
+		{ID: byName(list, "Valheim").ID, Container: running, BindingStatus: identity.StatusActive},
+	}, now)
+	if err != nil || len(trends) != 1 || len(trends[id]) != 4 || trends[id][3].CPU != 50 || trends[id][0].At != end-5*Interval {
+		t.Fatal("recent CPU", trends, err)
+	}
 	if RangeFor("unknown").Key != "hour" {
 		t.Fatal("default range")
 	}

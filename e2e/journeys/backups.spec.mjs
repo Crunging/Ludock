@@ -1,6 +1,8 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, asAdmin, serverRow, openServer, createBackup, dataSaves, expectOperationSucceeded, signIn, createUser, shareServer, fake, dockerAction, restoreServer } from "./fixtures.mjs";
+import { test, expect, admin, asAdmin, serverRow, openServer, createBackup, dataSaves, expectOperationSucceeded, signIn, createUser, shareServer, fake, dockerAction, restoreServer } from "./fixtures.mjs";
 
 asAdmin();
 test.describe.configure({ mode: "parallel" });
@@ -14,6 +16,52 @@ async function checkBackup(page, row) {
   await (await menuItem(row, "button", "Check backup")).click();
   await page.getByRole("dialog", { name: "Check this backup?" }).getByRole("button", { name: "Check backup" }).click();
 }
+
+test("a backup made from the command line can be kept in the open panel", async ({ page, stoppedServer: server }) => {
+  const session = join(process.env.LUDOCK_E2E_DIR, server.id + ".session");
+  const ludock = async (...args) => {
+    const result = promisify(execFile)(join(process.env.LUDOCK_E2E_BIN, "ludock"),
+      ["--url", process.env.LUDOCK_E2E_URL, "--session", session, "--json", ...args]);
+    result.child.stdin.end(args[0] === "login" ? admin.password + "\n" : "");
+    return JSON.parse((await result).stdout);
+  };
+  await ludock("login", admin.username, "--password-stdin");
+  try {
+    await openServer(page, server.name);
+    await page.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
+    const list = page.locator("#backup-list");
+    await expect(list).toBeVisible();
+    await page.locator("#create-backup").click();
+    const dialog = page.getByRole("dialog", { name: /Back up/ });
+    await dialog.getByText("Command line", { exact: true }).click();
+    const line = await dialog.locator("code").textContent();
+    expect(line).toBe("ludock backups create " + server.id + " --wait");
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    const job = await ludock(...line.split(" ").slice(1), "--yes", "--key", "baseline");
+    expect(job).toMatchObject({ status: "succeeded", serverId: server.id });
+    const again = await ludock("backups", "create", server.name, "--yes", "--key", "baseline");
+    expect(again.id).toBe(job.id);
+    for (const folder of [["files", "list", server.id], ["backups", "browse", server.id, job.result.backupId]]) {
+      const first = await ludock(...folder, "--limit", "1");
+      expect(first.total).toBeGreaterThan(1);
+      expect(first.items).toHaveLength(1);
+    }
+    const row = list.locator("tbody tr");
+    await expect(row).toHaveCount(1, { timeout: 20_000 });
+    await (await menuItem(row, "link", "Keep…")).click();
+    const keep = page.locator("#keep-backup");
+    await keep.getByLabel(/Note/).fill("before the map change");
+    await keep.getByRole("button", { name: "Keep backup" }).click();
+    await expect(row).toContainText("before the map change");
+    const archives = await ludock("backups", "list", server.id);
+    expect(archives.items).toMatchObject([{ id: job.result.backupId, note: "before the map change" }]);
+    await ludock("backups", "release", server.id, job.result.backupId, "--yes");
+    await expect(row).not.toContainText("before the map change", { timeout: 20_000 });
+  } finally {
+    await ludock("logout");
+  }
+  expect(existsSync(session)).toBe(false);
+});
 
 // A Compose server uses its service name for the restore confirmation.
 test("backing up, downloading, checking, restoring, and deleting a backup", async ({ page, composeServer: ownServer }) => {

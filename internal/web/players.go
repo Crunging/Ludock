@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Crunging/Ludock/internal/app"
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/console"
@@ -37,7 +38,7 @@ func moderation(container servers.Container) *games.Moderation {
 // capability, recheck, lock, binding, and adapter as a typed command.
 func (s *Server) playerAction(w http.ResponseWriter, r *http.Request, request *Request) {
 	id, action, name := r.PathValue("id"), games.PlayerAction(r.PathValue("action")), r.PostFormValue("player")
-	lists := htmxTarget(r) == "player-lists-body"
+	lists := !isAPI(r) && htmxTarget(r) == "player-lists-body"
 	act, err := s.startAction(r, request, id, authz.ConsoleExecute)
 	if err != nil {
 		s.fail(w, r, request, err)
@@ -67,6 +68,14 @@ func (s *Server) playerAction(w http.ResponseWriter, r *http.Request, request *R
 	// The command released the lock, so a reading can take it.
 	s.App.Players.Check(context.WithoutCancel(r.Context()), id)
 	alert := playerResult(moderation(act.Container), action, name, reply)
+	if isAPI(r) {
+		if alert.Kind == "error" {
+			s.fail(w, r, request, apperr.New("PLAYER_ACTION_REFUSED", 409, alert.Message))
+			return
+		}
+		writeJSON(w, 200, object{"message": alert.Message, "reply": alert.Reply})
+		return
+	}
 	if panel != nil {
 		panel.Alert = alert
 		render(w, r, http.StatusOK, views.PlayerLists(*panel))
@@ -77,7 +86,7 @@ func (s *Server) playerAction(w http.ResponseWriter, r *http.Request, request *R
 	render(w, r, http.StatusOK, views.PlayerResult(alert))
 }
 
-func (s *Server) sendPlayerAction(r *http.Request, request *Request, act *serverAction, action games.PlayerAction, name string) (string, error) {
+func (s *Server) sendPlayerAction(r *http.Request, request *Request, act *app.ServerAction, action games.PlayerAction, name string) (string, error) {
 	adapter := games.ResolveAdapter(act.Container.GameType, act.Container.Labels)
 	if adapter == nil || adapter.Moderation == nil {
 		return "", errNoModeration
@@ -142,7 +151,7 @@ var errUnconfirmed = apperr.New("PLAYER_NOT_CONFIRMED", 409,
 // reading listed, row by row. A display name a team prefix, suffix, or
 // plugin changed, even into another player's name, then stops every kick
 // and ban.
-func (s *Server) confirmAccount(act *serverAction, target console.Target, adapter *games.Adapter, accounts *games.PlayerQuery,
+func (s *Server) confirmAccount(act *app.ServerAction, target console.Target, adapter *games.Adapter, accounts *games.PlayerQuery,
 	command string, reading *players.Reading) error {
 	var reply strings.Builder
 	err := s.App.Console.GameCommand(act.Ctx, target, adapter, accounts.Command, console.Output{Stdout: func(value string) {
@@ -171,7 +180,7 @@ func (s *Server) confirmAccount(act *serverAction, target console.Target, adapte
 
 // playerLists reads the server's lists for its panel, while act holds the
 // server after a command.
-func (s *Server) playerLists(act *serverAction) *views.PlayerListsView {
+func (s *Server) playerLists(act *app.ServerAction) *views.PlayerListsView {
 	return s.readPlayerLists(act.Ctx, act.Context, act.Assert)
 }
 
@@ -209,6 +218,15 @@ func (s *Server) playerListsFragment(w http.ResponseWriter, r *http.Request, req
 		}
 		return err
 	})
+	if isAPI(r) {
+		if panel.Error != "" {
+			s.fail(w, r, request, apperr.New("LISTS_UNAVAILABLE", 409, panel.Error))
+			return
+		}
+		l := panel.Lists
+		writeJSON(w, 200, object{"allowed": l.Allowed.Names, "otherAllowed": l.Allowed.Others, "banned": l.Banned.Names, "otherBanned": l.Banned.Others, "allowlistKnown": l.AllowlistKnown, "allowlistOn": l.AllowlistOn})
+		return
+	}
 	render(w, r, http.StatusOK, views.PlayerLists(*panel))
 }
 

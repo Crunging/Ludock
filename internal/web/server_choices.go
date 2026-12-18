@@ -80,17 +80,42 @@ func (s *Server) unmanagedFragment(w http.ResponseWriter, r *http.Request, reque
 		s.fail(w, r, request, err)
 		return
 	}
+	if isAPI(r) {
+		if v.Error != "" {
+			s.fail(w, r, request, apperr.New("DISCOVERY_FAILED", 503, v.Error))
+			return
+		}
+		writeJSON(w, 200, unmanagedReply(v))
+		return
+	}
 	render(w, r, http.StatusOK, views.AddServers(v))
 }
 
 // addServer makes Ludock manage a container an administrator picked.
 func (s *Server) addServer(w http.ResponseWriter, r *http.Request, request *Request) {
+	choice := r.PostFormValue("container")
+	if isAPI(r) {
+		var err error
+		choice, err = s.candidate(r, request, choice)
+		if err != nil {
+			s.fail(w, r, request, err)
+			return
+		}
+	}
 	server, err := s.App.Servers.Add(r.Context(), request.User().ID, request.Principal.TokenHash,
-		r.PostFormValue("container"), r.PostFormValue("game"), s.auditEntry(request))
+		choice, r.PostFormValue("game"), s.auditEntry(request))
 	if err == nil {
 		go s.App.Events.ServerListChanged(context.Background(), server.ID)
 	}
 	err = authz.AdminMutationError(err)
+	if isAPI(r) {
+		if err != nil {
+			s.fail(w, r, request, err)
+			return
+		}
+		writeJSON(w, 201, object{"id": server.ID, "name": server.DisplayName})
+		return
+	}
 	// An account that is no longer an administrator sees no containers.
 	if public, ok := apperr.As(err); ok && (public.Status == http.StatusUnauthorized || public.Status == http.StatusForbidden) {
 		s.fail(w, r, request, err)
@@ -118,6 +143,9 @@ func (s *Server) removeServer(w http.ResponseWriter, r *http.Request, request *R
 		return
 	}
 	go s.App.Events.ServerListChanged(context.Background(), server.ID)
+	if s.reply(w, r, nil, nil) {
+		return
+	}
 	w.Header().Set("HX-Redirect", "/")
 	w.WriteHeader(http.StatusOK)
 }

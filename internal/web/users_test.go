@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +12,6 @@ import (
 	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
-	"github.com/Crunging/Ludock/internal/web/views"
 )
 
 func (p *pages) adminPost(target string, values url.Values) *postResult {
@@ -150,31 +148,6 @@ func TestInviteAndShareIsAtomic(t *testing.T) {
 	}
 	if grants, _ := p.app.Authz.UserGrants(context.Background(), user.ID); len(grants) != 1 || authz.LevelOf(grants[0].Capabilities) != authz.LevelSee {
 		t.Fatal(grants)
-	}
-}
-
-// A custom choice includes seeing the server and reading files it changes;
-// values the form never offers pass through, to be refused when saved.
-func TestShareCapabilitiesNormalize(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		level  authz.Level
-		custom []string
-		want   []authz.Capability
-		ok     bool
-	}{
-		{authz.LevelSee, []string{"console.shell"}, []authz.Capability{authz.ServerView}, true},
-		{authz.LevelCustom, []string{"files.write"}, []authz.Capability{authz.ServerView, authz.FilesRead, authz.FilesWrite}, true},
-		{authz.LevelCustom, []string{"console.shell"}, []authz.Capability{authz.ServerView, authz.ConsoleShell}, true},
-		{authz.LevelCustom, []string{"bogus"}, []authz.Capability{authz.ServerView, "bogus"}, true},
-		{authz.LevelCustom, nil, nil, false},
-		{"admin", nil, nil, false},
-		{authz.LevelNone, nil, nil, false},
-	} {
-		got, ok := views.ShareCapabilities(c.level, c.custom)
-		if ok != c.ok || !slices.Equal(got, c.want) {
-			t.Fatal(c.level, c.custom, got, ok)
-		}
 	}
 }
 

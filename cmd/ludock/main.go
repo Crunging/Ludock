@@ -1,4 +1,4 @@
-// Command ludock runs the Ludock web panel and its helper subcommands.
+// Command ludock serves the panel, controls it remotely and runs its helpers.
 package main
 
 import (
@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/Crunging/Ludock/internal/identity"
-	"github.com/Crunging/Ludock/internal/selfupdate"
 	"net"
 	"net/http"
 	"os"
@@ -21,11 +19,14 @@ import (
 	"github.com/Crunging/Ludock/internal/app"
 	"github.com/Crunging/Ludock/internal/apperr"
 	"github.com/Crunging/Ludock/internal/auth"
+	"github.com/Crunging/Ludock/internal/cli"
 	"github.com/Crunging/Ludock/internal/config"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/docker"
 	"github.com/Crunging/Ludock/internal/helper"
+	"github.com/Crunging/Ludock/internal/identity"
 	"github.com/Crunging/Ludock/internal/logging"
+	"github.com/Crunging/Ludock/internal/selfupdate"
 	"github.com/Crunging/Ludock/internal/web"
 )
 
@@ -57,8 +58,9 @@ func main() {
 	case "version", "--version":
 		fmt.Println(version)
 	default:
-		fmt.Fprintf(os.Stderr, "Usage: ludock [serve|recover <username>|restore-data <file>|healthcheck|helper …|self-update …|version]\n")
-		code = 2
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		code = cli.Main(ctx, os.Args[1:])
+		cancel()
 	}
 	os.Exit(code)
 }

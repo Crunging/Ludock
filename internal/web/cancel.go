@@ -23,6 +23,9 @@ func (s *Server) cancelOperation(w http.ResponseWriter, r *http.Request, request
 		s.fail(w, r, request, err)
 		return
 	}
+	if s.reply(w, r, nil, nil) {
+		return
+	}
 	cancelled(w, r, "Cancelled. Nothing was changed.")
 }
 
@@ -32,6 +35,9 @@ func (s *Server) cancelWait(w http.ResponseWriter, r *http.Request, request *Req
 	if err == nil {
 		err = authz.AdminMutationError(s.App.Schedules.CancelWait(r.Context(), &current.User, current.TokenHash, r.PathValue("id"),
 			r.PathValue("schedule"), r.PostFormValue("slot")))
+	}
+	if s.reply(w, r, nil, err) {
+		return
 	}
 	w.Header().Set("HX-Trigger", refreshSchedules)
 	if err != nil {

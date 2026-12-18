@@ -4,6 +4,7 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Crunging/Ludock/internal/api"
 	"github.com/Crunging/Ludock/internal/auth"
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
@@ -50,6 +52,41 @@ func TestActionsRequireTheSessionCSRFToken(t *testing.T) {
 		map[string]string{"HX-Request": "true", "X-CSRF-Token": CSRFToken(admin.Token)})
 	if response.Code != http.StatusOK || response.Header().Get("HX-Trigger") != "servers-changed" || !p.started() {
 		t.Fatal(response.Code, response.Header(), response.Body.String())
+	}
+}
+
+func TestAPIRequiresOriginSessionAndAccess(t *testing.T) {
+	t.Parallel()
+	p := newPages(t)
+	member := p.user("u-member", "member", db.RoleMember)
+	p.grant(member, authz.ServerView)
+	target := api.Prefix + "/servers/" + p.server + "/start"
+	const panel = "http://panel.example"
+	token := CSRFToken(member.Token)
+	for _, test := range []struct {
+		who          *auth.Principal
+		origin, csrf string
+		status       int
+		code         string
+	}{
+		{p.admin, "", CSRFToken(p.admin.Token), 403, "INVALID_ORIGIN"},
+		{p.admin, "http://another.example", CSRFToken(p.admin.Token), 403, "INVALID_ORIGIN"},
+		{nil, panel, token, 401, "AUTH_REQUIRED"},
+		{p.admin, panel, token, 403, "INVALID_CSRF"},
+		{p.admin, panel, "", 403, "INVALID_CSRF"},
+		{member, panel, token, 403, "FORBIDDEN"},
+	} {
+		r := p.do("POST", target, test.who, nil, map[string]string{"Origin": test.origin, api.CSRFHeader: test.csrf})
+		var failure api.Failure
+		if r.Code != test.status || json.Unmarshal(r.Body.Bytes(), &failure) != nil || failure.Error.Code != test.code || p.started() {
+			t.Fatalf("want %s, got %d %s", test.code, r.Code, r.Body)
+		}
+	}
+	p.grant(member, authz.ServerView, authz.ServerStart)
+	r := p.do("POST", target, member, nil, map[string]string{"Origin": panel, api.CSRFHeader: token})
+	var accepted struct{ ID, ServerID, Status string }
+	if r.Code != http.StatusAccepted || json.Unmarshal(r.Body.Bytes(), &accepted) != nil || accepted.ID == "" || accepted.Status != ops.Queued || accepted.ServerID != p.server || !p.started() {
+		t.Fatal(r.Code, r.Body.String())
 	}
 }
 

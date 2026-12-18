@@ -223,6 +223,10 @@ func (s *Server) scheduleList(w http.ResponseWriter, r *http.Request, request *R
 		s.fail(w, r, request, err)
 		return
 	}
+	if isAPI(r) {
+		s.schedulesReply(w, r, request, s.schedulesView(r, request, d, true))
+		return
+	}
 	render(w, r, http.StatusOK, views.ScheduleList(s.schedulesView(r, request, d, false)))
 }
 
@@ -328,7 +332,7 @@ func (s *Server) saveSchedule(w http.ResponseWriter, r *http.Request, request *R
 		return nil, err
 	}
 	// "Keep my draft" adopts the latest revision without saving.
-	if keep := r.PostFormValue("keepDraft"); keep != "" && scheduleID != "" {
+	if keep := r.PostFormValue("keepDraft"); keep != "" && scheduleID != "" && !isAPI(r) {
 		saved, err := latest()
 		if err != nil {
 			s.fail(w, r, request, err)
@@ -357,6 +361,17 @@ func (s *Server) saveSchedule(w http.ResponseWriter, r *http.Request, request *R
 		} else {
 			saved, err = s.App.Schedules.Update(ctx, request.User(), request.Principal.TokenHash, serverID, scheduleID, form.Revision, draftForSave(input))
 		}
+	}
+	if isAPI(r) {
+		if err != nil {
+			s.fail(w, r, request, err)
+			return
+		}
+		if saved.OwnerName == "" && saved.OwnerID == request.User().ID {
+			saved.OwnerName = request.User().Username
+		}
+		writeJSON(w, http.StatusOK, scheduleReply(saved))
+		return
 	}
 	if err != nil {
 		public, ok := apperr.As(err)
@@ -446,6 +461,9 @@ func (s *Server) resumeRefusal(r *http.Request, request *Request) error {
 // scheduleOutcome sends a change's notice with the refreshed list, so no row
 // from before the change stays on screen after the notice.
 func (s *Server) scheduleOutcome(w http.ResponseWriter, r *http.Request, request *Request, message string) {
+	if s.reply(w, r, object{"message": message}, nil) {
+		return
+	}
 	d, err := s.detail(r, request, r.PathValue("id"), "schedules", servers.SnapshotOptions{})
 	if err != nil || d.Tab != "schedules" {
 		render(w, r, http.StatusOK, views.Alert("success", message))
@@ -475,6 +493,7 @@ func (s *Server) previewSchedule(w http.ResponseWriter, r *http.Request, request
 	input, _, err := parseSchedule(r)
 	input = draftForSave(input)
 	draft := input
+	var nextAt int64
 	players, sameTime := "", ""
 	if err == nil {
 		players = views.PlayersPlan(input)
@@ -508,9 +527,17 @@ func (s *Server) previewSchedule(w http.ResponseWriter, r *http.Request, request
 			sameTime = views.SameTimeNote(&schedules.SameTimes{Now: now}, draft, id, list)
 			minute := now / 60_000 * 60_000
 			if next, ok := schedtime.NextRun(clock, minute, lastSlot); ok && (input.Kind == "recurring" || next >= minute) {
+				nextAt = next
 				text = views.ScheduleRun(next, input.Timezone, now)
 			}
 		}
+	}
+	if isAPI(r) {
+		if err == nil && nextAt == 0 {
+			err = apperr.New("INVALID_SCHEDULE", 400, text)
+		}
+		s.reply(w, r, object{"nextRunAt": nextAt, "time": text, "players": players, "sameTime": sameTime, "enabled": draft.Enabled}, err)
+		return
 	}
 	render(w, r, http.StatusOK, views.SchedulePreview(input.Enabled, text, players, sameTime))
 }

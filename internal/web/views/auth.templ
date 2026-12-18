@@ -10,7 +10,7 @@ type LoginForm struct {
 	SetupCodeNeeded bool
 	SetupCodeSet    bool
 	Username        string
-	Error    string
+	Error           string
 	// ConfirmationError marks a password mismatch.
 	ConfirmationError bool
 	Next              string
@@ -33,9 +33,12 @@ templ LoginPage(form LoginForm) {
 templ codePage(form LoginForm) {
 	@Document("Sign in · Ludock", "", nil, nil) {
 		<main class="login-page">
-			@LudockMark("login-mark")
+			<img class="login-world" src={ gameArt("") } alt="" width="124" height="109"/>
 			<form class="login-card" method="post" action="/login/code">
-				<h1 class="login-card__title">Enter your code</h1>
+				<h1 class="login-card__title">
+					@LudockMark("login-mark")
+					Enter your code
+				</h1>
 				<p class="login-card__description">
 					if form.PasswordSet {
 						Your new password is saved. To finish signing in, enter the 6-digit code from your authenticator app, or one of your recovery codes.
@@ -61,22 +64,19 @@ templ codePage(form LoginForm) {
 templ loginPage(form LoginForm) {
 	@Document(map[bool]string{true: "Set up Ludock", false: "Sign in · Ludock"}[form.Setup], "", nil, nil) {
 		<main class="login-page">
-			@LudockMark("login-mark")
+			<img class="login-world" src={ gameArt("") } alt="" width="124" height="109"/>
 			<form class="login-card" method="post" action={ templ.SafeURL(map[bool]string{true: "/setup", false: "/login"}[form.Setup]) }>
 				<h1 class="login-card__title">
+					@LudockMark("login-mark")
 					if form.Setup {
 						Set up Ludock
 					} else {
 						Sign in to Ludock
 					}
 				</h1>
-				<p class="login-card__description">
-					if form.Setup {
-						Create your administrator account to manage existing game servers.
-					} else {
-						Sign in with your Ludock account.
-					}
-				</p>
+				if form.Setup {
+					<p class="login-card__description">Create an administrator account. Ludock will look for your games in Docker.</p>
+				}
 				if form.Next != "" {
 					<input type="hidden" name="next" value={ form.Next }/>
 				}
@@ -132,10 +132,9 @@ templ loginPage(form LoginForm) {
 					}
 				</button>
 				if !form.Setup {
-					<p class="login-card__account-help">Need an account or a password reset? Ask the person who runs this Ludock panel.</p>
+					<p class="login-card__account-help">Need an invite or a new password? Ask the person who runs this panel.</p>
 				}
 			</form>
 		</main>
 	}
 }
-

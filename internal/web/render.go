@@ -69,6 +69,10 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, request *Request, 
 		return
 	}
 	public := publicError(err, logging.F("method", r.Method), logging.F("path", loggedPath(r)))
+	if isAPI(r) {
+		apiFailure(w, public)
+		return
+	}
 	retryAfter(w, public)
 	if public.Status == http.StatusUnauthorized {
 		s.loginRedirect(w, r)

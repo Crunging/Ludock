@@ -12,7 +12,6 @@ import (
 	"github.com/Crunging/Ludock/internal/authz"
 	"github.com/Crunging/Ludock/internal/db"
 	"github.com/Crunging/Ludock/internal/games"
-	"github.com/Crunging/Ludock/internal/jobs"
 	"github.com/Crunging/Ludock/internal/ops"
 	"github.com/Crunging/Ludock/internal/servers"
 	"github.com/Crunging/Ludock/internal/update"
@@ -58,6 +57,9 @@ func (s *Server) updatePanel(w http.ResponseWriter, r *http.Request, request *Re
 			return
 		}
 	}
+	if s.reply(w, r, updateReply(u), err) {
+		return
+	}
 	render(w, r, http.StatusOK, views.UpdatePanel(u))
 }
 
@@ -93,6 +95,9 @@ func (s *Server) checkImage(w http.ResponseWriter, r *http.Request, request *Req
 		}
 		u.ChecksOff = !s.App.Checks.Enabled(r.Context())
 	}
+	if s.reply(w, r, updateReply(u), nil) {
+		return
+	}
 	// A current image folds the update form away.
 	w.Header().Set("HX-Trigger", "image-checked")
 	render(w, r, http.StatusOK, views.ImageCheck(u))
@@ -110,61 +115,4 @@ func (s *Server) recheckAdminCapability(r *http.Request, request *Request, id st
 		return nil, err
 	}
 	return &current.User, nil
-}
-
-func (s *Server) queueUpdate(w http.ResponseWriter, r *http.Request, request *Request) {
-	id := r.PathValue("id")
-	createBackup := r.PostFormValue("createBackup") == "true"
-	forceRecreate := r.PostFormValue("forceRecreate") == "true"
-	skip := r.PostFormValue("skipBackupConfirmation")
-	capability := authz.ServerUpdate
-	if forceRecreate {
-		capability = authz.ServerRecreate
-	}
-	resolved, _ := s.confirmedServer(w, r, request, capability)
-	if resolved == nil {
-		return
-	}
-	if name := resolved.Container.DisplayName; !createBackup && skip != name {
-		if renamed(r, skip, name) {
-			noData := len(resolved.Container.FileRoots) == 0
-			render(w, r, http.StatusBadRequest, views.Renamed(name, "#skip-backup-confirmation", views.SkipBackupConfirmation(name, noData, false)))
-			return
-		}
-		s.fail(w, r, request, apperr.New("CONFIRMATION_REQUIRED", 400, "Type the server name to confirm skipping backup"))
-		return
-	}
-	// Refused before the image is pulled, which a form opened earlier or a
-	// forged request would otherwise wait through.
-	if problem := s.App.Backups.KnownProblem(id, resolved.Logical.BindingRevision, &resolved.Container); createBackup && problem != nil {
-		s.fail(w, r, request, problem)
-		return
-	}
-	if _, err := s.App.Updates.Check(r.Context(), resolved); err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	if _, err := s.recheckAdminCapability(r, request, id, capability); err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	// Checked again after the capability, so a session ended meanwhile
-	// records no confirmation.
-	current, err := s.App.Auth.Recheck(r.Context(), request.Principal)
-	if err != nil {
-		s.fail(w, r, request, err)
-		return
-	}
-	s.audit(r, request, "server.update.confirmed", id, map[string]any{"createBackup": createBackup, "forceRecreate": forceRecreate})
-	updateRequest := map[string]any{"createBackup": createBackup, "forceRecreate": forceRecreate}
-	input := map[string]any{"request": updateRequest}
-	if !createBackup {
-		updateRequest["skipBackupConfirmation"] = skip
-		input[jobs.ConfirmedInput] = true
-	}
-	// Players can join during the download, before the server stops.
-	if warnRequested(r, resolved.Container) {
-		input[jobs.WarnInput] = true
-	}
-	s.enqueue(w, r, request, resolved, &current.User, ops.KindUpdate, input)
 }

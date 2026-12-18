@@ -320,6 +320,9 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 		timezone := r.PostForm.Get("timezone")
 		if timezone == "" {
 			timezone = r.Header.Get("X-Ludock-Timezone")
+			if isAPI(r) {
+				timezone = r.URL.Query().Get("timezone")
+			}
 		}
 		if _, ok := schedtime.Location(timezone); !ok {
 			timezone = "UTC"
@@ -373,11 +376,27 @@ func (s *Server) checklistView(r *http.Request, request *Request) views.Checklis
 	return views.ChecklistView{Items: checklistItems(state)}
 }
 
+func (s *Server) checklistResult(w http.ResponseWriter, r *http.Request, request *Request, v views.ChecklistView) {
+	if !isAPI(r) {
+		s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
+		return
+	}
+	if err := s.recheckAdmin(r.Context(), request); err != nil {
+		s.fail(w, r, request, err)
+		return
+	}
+	if v.Error != "" {
+		s.fail(w, r, request, apperr.New("CHECKLIST_CHANGED", 409, strings.TrimSpace(v.Notice+" "+v.Error)))
+		return
+	}
+	s.reply(w, r, checklistReply(v), nil)
+}
+
 func (s *Server) checklistFragment(w http.ResponseWriter, r *http.Request, request *Request) {
 	v := s.checklistView(r, request)
 	v.KeepResult = true
 	// Reading Docker takes a moment; the account may have changed meanwhile.
-	s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
+	s.checklistResult(w, r, request, v)
 }
 
 // One click backs up each server once, even when clicked twice.
@@ -413,7 +432,7 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 	if len(targets) == 0 {
 		v := s.checklistView(r, request)
 		v.Error = "Backup plans changed. No schedules were added. Please review the current suggestions."
-		s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
+		s.checklistResult(w, r, request, v)
 		return
 	}
 	var scheduled []string
@@ -440,7 +459,7 @@ func (s *Server) scheduleNightlyBackups(w http.ResponseWriter, r *http.Request, 
 	if failure != nil {
 		v.Error = "Some backups couldn’t be scheduled: " + publicMessage(failure)
 	}
-	s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
+	s.checklistResult(w, r, request, v)
 }
 
 // enableRecovery turns on automatic restart for each server the
@@ -464,7 +483,7 @@ func (s *Server) enableRecovery(w http.ResponseWriter, r *http.Request, request 
 	if len(targets) == 0 {
 		v := s.checklistView(r, request)
 		v.Error = "The selected servers changed. Please review the current suggestions."
-		s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
+		s.checklistResult(w, r, request, v)
 		return
 	}
 	var enabled, changed []string
@@ -488,7 +507,7 @@ func (s *Server) enableRecovery(w http.ResponseWriter, r *http.Request, request 
 		v.Error = "Ludock couldn’t turn on automatic restart for " + views.NameList(changed) + ". Review the current suggestions."
 	}
 	w.Header().Set("HX-Trigger", "availability-changed")
-	s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
+	s.checklistResult(w, r, request, v)
 }
 
 func (s *Server) restoreChecklist(w http.ResponseWriter, r *http.Request, request *Request) {
@@ -503,6 +522,9 @@ func (s *Server) restoreChecklist(w http.ResponseWriter, r *http.Request, reques
 	})
 	if err != nil {
 		s.fail(w, r, request, authz.AdminMutationError(err))
+		return
+	}
+	if s.reply(w, r, nil, nil) {
 		return
 	}
 	s.renderAdmin(w, r, request, http.StatusOK, views.Alert("success", "Setup suggestions restored. Open Servers to see what’s left."))
@@ -544,5 +566,5 @@ func (s *Server) dismissChecklistItem(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 	v := s.checklistView(r, request)
-	s.renderAdmin(w, r, request, http.StatusOK, views.Checklist(v))
+	s.checklistResult(w, r, request, v)
 }
