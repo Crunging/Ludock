@@ -894,21 +894,16 @@ func TestSelfUpdateOrder(suite *testing.T) {
 			}
 			g.client.Stop(ctx, running.ID, nil)
 			g.client.Start(ctx, g.old)
-			old := g.process(g.old)
-			for deadline := time.Now().Add(3 * time.Second); policyOf(g.old) != "unless-stopped" && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-			}
-			if old == nil || policyOf(g.old) != "unless-stopped" || policyOf(running.ID) != "no" {
+			// Docker shows the policy before Ludock records who holds it.
+			// Let recovery finish before the owner changes it and restarts.
+			g.settle("ludock")
+			if policyOf(g.old) != "unless-stopped" || policyOf(running.ID) != "no" {
 				t.Fatalf("the old one has %q and the new one %q", policyOf(g.old), policyOf(running.ID))
 			}
-			// The owner then changes it by hand, as docker update does, and
-			// Ludock, started again, leaves it.
 			g.client.SetRestartPolicy(ctx, g.old, json.RawMessage(`{"Name":"no","MaximumRetryCount":0}`))
 			g.client.Stop(ctx, g.old, nil)
 			g.client.Start(ctx, g.old)
-			if old = g.process(g.old); old == nil {
-				t.Fatal("the old one didn't start again")
-			}
-			time.Sleep(200 * time.Millisecond)
+			old, _ := g.settle("ludock")
 			if policyOf(g.old) != "no" {
 				t.Errorf("a start changed the owner's policy to %q", policyOf(g.old))
 			}
@@ -937,10 +932,8 @@ func TestSelfUpdateOrder(suite *testing.T) {
 			g.fail["policy old"] = 500
 			g.mu.Unlock()
 			g.client.Start(ctx, g.old)
-			old := g.process(g.old)
-			for deadline := time.Now().Add(3 * time.Second); old != nil && !old.svc.Last(ctx).NoPolicy && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-			}
-			if old == nil || !old.svc.Last(ctx).NoPolicy {
+			old, _ := g.settle("ludock")
+			if !old.svc.Last(ctx).NoPolicy {
 				t.Fatal("the refused policy wasn't recorded")
 			}
 			g.engine.RemoveContainer(running.ID)
