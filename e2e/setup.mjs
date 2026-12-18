@@ -211,6 +211,8 @@ export function build(...extra) {
   };
 }
 
-export default function setup() {
-  if (!process.env.LUDOCK_E2E_BIN) return build("./e2e/parity/commands");
+export default function setup({ projects }) {
+  if (process.env.LUDOCK_E2E_BIN) return;
+  if (projects.some(project => project.name === "game-parity")) return build("./e2e/parity/commands");
+  return build();
 }

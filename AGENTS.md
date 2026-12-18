@@ -40,7 +40,8 @@ as plain tar without Ludock.
   already covered. Keep browser journeys for behavior users see. Tag those
   that invoke the CLI with `@cli`. In `e2e/`, `npm run test:smoke` runs
   the CLI and key browser checks. Run affected journeys for visible
-  changes and `npm test` for shared UI changes.
+  changes and `npm test` for shared UI changes. Run `npm run test:games`
+  separately to compare fake games with recorded real games.
 - Keep the smallest test that catches a real regression. Name tests after
   behavior, e.g. `TestRestoreSpacePerDisk`. Extend an existing journey or
   table first. Exercise visible behavior through the binary. Use Go for

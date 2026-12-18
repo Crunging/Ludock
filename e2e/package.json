@@ -5,7 +5,8 @@
   "description": "Command-line and browser journeys against the real Ludock binary and a fake Docker daemon.",
   "scripts": {
     "test": "node run.mjs",
-    "test:smoke": "node run.mjs --grep @smoke"
+    "test:smoke": "node run.mjs --grep @smoke",
+    "test:games": "playwright test -c parity.config.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

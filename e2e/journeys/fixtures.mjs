@@ -1,7 +1,7 @@
 // Shared journey helpers. Every page fails its test on uncaught script
 // errors; failed requests the journey expects are checked explicitly.
 import { randomBytes } from "node:crypto";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { test as base, expect } from "@playwright/test";
 import { admin, fake, freshStack } from "../setup.mjs";
@@ -32,17 +32,6 @@ function watch(page, problems) {
   return page;
 }
 
-function serverFixture(options) {
-  return async ({}, use) => {
-    const server = await addServer(options);
-    try {
-      await use(server);
-    } finally {
-      await server.remove();
-    }
-  };
-}
-
 export const test = base.extend({
   // The dashboard adds servers in beforeAll. Container journeys supply their own URL.
   _stack: [async ({}, use, info) => {
@@ -63,40 +52,17 @@ export const test = base.extend({
     await use(watch(page, problems));
     expect(problems, "browser errors").toEqual([]);
   },
-  ownServer: serverFixture(),
+  ownServer: async ({}, use) => {
+    const server = await addServer();
+    try {
+      await use(server);
+    } finally {
+      await server.remove();
+    }
+  },
   stoppedServer: async ({ ownServer }, use) => {
     await dockerAction(ownServer.container, "stop");
     await use(ownServer);
-  },
-  composeServer: serverFixture({ compose: true }),
-  otherServer: serverFixture(),
-  // A separate profile for journeys that exercise a member's controls.
-  member: async ({ session }, use) => {
-    await use(async (server, ...capabilities) => {
-      const username = "member-" + server.container;
-      const password = "member password one";
-      const { id } = await createMember(username, password);
-      const sharing = `/servers/${server.id}/sharing`;
-      const grant = async (...access) => {
-        const { items, bindingRevision } = await adminAPI(sharing);
-        const current = items.find(person => person.id === id);
-        const form = new URLSearchParams({ bindingRevision, level: "custom" });
-        if (current) {
-          for (const previous of current.capabilities) form.append("previous", previous);
-        } else {
-          form.set("person", id);
-        }
-        for (const name of access) form.append("capability", name);
-        await adminAPI(current ? sharing + "/" + id : sharing, form);
-      };
-      await grant(...capabilities);
-      const page = await session({ storageState: { cookies: [], origins: [] } });
-      const response = await page.request.post("/api/v1/login", {
-        headers: { Origin: process.env.LUDOCK_E2E_URL }, form: { username, password },
-      });
-      expect((await response.json()).id).toBe(id);
-      return { page, grant };
-    });
   },
   // session(options) opens another browser profile, such as a second user or
   // device, with the same checks as page.
@@ -168,29 +134,6 @@ export async function sendGameCommand(page, text) {
   await expect(command).toHaveValue("");
 }
 
-/**
- * Leaves a server as other files expect it: stopped through Ludock, so
- * monitoring stays quiet, with monitoring on at its default levels.
- */
-export async function restoreServer(name) {
-  const { items } = await adminAPI("/servers");
-  const { id, state, bindingRevision } = items.find(server => server.name === name);
-  if (state === "running" || state === "restarting") {
-    const job = await adminAPI(`/servers/${id}/stop`, { bindingRevision });
-    await expect.poll(async () => (await adminAPI("/activity/" + job.id)).status,
-      { timeout: 45_000 }).toBe("succeeded");
-  }
-  await adminAPI(`/servers/${id}/availability`, { enabled: true, graceSeconds: 120,
-    diskAlert: true, diskPercent: 90, memoryAlert: true, memoryPercent: 90, memoryMinutes: 5 });
-}
-
-/** Opens the server page's Monitoring settings, unless open, and returns them. */
-export async function monitoringSettings(page) {
-  const settings = page.locator("#monitoring-settings");
-  if (!(await settings.evaluate((details) => details.open))) await settings.locator("summary").click();
-  return settings;
-}
-
 // Check the panel's submission when the CLI or Go tests already cover the result.
 export async function submitTo(page, path, button) {
   const url = new URL(path, page.url()).href;
@@ -205,11 +148,6 @@ export async function submitTo(page, path, button) {
 export async function expectOperationSucceeded(page) {
   await expect(page).toHaveURL(/[?&]operation=/);
   await expect(page.locator("#selected-operation")).toContainText("Succeeded", { timeout: 45_000 });
-}
-
-export function dataSaves(folder) {
-  if (!existsSync(folder)) return [];
-  return readdirSync(folder).filter((name) => /^ludock-data-\d{8}-\d{6}\.tar$/.test(name));
 }
 
 export async function createBackup(page, name) {
@@ -242,13 +180,11 @@ export function dockerAction(container, action) {
  * for Ludock to find it. Returns its name in Ludock, its container's name,
  * its image, which no other server uses, its Ludock ID and data folder, and
  * remove(), which takes it out of Ludock and then Docker, so nothing waits on
- * it as missing. A journey that renames it sets its container and id.
+ * it as missing.
  */
-export async function addServer({ compose = false } = {}) {
-  const hex = randomBytes(4).toString("hex");
-  // A Compose server is called by its service, not its container.
-  const container = compose ? `worlds-mc-${hex}-1` : "mc-" + hex;
-  const name = compose ? "mc-" + hex : "Realm " + container;
+export async function addServer() {
+  const container = "mc-" + randomBytes(4).toString("hex");
+  const name = "Realm " + container;
   const data = join(process.env.LUDOCK_E2E_DIR, "docker", "data", container);
   const server = { name, container, image: "itzg/minecraft-server:" + container, id: undefined, data };
   const unmanage = () => expect(async () => {
@@ -264,7 +200,7 @@ export async function addServer({ compose = false } = {}) {
     rmSync(data, { recursive: true, force: true });
   };
   try {
-    await fake("/fake/game", { game: compose ? "minecraft-compose" : "minecraft", name: container });
+    await fake("/fake/game", { game: "minecraft", name: container });
     await expect.poll(async () => {
       const { items } = await adminAPI("/servers");
       server.id = items.find(row => row.name === name)?.id;
@@ -280,45 +216,4 @@ export async function addServer({ compose = false } = {}) {
 
 export function createMember(username, password) {
   return adminAPI("/users", { username, password, role: "member", access: "password" });
-}
-
-export async function createUser(page, username, password) {
-  await page.goto("/users");
-  const form = page.locator("#users form.settings-card");
-  await form.getByLabel("Username").fill(username);
-  await form.getByLabel("Set a password now").check();
-  await form.getByLabel("Initial password").fill(password);
-  await form.getByLabel("Account").selectOption("member");
-  await form.getByRole("button", { name: "Create user" }).click();
-  // Hashing the password is deliberately slow, and slower while other
-  // workers hash theirs.
-  await expect(page.locator("#users .alert--success")).toContainText(`Created ${username}.`, { timeout: 30_000 });
-}
-
-/**
- * Shares a server with an existing member from the server's Sharing tab, as
- * an administrator. access is a level such as "Can start it" or a list
- * of the Custom choices' labels, such as ["Start", "Read logs"].
- */
-export async function shareServer(page, server, username, access) {
-  await page.goto("/");
-  await page.getByRole("link", { name: server, exact: true }).click();
-  await page.locator(".section-tabs").getByRole("link", { name: "Sharing" }).click();
-  const sharing = page.locator("#sharing");
-  await expect(sharing).toBeVisible();
-  const existing = sharing.locator(".share-row", { has: page.getByText(username, { exact: true }) });
-  const form = (await existing.count()) ? existing.locator("form") : sharing.locator("form.share-form");
-  if (!(await existing.count())) await form.getByLabel("Person").selectOption({ label: username });
-  await chooseAccess(form, access);
-  await form.getByRole("button", { name: (await existing.count()) ? "Save" : "Share", exact: true }).click();
-  await expect(sharing.locator(".alert--success")).toBeVisible();
-}
-
-/** Chooses a level, or Custom with exactly the given choices, in a sharing form. */
-export async function chooseAccess(form, access) {
-  const level = form.locator('select[name="level"]');
-  if (typeof access === "string") return level.selectOption({ label: access });
-  await level.selectOption({ label: "Custom" });
-  for (const box of await form.locator('input[name="capability"]').all()) await box.uncheck();
-  for (const label of access) await form.getByLabel(label, { exact: true }).check();
 }

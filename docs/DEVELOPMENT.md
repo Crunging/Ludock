@@ -31,10 +31,14 @@ Docker. No npm install or browser is needed.
 
 For browser tests, run `npm ci` and `npx playwright install chromium` once
 in `e2e/`. Use `LUDOCK_E2E_CHROMIUM=/path/to/chrome` for an installed browser.
-The phone test needs full Chromium. In `e2e/`, run `npm run test:smoke` for
-the CLI suite alongside a small set of browser checks tagged `@smoke`.
-Run `npm test` for every journey, including the fake game comparisons.
-Both commands build the binaries once.
+The phone test needs full Chromium. From `e2e/`, choose the checks you need.
+
+- `npm test` runs the CLI suite and all panel journeys in parallel with one build.
+- `npm run test:smoke` runs the CLI suite and panel journeys tagged `@smoke`.
+- `npx playwright test` runs just the panel journeys.
+- `npm run test:games` compares fake games with the recorded
+  [real games](#parity). Some comparisons wait a full minute for players
+  to receive a warning. CI runs these in a separate job.
 
 Check shared behavior once. Use Go for permissions, failures and timing,
 and the CLI for workflows through the running application. In the browser,
@@ -48,7 +52,7 @@ From the repository root, narrow a run by test name.
 ```sh
 go test ./internal/jobs -run TestRestore
 node --test --test-name-pattern='schedule' e2e/cli.test.mjs
-(cd e2e && npx playwright test journeys/files.spec.mjs -g 'large folder')
+(cd e2e && npx playwright test journeys/files.spec.mjs -g 'Unpack')
 ```
 
 Run `node scripts/test-go.mjs origin/main` for affected Go packages with
@@ -66,16 +70,14 @@ files. Retries start a fresh worker and stack. Use
 [fixtures](../e2e/journeys/fixtures.mjs) to leave shared servers ready for
 the next file.
 
-- Prefer `ownServer` for mutations. Derive new account names from its
-  container. Use `stoppedServer` when only backup contents matter.
-  Use `const { page: friend } = await member(ownServer, "files.read")`
-  for a friend's page when account setup and sharing are incidental.
-  Use `restoreServer` when changing a shared server. First-run
-  cases can use `freshStack` from [setup.mjs](../e2e/setup.mjs).
+- Prefer `ownServer` for mutations. Use `stoppedServer` when only backup
+  contents matter. Use `session()` for another user and
+  `page.context().newPage()` for another tab. First-run cases can use
+  `freshStack` from [setup.mjs](../e2e/setup.mjs).
 - Enable parallel mode only for independent journeys. Use `--workers=1`
   to reproduce shared state. A flaky retry still fails CI.
-- Keep tests waiting for real timers in `journeys/slow/`. A start through
-  Ludock resets the quiet time left by an earlier stop.
+- For periodic work, prefer a Go test with a controlled clock. A CLI test
+  can use its stack's `restart()` to run work that is due at startup.
 - Set `LUDOCK_E2E_LOGS=1` to see process output or `LUDOCK_E2E_KEEP=1` to
   keep test data. Allow 8 GiB free in the temporary directory or
   `~/.cache/ludock-e2e`. `LUDOCK_E2E_PORT` sets the first port if needed.
@@ -112,7 +114,7 @@ Omit the game ID for all worlds. Copy finished WebP files to
   `real-game-<game>` artifact. Review the diff and require a final
   `recording: complete` before copying the entire recording into
   `e2e/parity/traces/<game>.trace`. Fix the fake and rerun, for example
-  `(cd e2e && npx playwright test --project game-parity -g 'terraria$' --workers=1)`.
+  `(cd e2e && npm run test:games -- -g 'terraria$' --workers=1)`.
   For a partial recording, fix the failing step and repeat the real run.
 - **Alerts.** [The delivery workflow](../.github/workflows/alerts.yaml)
   uses local receivers. Discord and Telegram are checked by request shape.

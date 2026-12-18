@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, describe, test } from "node:test";
 import { cli } from "./cli.mjs";
+import { observe } from "./parity/observe.mjs";
 import { admin, build, fake, freshStack } from "./setup.mjs";
 
 if (!process.env.LUDOCK_E2E_BIN) after(build());
@@ -23,6 +24,13 @@ async function instance(t) {
   await ludock(["login", admin.username, "--password-stdin"], admin.password + "\n");
   const docker = (path, query) => fake(path, query, env.LUDOCK_E2E_SOCKET);
   return { ludock, docker, env, restart, dir: env.LUDOCK_E2E_DIR };
+}
+
+async function webhook(t, receive) {
+  const hook = createServer(receive).listen(0, "127.0.0.1");
+  t.after(() => hook.close());
+  await once(hook, "listening");
+  return "http://127.0.0.1:" + hook.address().port + "/alerts";
 }
 
 async function game(t, gameName, port) {
@@ -123,15 +131,12 @@ describe("Ludock against fake Docker", { concurrency: 4 }, () => {
   test("an opted-in webhook gets the change in players since the last count", async t => {
     const { ludock } = await instance(t);
     const messages = [];
-    const hook = createServer(async (request, response) => {
+    const url = await webhook(t, async (request, response) => {
       let body = "";
       for await (const chunk of request) body += chunk;
       messages.push(JSON.parse(body));
       response.writeHead(204).end();
-    }).listen(0, "127.0.0.1");
-    t.after(() => hook.close());
-    await once(hook, "listening");
-    const url = "http://127.0.0.1:" + hook.address().port + "/alerts";
+    });
     await ludock(["notifications", "configure", "webhook", "--enabled", "true", "--alert", "players", "--url-stdin", "--yes"], url + "\n");
     const settings = await ludock(["notifications", "show", "webhook"]);
     assert.deepEqual(settings.alerts, ["players"]);
@@ -142,12 +147,34 @@ describe("Ludock against fake Docker", { concurrency: 4 }, () => {
     await t.waitFor(() => assert.ok(messages.some(m => m.alert === "players" && m.message === "Survival: Alex joined. 2 online.")), wait);
   });
 
-  test("setup closes after the first administrator", async t => {
-    const { env, stop } = await freshStack(index++, { open: true });
+  test("retrying a failed webhook delivers it once and clears the warning", async t => {
+    const { ludock } = await instance(t);
+    let attempts = 0;
+    const url = await webhook(t, (request, response) => {
+      request.resume();
+      response.writeHead(++attempts === 1 ? 503 : 204).end();
+    });
+    await ludock(["notifications", "configure", "webhook", "--enabled", "true", "--url-stdin", "--yes"], url + "\n");
+    const { id } = await ludock(["notifications", "test", "webhook"]);
+    const result = () => ludock(["notifications", "result", "webhook", id]);
+    const warned = async () => (await ludock(["attention"])).items.some(item => item.destination === "webhook");
+    await t.waitFor(async () => assert.equal((await result()).retryable, true), wait);
+    assert.equal(await warned(), true);
+    await ludock(["notifications", "retry", id]);
+    await t.waitFor(async () => assert.equal((await result()).state, "delivered"), wait);
+    assert.equal(await warned(), false);
+    assert.equal(attempts, 2);
+  });
+
+  test("setup picks up the mounted copy folder and closes after the first administrator", async t => {
+    const { env, stop } = await freshStack(index++, { open: true, found: true });
     t.after(stop);
     const ludock = cli(env);
     const owner = await ludock(["setup", admin.username, "--password-stdin"], admin.password + "\n");
     assert.equal(owner.role, "admin");
+    const storage = await ludock(["settings", "storage"]);
+    assert.equal(storage.copyFound, true);
+    assert.equal(storage.copyTo, join(env.LUDOCK_E2E_DIR, "found"));
     // Submit the old form directly. The CLI checks setup status before it posts.
     const password = "another long password";
     const response = await fetch(env.LUDOCK_E2E_URL + "/setup", {
@@ -155,6 +182,18 @@ describe("Ludock against fake Docker", { concurrency: 4 }, () => {
     });
     assert.equal(response.status, 409);
     assert.deepEqual((await ludock(["users", "list"])).items.map(user => user.username), [admin.username]);
+  });
+
+  test("a password change keeps the current session and signs out the other one", async t => {
+    const { ludock, env } = await instance(t);
+    const other = cli(env, "other");
+    const login = ["login", admin.username, "--password-stdin"];
+    await other(login, admin.password + "\n");
+    const password = "a new password on this device\n";
+    await ludock(["account", "password", "--current-stdin", "--password-stdin"], admin.password + "\n" + password);
+    assert.equal((await ludock(["account", "show"])).sessions.length, 1);
+    await assert.rejects(other(["account", "show"]), refused("AUTH_REQUIRED"));
+    await other(login, password);
   });
 
   test("a friend's permissions change independently for each server", async t => {
@@ -232,6 +271,21 @@ describe("Ludock against fake Docker", { concurrency: 4 }, () => {
     assert.deepEqual((await ludock(["attention"])).items, []);
   });
 
+  test("a game change pauses a friend's share and schedule until confirmed", async t => {
+    const { ludock, docker, env } = await instance(t);
+    const friend = await invite(env, ludock, "enshrouded", "--capability", "server.restart", "--capability", "schedules.manage");
+    const schedule = await friend(["schedules", "create", "enshrouded", "restart", "--time", "07:15", "--yes"]);
+    const show = ["schedules", "show", "enshrouded", schedule.id];
+    await docker("/fake/recreate", { container: "enshrouded", label: "ludock.game=valheim" });
+    await t.waitFor(async () => assert.equal((await ludock(["sharing", "list", "enshrouded"])).paused, true), wait);
+    const shared = await friend(["servers", "list"]);
+    assert.deepEqual(shared.items, []);
+    assert.deepEqual(shared.paused, ["enshrouded is paused until an administrator confirms a change to it."]);
+    assert.equal((await ludock(show)).nextRunAt, 0);
+    await ludock(["servers", "confirm-change", "enshrouded", "--yes"]);
+    assert.ok((await friend(show)).nextRunAt > 0);
+  });
+
   test("returning an administrator to member does not bring back old grants", async t => {
     const { ludock, env } = await instance(t);
     const friend = await invite(env, ludock, "valheim", "--level", "full");
@@ -241,6 +295,45 @@ describe("Ludock against fake Docker", { concurrency: 4 }, () => {
     await ludock(["users", "access", "friend", "--role", "member", "--yes"]);
     assert.equal((await friend(["account", "show"])).role, "member");
     assert.deepEqual((await friend(["servers", "list"])).items, []);
+  });
+
+  test("verbose logging starts and stops without restarting Ludock", async t => {
+    const { ludock, dir } = await instance(t);
+    const log = () => readFileSync(join(dir, "ludock.log"), "utf8");
+    assert.doesNotMatch(log(), /HTTP request completed/);
+    await ludock(["settings", "logging", "true"]);
+    assert.equal((await ludock(["settings", "show"])).logging.verbose, true);
+    const reads = () => log().match(/HTTP request completed.*"\/api\/v1\/settings"/g)?.length ?? 0;
+    await t.waitFor(() => assert.equal(reads(), 1), wait);
+    await ludock(["settings", "logging", "false"]);
+    assert.equal((await ludock(["settings", "show"])).logging.verbose, false);
+    assert.equal(reads(), 1);
+  });
+
+  test("a stopped server's full disk still needs attention", async t => {
+    const { dir, docker, ludock, restart } = await instance(t);
+    const path = join(dir, "docker", "data", "valheim");
+    const GiB = 1024 ** 3;
+    await docker("/fake/disk", { path, used: 95 * GiB, available: 5 * GiB });
+    await ludock(["servers", "monitor", "valheim", "--disk-percent", "91"]);
+    // Startup takes the next measurement without waiting for the periodic check.
+    await restart();
+    await t.waitFor(async () => {
+      const { items } = await ludock(["attention"]);
+      assert.ok(items.some(item => item.server === "valheim" && item.path === path && item.percent === 95));
+    }, wait);
+  });
+
+  test("a failed start in Needs attention points to the same failure in Activity", async t => {
+    const { ludock, env, docker } = await instance(t);
+    // Only fail the game, never a helper started for a player count.
+    const id = await observe(env.LUDOCK_E2E_SOCKET, "valheim").id();
+    await docker("/fake/fault", { match: "^POST .*/containers/" + id + "/start$", status: "500", count: "1" });
+    await assert.rejects(ludock(["servers", "start", "valheim", "--wait"]), refused("OPERATION_FAILED"));
+    const [failure] = (await ludock(["activity", "list", "--server", "valheim", "--status", "failed"])).items;
+    assert.equal(failure.kind, "start");
+    assert.match(failure.problem, /Docker reported an error/);
+    assert.ok((await ludock(["attention"])).items.some(item => item.operationId === failure.id));
   });
 
   test("an outside pull preserves the configured tag and updating leaves a stopped server stopped", async t => {
@@ -348,13 +441,22 @@ describe("Ludock against fake Docker", { concurrency: 4 }, () => {
     writeFileSync(level, "changed");
     const check = await ludock(["backups", "check", "valheim", id, "--wait"]);
     assert.equal(check.result.checkedCopyId, id);
+    const { coverage } = await ludock(["settings", "storage"]);
+    assert.equal(coverage.items.find(row => row.backupId === id).check.id, check.id);
     const output = join(dir, "download");
     const [backup] = (await ludock(["backups", "list", "valheim"])).items;
+    assert.equal(backup.check.id, check.id);
     await ludock(["backups", "download", "valheim", id, output, "--copy", "--root", backup.roots[0].id, "--path", "level.dat"]);
     assert.equal(readFileSync(output, "utf8"), "saved");
     const restore = await ludock(["backups", "restore", "valheim", id, "--confirm", "valheim", "--yes", "--wait"]);
     assert.equal(restore.result.restoredFromCopy, true);
     assert.equal(readFileSync(level, "utf8"), "saved");
+
+    // A later failed check must supersede the one that found the usable copy.
+    writeFileSync(copy, bytes);
+    await assert.rejects(ludock(["backups", "check", "valheim", id, "--wait"]), refused("OPERATION_FAILED"));
+    const { items } = await ludock(["backups", "list", "valheim"]);
+    assert.equal(items.find(row => row.id === id).check.status, "failed");
     await ludock(["backups", "delete", "valheim", id, "--yes"]);
     await t.waitFor(() => assert.ok(!existsSync(original) && !existsSync(copy)), wait);
   });

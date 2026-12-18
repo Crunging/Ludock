@@ -186,17 +186,19 @@ jobs:
       - *setup-go
       - if: matrix.project
         run: ../scripts/background.sh wait install
-      - if: matrix.project
+      - if: matrix.project == 'panel'
         run: >-
           ${{ matrix.cli && 'npm test --' || 'npx playwright test' }}
-          --project=${{ matrix.project }} --shard=${{ matrix.shard }} --workers=${{ matrix.workers }} ${{ matrix.grep }}
+          --workers=${{ matrix.workers }} ${{ matrix.grep }}
+      - if: matrix.project == 'game-parity'
+        run: npm run test:games -- --workers=${{ matrix.workers }}
       - if: ${{ !matrix.project }}
         run: node --test cli.test.mjs
       # Go marks the build results it uses, so dropping the rest keeps the
       # cache the size of one build instead of growing with every save.
-      - if: github.event_name == 'push' && matrix.part == 'quick 1/2'
+      - if: github.event_name == 'push' && matrix.project == 'panel'
         run: find ~/.cache/go-build -type f -mmin +90 -delete
-      - if: github.event_name == 'push' && matrix.part == 'quick 1/2'
+      - if: github.event_name == 'push' && matrix.project == 'panel'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

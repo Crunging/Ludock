@@ -17,7 +17,7 @@ const playwright = [fileURLToPath(import.meta.resolve("@playwright/test/cli")), 
 if (args.some(arg => ["--list", "--help", "-h", "--config", "-c"].includes(arg) || arg.startsWith("--config="))) {
   await run(playwright);
 } else {
-  const cleanup = build("./e2e/parity/commands");
+  const cleanup = build();
   try {
     await Promise.all([
       run(["--test", "cli.test.mjs"], { ...process.env, LUDOCK_E2E_PORT: "" }),

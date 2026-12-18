@@ -2,26 +2,15 @@
 import { availableParallelism, freemem } from "node:os";
 import { defineConfig } from "@playwright/test";
 
-// A worker takes about 600 MB with its browser and servers, and a machine
-// that runs out of memory stalls every journey at once, so a run takes
-// workers for at most half the memory free when it starts, from two to nine,
-// leaving the rest to whatever else runs. CI runs each project in jobs of
-// its own and sets --workers there.
-const workers = Math.max(2, Math.min(9, Math.floor(freemem() / 2 / (600 * 1024 ** 2))));
-const share = (count) => (process.env.CI ? {} : { workers: count });
+// Each stack and browser takes about 600 MiB. Leave half the free memory
+// for the CLI suite and other work. CI sets --workers for each job.
+const room = Math.floor(freemem() / 2 / (600 * 1024 ** 2));
+const workers = Math.max(2, Math.min(room, 6, Math.max(3, availableParallelism())));
 
 export default defineConfig({
+  name: "panel",
   testDir: "journeys",
-  fullyParallel: false,
   workers,
-  projects: [
-    // Two games give players a full minute's warning. Start them first
-    // so other tests can run during the countdowns.
-    { name: "game-parity", testDir: "parity", fullyParallel: true, ...share(3) },
-    // Monitoring, scheduling and update checks mostly wait on Ludock's timers.
-    { name: "slow", testMatch: "slow/*.spec.mjs", ...share(6) },
-    { name: "quick", testIgnore: "slow/**", ...share(Math.max(3, Math.min(6, availableParallelism()))) },
-  ],
   // A retry shows whether a failure is flaky, but a flaky journey still fails.
   retries: process.env.CI ? 1 : 0,
   failOnFlakyTests: !!process.env.CI,
@@ -29,7 +18,7 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   globalSetup: "./setup.mjs",
-  outputDir: "test-results",
+  outputDir: "test-results/panel",
   use: {
     viewport: { width: 1280, height: 860 },
     trace: "retain-on-failure",
