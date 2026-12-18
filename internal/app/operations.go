@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"slices"
 
 	"github.com/Crunging/Ludock/internal/apperr"
@@ -24,6 +27,21 @@ type Operation struct {
 	BackupID, Root, Item                       string
 	DataMoved, ForceRecreate                   bool
 	Confirmation                               string
+}
+
+func (o Operation) options(actor string) ops.EnqueueOptions {
+	input := map[string]any{}
+	opts := ops.EnqueueOptions{ServerID: o.ServerID, ActorID: actor, Kind: o.Kind, IdempotencyKey: o.RequestKey, Input: input}
+	if o.RequestKey != "" {
+		// The client observes these again on retry, often after the first
+		// request has stopped or replaced the game.
+		o.ExpectedStopped, o.BindingRevision = false, 0
+		o.RequestKey = ""
+		data, _ := json.Marshal(o)
+		sum := sha256.Sum256(data)
+		input[ops.RequestHash] = hex.EncodeToString(sum[:])
+	}
+	return opts
 }
 
 // Submitted keeps the target that was actually checked, even on a stale
@@ -73,18 +91,24 @@ func (o Operation) capability() authz.Capability {
 func (a *App) Submit(ctx context.Context, actor *auth.Principal, client auth.Client, o Operation) (Submitted, error) {
 	var result Submitted
 	id := o.ServerID
+	opts := o.options(actor.User.ID)
+	input := opts.Input
 	// Checking a saved archive still works after its container disappears.
 	if o.Kind == ops.KindBackupCheck {
 		logical, err := a.Authz.Assert(ctx, &actor.User, id, authz.BackupsRead)
 		if err != nil {
 			return result, err
 		}
+		if result.Job, err = opts.Previous(ctx, a.DB); result.Job != nil || err != nil {
+			return result, err
+		}
 		backup, err := a.Backups.Get(ctx, id, o.BackupID)
 		if err != nil {
 			return result, err
 		}
-		input := map[string]any{"backupId": backup.ID, "backupCreatedAt": backup.CreatedAt}
-		result.Job, err = a.enqueue(ctx, actor, o, logical.BindingRevision, input)
+		input["backupId"], input["backupCreatedAt"] = backup.ID, backup.CreatedAt
+		opts.BindingRevision = logical.BindingRevision
+		result.Job, err = a.enqueue(ctx, actor, opts)
 		return result, err
 	}
 	capability := o.capability()
@@ -97,6 +121,14 @@ func (a *App) Submit(ctx context.Context, actor *auth.Principal, client auth.Cli
 	}
 	c := resolved.Container
 	result.Name, result.NoData = c.DisplayName, len(c.FileRoots) == 0
+	if o.Kind == ops.KindRestart && o.CreateBackup {
+		if _, err = a.Authz.Assert(ctx, user, id, authz.BackupsCreate); err != nil {
+			return result, err
+		}
+	}
+	if result.Job, err = opts.Previous(ctx, a.DB); result.Job != nil || err != nil {
+		return result, err
+	}
 	if err = c.Refusal(o.Kind); err != nil {
 		return result, err
 	}
@@ -107,16 +139,12 @@ func (a *App) Submit(ctx context.Context, actor *auth.Principal, client auth.Cli
 	if o.ExpectedStopped && c.State == "running" && !a.Servers.Restarting(ctx, id, c) {
 		return result, apperr.New("SERVER_STARTED", 409, "The server is running now. Confirm again if you’re ready to disconnect anyone playing.")
 	}
-	input := map[string]any{}
 	if (o.WarnPlayers || o.Kind == ops.KindUndoRestore) && c.State == "running" && jobs.CanWarn(c) && o.Kind != ops.KindStart {
 		input[jobs.WarnInput] = true
 	}
 	switch o.Kind {
 	case ops.KindRestart:
 		if o.CreateBackup {
-			if _, err = a.Authz.Assert(ctx, user, id, authz.BackupsCreate); err != nil {
-				return result, err
-			}
 			if err = jobs.AssertRunningForBackupRestart(c.State); err != nil {
 				return result, err
 			}
@@ -160,7 +188,8 @@ func (a *App) Submit(ctx context.Context, actor *auth.Principal, client auth.Cli
 		}
 		input["request"] = update
 	}
-	result.Job, err = a.enqueue(ctx, actor, o, resolved.Logical.BindingRevision, input)
+	opts.BindingRevision = resolved.Logical.BindingRevision
+	result.Job, err = a.enqueue(ctx, actor, opts)
 	return result, err
 }
 
@@ -202,18 +231,17 @@ func (a *App) restoreInput(ctx context.Context, resolved *servers.Context, o Ope
 	return nil
 }
 
-func (a *App) enqueue(ctx context.Context, actor *auth.Principal, o Operation, revision int64, input map[string]any) (*ops.Job, error) {
-	options := ops.EnqueueOptions{ServerID: o.ServerID, ActorID: actor.User.ID, Kind: o.Kind, BindingRevision: revision, Input: input, IdempotencyKey: o.RequestKey}
+func (a *App) enqueue(ctx context.Context, actor *auth.Principal, o ops.EnqueueOptions) (*ops.Job, error) {
 	// Check the exact session in the insert transaction. Once accepted,
 	// the runner owns the operation, even if the caller disconnects.
-	caps := jobs.StartCapabilities(&ops.Job{Kind: o.Kind, Input: input})
+	caps := jobs.StartCapabilities(&ops.Job{Kind: o.Kind, Input: o.Input})
 	var job *ops.Job
 	write := func(tx *sql.Tx) error {
 		if err := a.Authz.AssertIn(ctx, tx, actor.User.ID, actor.TokenHash, o.ServerID, caps...); err != nil {
 			return err
 		}
 		var err error
-		job, err = a.Runner.Enqueue(ctx, tx, options)
+		job, err = a.Runner.Enqueue(ctx, tx, o)
 		return err
 	}
 	var err error

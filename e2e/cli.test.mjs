@@ -477,6 +477,16 @@ describe("Ludock against fake Docker", { concurrency: 4 }, () => {
     assert.ok(existsSync(join(folder + ".away", backupId + ".tar")));
   });
 
+  test("retrying a stop after the game stopped keeps its original warning choice", async t => {
+    const { ludock } = await instance(t);
+    const stop = ["servers", "stop", "Survival", "--yes", "--key", "shutdown"];
+    const job = await ludock([...stop, "--warn", "--wait"]);
+    assert.equal(job.status, "succeeded");
+    assert.equal(job.result.warnSkipped, true);
+    assert.equal((await ludock([...stop, "--warn"])).id, job.id);
+    await assert.rejects(ludock(stop), refused("IDEMPOTENCY_CONFLICT"));
+  });
+
   test("retrying a backup by name still restores the original files", async t => {
     const { dir, ludock } = await instance(t);
     const { id } = await ludock(["servers", "show", "valheim"]);

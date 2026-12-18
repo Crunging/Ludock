@@ -455,6 +455,52 @@ type EnqueueOptions struct {
 	IdempotencyKey string
 }
 
+// RequestHash identifies the caller's choices when some execution inputs
+// depend on the state of the server at submission time.
+const RequestHash = "requestHash"
+
+func (o EnqueueOptions) requestKey() any {
+	if o.IdempotencyKey == "" {
+		return nil
+	}
+	sum := sha256.Sum256([]byte(o.ActorID + ":" + o.ServerID + ":" + o.Kind + ":" + o.IdempotencyKey))
+	return hex.EncodeToString(sum[:])
+}
+
+func (o EnqueueOptions) inputJSON() string {
+	if o.Input == nil {
+		return "{}"
+	}
+	data, _ := json.Marshal(o.Input)
+	return string(data)
+}
+
+// Previous finds an authorized caller's job before the server's new state
+// can change the decision. Enqueue checks again inside the transaction.
+func (o EnqueueOptions) Previous(ctx context.Context, q db.RowQueryer) (*Job, error) {
+	if o.IdempotencyKey == "" {
+		return nil, nil
+	}
+	prior, err := scan(q.QueryRowContext(ctx, "SELECT "+columns+" FROM operations WHERE request_key = ?", o.requestKey()))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	job, err := prior.job()
+	if err != nil {
+		return nil, err
+	}
+	if hash, ok := o.Input[RequestHash].(string); ok && job.Input[RequestHash] == hash {
+		return job, nil
+	}
+	if prior.input == o.inputJSON() {
+		return job, nil
+	}
+	return nil, apperr.New("IDEMPOTENCY_CONFLICT", 409, "This request key was used for different operation settings")
+}
+
 var errConflict = apperr.New("OPERATION_CONFLICT", 409, "Something else is already running on this server. Wait for it to finish.")
 
 // Enqueue saves an operation and wakes the runner. tx, when non-nil, makes
@@ -478,26 +524,8 @@ func (r *Runner) Enqueue(ctx context.Context, tx *sql.Tx, options EnqueueOptions
 		r.Wake()
 		return job, nil
 	}
-	if options.Input == nil {
-		options.Input = map[string]any{}
-	}
-	encodedInput, _ := json.Marshal(options.Input)
-	input := string(encodedInput)
-	var key any
-	if options.IdempotencyKey != "" {
-		sum := sha256.Sum256([]byte(options.ActorID + ":" + options.ServerID + ":" + options.Kind + ":" + options.IdempotencyKey))
-		hexKey := hex.EncodeToString(sum[:])
-		key = hexKey
-		prior, err := scan(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM operations WHERE request_key = ?", hexKey))
-		if err == nil {
-			if prior.input != input {
-				return nil, apperr.New("IDEMPOTENCY_CONFLICT", 409, "This request key was used for different operation settings")
-			}
-			return prior.job()
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
+	if prior, err := options.Previous(ctx, tx); prior != nil || err != nil {
+		return prior, err
 	}
 	// Work queued while Ludock updates itself would be forgotten by putting
 	// the old version back, which restores the data as it was before.
@@ -515,8 +543,8 @@ func (r *Runner) Enqueue(ctx context.Context, tx *sql.Tx, options EnqueueOptions
 	id := identity.NewUUID()
 	now := db.Now()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO operations (id,server_id,actor_id,kind,status,phase,input_json,binding_revision,request_key,created_at,updated_at)
-    VALUES (?,?,?,?,'queued','queued',?,?,?,?,?)`, id, options.ServerID, options.ActorID, options.Kind, input,
-		options.BindingRevision, key, now, now); err != nil {
+    VALUES (?,?,?,?,'queued','queued',?,?,?,?,?)`, id, options.ServerID, options.ActorID, options.Kind, options.inputJSON(),
+		options.BindingRevision, options.requestKey(), now, now); err != nil {
 		return nil, err
 	}
 	entry := db.AuditEntry{UserID: options.ActorID, Action: "server." + options.Kind + ".queued",
