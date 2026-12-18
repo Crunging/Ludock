@@ -355,6 +355,8 @@ func getServer(ctx context.Context, q db.Queryer, id string) (*Server, error) {
 	return server, err
 }
 
+var ErrBindingUnavailable = bindingError("SERVER_BINDING_UNAVAILABLE", "Ludock can’t find this server in Docker right now", 409)
+
 // ResolveBinding returns the server only while exactly one container is
 // bound to it. expectedRevision < 0 skips the revision check. Paused sharing
 // is checked by authz, per user.
@@ -371,7 +373,7 @@ func resolveBinding(ctx context.Context, q db.Queryer, id string, expectedRevisi
 		return nil, bindingError("SERVER_NOT_FOUND", "Server not found", 404)
 	}
 	if server.Status != StatusActive || server.ContainerID == "" {
-		return nil, bindingError("SERVER_BINDING_UNAVAILABLE", "Ludock can’t find this server in Docker right now", 409)
+		return nil, ErrBindingUnavailable
 	}
 	if expectedRevision >= 0 && server.BindingRevision != expectedRevision {
 		return nil, bindingError("SERVER_BINDING_CHANGED", "The server changed in Docker; reload and try again", 409)
