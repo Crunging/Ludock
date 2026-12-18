@@ -164,10 +164,12 @@ export async function record({ page, line, observer, ready, bot, commandsBin, fi
       // The fakes finish logging a command before the next list reply.
       // Real games can answer later, e.g. after a Vintage Story account lookup.
       await terminal.send(recipe.players, listFromLog);
+      // Vintage Story sometimes echoes the name separately from /kick.
+      const echo = s => s.endsWith(cmd) || (cmd === recipe.kick && s === target);
       let result = [];
       const readReply = async () => {
         result = plain(await observer.logs(since)).split("\n").map(s => normalize(s).replace(/^:\s*/, ""))
-          .filter(s => !s.endsWith(cmd) && (s.includes(target) || /no targets|unknown command|no such player|not found|not online/i.test(s)));
+          .filter(s => !echo(s) && (s.includes(target) || /no targets|unknown command|no such player|not found|not online/i.test(s)));
         return result.length;
       };
       if (synchronousReplies) await readReply();
