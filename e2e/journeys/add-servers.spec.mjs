@@ -1,4 +1,4 @@
-import { test, expect, signIn, createUser, serverRow, openServer, shareServer, dockerAction, fake } from "./fixtures.mjs";
+import { test, expect, signIn, createMember, serverRow, openServer, shareServer, dockerAction, fake } from "./fixtures.mjs";
 import { freshStack } from "../setup.mjs";
 
 // The fake daemon runs "satisfactory" on an image Ludock doesn't recognize,
@@ -39,7 +39,7 @@ async function friendWithSatisfactory(page) {
   await runningSatisfactory(page);
   await page.goto("/users");
   if (await page.locator(".user-row", { hasText: "friend1" }).count()) return;
-  await createUser(page, "friend1", "friend password one");
+  await createMember("friend1", "friend password one");
   await shareServer(page, "satisfactory", "friend1", "Can see it");
 }
 
@@ -123,7 +123,7 @@ test("a container its owner labeled ludock.enable: \"false\" can't be added", as
 test("a non-administrator sees no containers and can't add or remove servers", async ({ session }) => {
   const admin = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
   await runningSatisfactory(admin);
-  await createUser(admin, "friend1", "friend password one");
+  await createMember("friend1", "friend password one");
   const friend = await session();
   await signIn(friend, "friend1", "friend password one");
   await expect(friend.getByText("No servers shared with you yet")).toBeVisible();
@@ -241,7 +241,7 @@ test.describe("a game its owner labeled in although it can control the host", ()
 
   test("is managed, and its Sharing tab warns what sharing hands over", async ({ session }) => {
     const page = await session({ baseURL: stack.env.LUDOCK_E2E_URL, storageState: stack.env.LUDOCK_E2E_ADMIN_STATE });
-    await fake("/fake/recreate", { container: "factorio", label: "ludock.enable=true" }, stack.env.LUDOCK_E2E_DIR);
+    await fake("/fake/recreate", { container: "factorio", label: "ludock.enable=true" }, stack.env.LUDOCK_E2E_SOCKET);
     await page.goto("/");
     await expect(serverRow(page, "factorio")).toContainText("Factorio");
     await openServer(page, "factorio");

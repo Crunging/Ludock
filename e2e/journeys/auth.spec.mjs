@@ -1,4 +1,4 @@
-import { test, expect, admin, signIn } from "./fixtures.mjs";
+import { test, expect, admin } from "./fixtures.mjs";
 
 test("signing in, returning to the requested page, and signing out", async ({ page }) => {
   await page.goto("/activity?status=failed");
@@ -19,14 +19,4 @@ test("signing in, returning to the requested page, and signing out", async ({ pa
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/");
   await expect(page).toHaveURL(/\/login/);
-});
-
-test("setup is closed once an administrator exists", async ({ page }) => {
-  await signIn(page, admin.username, admin.password);
-  await expect(page.getByRole("heading", { name: "Servers", exact: true })).toBeVisible();
-  const response = await page.request.post("/setup", {
-    form: { bootstrapCode: "e2e-setup-code-0123456789abcdef-0123", username: "second", password: "another long password", confirmation: "another long password" },
-    maxRedirects: 0,
-  });
-  expect(response.status()).toBeGreaterThanOrEqual(400);
 });

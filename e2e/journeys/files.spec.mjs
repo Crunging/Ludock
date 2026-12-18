@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, gzipSync } from "node:zlib";
-import { test, expect, asAdmin, serverRow, signIn, createUser, fake, shareServer, dockerAction } from "./fixtures.mjs";
+import { test, expect, asAdmin, serverRow, fake, dockerAction } from "./fixtures.mjs";
 
 asAdmin();
 // Journeys that change files have a server of their own.
@@ -350,17 +350,16 @@ test("the last sort chosen while a filter is loading applies", async ({ page }) 
 
 test("editing a text file in the browser and saving it", async ({ page, ownServer }) => {
   const properties = join(ownServer.data, "server.properties");
-  const original = readFileSync(properties);
-  const crlf = join(ownServer.data, "ops.cfg");
-  writeFileSync(crlf, "﻿op=alex\r\nlevel=4\r\n");
-  chmodSync(crlf, 0o640);
+  // The browser edits LF text, even when the game wrote a BOM and CRLF.
+  const original = Buffer.from("\ufeffop=alex\r\nlevel=4\r\n");
+  writeFileSync(properties, original);
   await openFiles(page, ownServer.name);
   await page.getByRole("button", { name: "server.properties", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Edit" }).click();
   await expect(dialog).toContainText("A running game may overwrite this file, or ignore the change until it restarts.");
   const editor = dialog.getByRole("textbox", { name: "Edit server.properties" });
-  await expect(editor).toHaveValue(original.toString("utf8"));
+  await expect(editor).toHaveValue("op=alex\nlevel=4\n");
   // Text over the limit is refused and stays in the editor to shorten.
   const long = "x".repeat(520 * 1024);
   await editor.fill(long);
@@ -373,19 +372,8 @@ test("editing a text file in the browser and saving it", async ({ page, ownServe
   await dialog.getByRole("button", { name: "Save" }).click();
   await expect(dialog.locator(".alert--success")).toHaveText("Saved “server.properties”.");
   await expect(dialog.locator("pre")).toContainText("motd=Edited in the browser");
-  expect(readFileSync(properties, "utf8")).toBe("\nmotd=Edited in the browser\nmax-players=5");
-  await dialog.getByRole("button", { name: "Close" }).click();
-
-  // A file with CRLF line endings and a byte order mark keeps both, and its mode.
-  await page.getByRole("button", { name: "Refresh" }).click();
-  await page.getByRole("button", { name: "ops.cfg", exact: true }).click();
-  await dialog.getByRole("button", { name: "Edit" }).click();
-  await expect(dialog.getByRole("textbox")).toHaveValue("op=alex\nlevel=4\n");
-  await dialog.getByRole("textbox").fill("op=alex\nlevel=2\n");
-  await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog.locator(".alert--success")).toBeVisible();
-  expect(readFileSync(crlf, "utf8")).toBe("﻿op=alex\r\nlevel=2\r\n");
-  expect(statSync(crlf).mode & 0o777).toBe(0o640);
+  const saved = "\ufeff\r\nmotd=Edited in the browser\r\nmax-players=5";
+  expect(readFileSync(properties, "utf8")).toBe(saved);
 
   // Cancel leaves the file as it was, and Save waits while it loads.
   await dialog.getByRole("button", { name: "Edit" }).click();
@@ -396,9 +384,9 @@ test("editing a text file in the browser and saving it", async ({ page, ownServe
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
   release();
-  await expect(dialog.locator("pre")).toContainText("level=2");
+  await expect(dialog.locator("pre")).toContainText("max-players=5");
   await page.unroute("**/fragments/files/**/preview?*");
-  expect(readFileSync(crlf, "utf8")).toBe("﻿op=alex\r\nlevel=2\r\n");
+  expect(readFileSync(properties, "utf8")).toBe(saved);
 });
 
 test("a save is refused when the file changed after the editor opened", async ({ page, ownServer }) => {
@@ -497,13 +485,8 @@ test("a save or upload whose result is lost is reported as unconfirmed, not fail
   }
 });
 
-test("file controls follow a member’s access", async ({ page, session, ownServer }) => {
-  const username = "viewer-" + ownServer.container;
-  await createUser(page, username, "file viewer password");
-  await shareServer(page, ownServer.name, username, ["Read and download files"]);
-
-  const viewer = await session({ storageState: { cookies: [], origins: [] } });
-  await signIn(viewer, username, "file viewer password");
+test("file controls follow a member’s access", async ({ member, ownServer }) => {
+  const { page: viewer, grant } = await member(ownServer, "files.read");
   await openFiles(viewer, ownServer.name);
   expect(await viewer.locator("#file-list").getAttribute("data-names")).toBeNull();
   await viewer.getByRole("button", { name: "server.properties", exact: true }).click();
@@ -537,7 +520,7 @@ test("file controls follow a member’s access", async ({ page, session, ownServ
   const readOnly = viewer.getByText("You can browse and download files, but not change them.");
   await viewer.getByRole("button", { name: "Actions for viewer-pack.zip" }).click();
   await viewer.getByRole("checkbox", { name: "Select server.properties" }).check();
-  await shareServer(page, ownServer.name, username, ["Read and download files", "Change files"]);
+  await grant("files.read", "files.write");
   await viewer.getByRole("button", { name: "Refresh" }).click();
   await expect(viewer.getByRole("button", { name: "Choose files" })).toBeEnabled();
   await expect(bar.getByRole("button", { name: "Move…" })).toBeEnabled();
@@ -546,7 +529,7 @@ test("file controls follow a member’s access", async ({ page, session, ownServ
   await expect(bar.getByRole("button", { name: "Move…" })).toBeDisabled();
   await expect(bar.getByRole("button", { name: "Download" })).toBeDisabled();
   await expect(bar.getByRole("button", { name: "Delete…" })).toBeEnabled();
-  await shareServer(page, ownServer.name, username, ["Read and download files"]);
+  await grant("files.read");
   await viewer.getByRole("button", { name: "Refresh" }).click();
   await expect(readOnly).toBeVisible();
   await expect(link).toHaveCount(0);

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { test, expect, signIn, createUser, serverRow, openServer, refreshOverview, shareServer, chooseAccess, dockerAction } from "./fixtures.mjs";
+import { test, expect, signIn, createMember, serverRow, openServer, refreshOverview, shareServer, chooseAccess, dockerAction } from "./fixtures.mjs";
 
 async function openSharing(page, server) {
   await openServer(page, server);
@@ -181,7 +181,7 @@ test("a friend can read logs on one server and only start another", async ({ ses
   // A retry runs on the same install, so the account is new each time.
   const name = "picky-" + randomBytes(3).toString("hex");
   const admin = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
-  await createUser(admin, name, "picky password one");
+  await createMember(name, "picky password one");
   await shareServer(admin, "Survival", name, ["Read logs"]);
   const row = shareRow(admin.locator("#sharing"), name);
   await expect(row.getByLabel(`Access for ${name}`)).toHaveValue("custom");
@@ -214,7 +214,7 @@ test("making someone an administrator and back starts them with nothing shared",
   // A retry runs on the same install, so the account is new each time.
   const name = "deputy-" + randomBytes(3).toString("hex");
   const admin = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
-  await createUser(admin, name, "deputy password one");
+  await createMember(name, "deputy password one");
   await shareServer(admin, "valheim", name, "Full access");
   await admin.goto("/users");
   const user = admin.locator(".user-row", { has: admin.getByText(name, { exact: true }) });

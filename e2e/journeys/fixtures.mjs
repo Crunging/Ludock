@@ -2,14 +2,14 @@
 // errors; failed requests the journey expects are checked explicitly.
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync, rmSync } from "node:fs";
-import { request } from "node:http";
 import { join } from "node:path";
-import { test as base, expect, request as playwrightRequest } from "@playwright/test";
-import { admin, freshStack } from "../setup.mjs";
+import { test as base, expect } from "@playwright/test";
+import { admin, fake, freshStack } from "../setup.mjs";
 
-export { admin, expect };
+export { admin, expect, fake };
 
 const offline = new WeakSet();
+let adminAPI;
 
 /** Lets a journey take a page offline; htmx logs the requests and event streams that fail. */
 export function expectOffline(page) {
@@ -49,6 +49,7 @@ export const test = base.extend({
     if (!process.env.LUDOCK_E2E_BIN) return use();
     const stack = await freshStack(info.parallelIndex, { worker: true });
     Object.assign(process.env, stack.env);
+    adminAPI = stack.api;
     try {
       await use();
     } finally {
@@ -69,6 +70,34 @@ export const test = base.extend({
   },
   composeServer: serverFixture({ compose: true }),
   otherServer: serverFixture(),
+  // A separate profile for journeys that exercise a member's controls.
+  member: async ({ session }, use) => {
+    await use(async (server, ...capabilities) => {
+      const username = "member-" + server.container;
+      const password = "member password one";
+      const { id } = await createMember(username, password);
+      const sharing = `/servers/${server.id}/sharing`;
+      const grant = async (...access) => {
+        const { items, bindingRevision } = await adminAPI(sharing);
+        const current = items.find(person => person.id === id);
+        const form = new URLSearchParams({ bindingRevision, level: "custom" });
+        if (current) {
+          for (const previous of current.capabilities) form.append("previous", previous);
+        } else {
+          form.set("person", id);
+        }
+        for (const name of access) form.append("capability", name);
+        await adminAPI(current ? sharing + "/" + id : sharing, form);
+      };
+      await grant(...capabilities);
+      const page = await session({ storageState: { cookies: [], origins: [] } });
+      const response = await page.request.post("/api/v1/login", {
+        headers: { Origin: process.env.LUDOCK_E2E_URL }, form: { username, password },
+      });
+      expect((await response.json()).id).toBe(id);
+      return { page, grant };
+    });
+  },
   // session(options) opens another browser profile, such as a second user or
   // device, with the same checks as page.
   session: async ({ browser }, use) => {
@@ -143,19 +172,16 @@ export async function sendGameCommand(page, text) {
  * Leaves a server as other files expect it: stopped through Ludock, so
  * monitoring stays quiet, with monitoring on at its default levels.
  */
-export async function restoreServer(page, name) {
-  await openServer(page, name);
-  const stop = page.locator(".detail-actions").getByRole("button", { name: "Stop" });
-  if (await stop.count()) {
-    await stop.click();
-    await page.getByRole("dialog").getByRole("button", { name: "Stop server" }).click();
-    await expectOperationSucceeded(page);
+export async function restoreServer(name) {
+  const { items } = await adminAPI("/servers");
+  const { id, state, bindingRevision } = items.find(server => server.name === name);
+  if (state === "running" || state === "restarting") {
+    const job = await adminAPI(`/servers/${id}/stop`, { bindingRevision });
+    await expect.poll(async () => (await adminAPI("/activity/" + job.id)).status,
+      { timeout: 45_000 }).toBe("succeeded");
   }
-  const id = page.url().match(/\/servers\/([^/?]+)/)[1];
-  const csrf = await page.locator('meta[name="csrf-token"]').getAttribute("content");
-  const response = await page.request.post(`/servers/${id}/availability`, { headers: { "HX-Request": "true" }, form: { _csrf: csrf,
-    enabled: "true", graceSeconds: "120", diskAlert: "true", diskPercent: "90", memoryAlert: "true", memoryPercent: "90", memoryMinutes: "5" } });
-  expect(response.ok()).toBe(true);
+  await adminAPI(`/servers/${id}/availability`, { enabled: true, graceSeconds: 120,
+    diskAlert: true, diskPercent: 90, memoryAlert: true, memoryPercent: 90, memoryMinutes: 5 });
 }
 
 /** Opens the server page's Monitoring settings, unless open, and returns them. */
@@ -201,45 +227,6 @@ export function dockerAction(container, action) {
   return fake(`/v1.41/containers/${container}/${action}`);
 }
 
-export function fake(path, query, dir = process.env.LUDOCK_E2E_DIR) {
-  return new Promise((resolve, reject) => {
-    const call = request({ socketPath: join(dir, "docker", "docker.sock"), method: "POST",
-      path: query ? path + "?" + new URLSearchParams(query) : path }, (response) => {
-      response.on("error", reject);
-      response.resume();
-      // Docker returns 304 when a game is already started or stopped.
-      if (response.statusCode >= 400) return reject(new Error(`Fake Docker returned ${response.statusCode} for ${path}`));
-      response.on("end", resolve);
-    });
-    call.on("error", reject);
-    call.end();
-  });
-}
-
-/**
- * Adds one of the fake daemon's real-image games for a journey, and takes it
- * away after. Its name is its own: the fake daemon's own factorio, which
- * Ludock leaves out, would otherwise share it.
- */
-export async function withGame(page, game, run) {
-  const name = `${game}-${randomBytes(3).toString("hex")}`;
-  await fake("/fake/game", { game, name });
-  try {
-    // Ludock finds it from Docker's events, shortly after.
-    await expect(async () => {
-      await page.goto("/");
-      await expect(serverRow(page, name)).toBeVisible({ timeout: 1000 });
-    }).toPass();
-    await run(name);
-  } finally {
-    await openServer(page, name);
-    await page.getByRole("button", { name: "Remove from Ludock" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Remove server" }).click();
-    await expect(page).toHaveURL(/\/$/);
-    await fake("/fake/remove", { container: name });
-  }
-}
-
 /**
  * Adds a running Minecraft server like Survival to the fake daemon and waits
  * for Ludock to find it. Returns its name in Ludock, its container's name,
@@ -253,32 +240,24 @@ export async function addServer({ compose = false } = {}) {
   const container = compose ? `worlds-mc-${hex}-1` : "mc-" + hex;
   const name = compose ? "mc-" + hex : "Realm " + container;
   const data = join(process.env.LUDOCK_E2E_DIR, "docker", "data", container);
-  const api = await playwrightRequest.newContext({ baseURL: process.env.LUDOCK_E2E_URL, storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
   const server = { name, container, image: "itzg/minecraft-server:" + container, id: undefined, data };
-  const unmanage = (timeout) => expect.poll(async () => {
-    const csrf = (await (await api.get("/")).text()).match(/name="csrf-token" content="([^"]+)"/)?.[1];
-    const response = await api.post(`/servers/${server.id}/remove`, { headers: { "HX-Request": "true" }, form: { _csrf: csrf } });
-    return response.headers()["hx-redirect"] === "/";
-  }, { message: `Ludock removed ${name}`, timeout }).toBe(true);
+  const unmanage = () => expect(async () => {
+    await adminAPI(`/servers/${server.id}/remove`, {});
+  }).toPass({ timeout: 30_000 });
   const remove = async () => {
-    try {
-      // Work still finishing, such as a cancelled restart, holds removal
-      // back. Work a failed journey left running ends once its container
-      // is gone, so a server never outlives its journey into the next.
-      const removed = !server.id || await unmanage(30_000).then(() => true, () => false);
-      await fake("/fake/remove", { container: server.container });
-      if (!removed) await unmanage(30_000);
-      rmSync(data, { recursive: true, force: true });
-    } finally {
-      await api.dispose();
-    }
+    // Work still finishing, such as a cancelled restart, holds removal
+    // back. Work a failed journey left running ends once its container
+    // is gone, so a server never outlives its journey into the next.
+    const removed = !server.id || await unmanage().then(() => true, () => false);
+    await fake("/fake/remove", { container: server.container });
+    if (!removed) await unmanage();
+    rmSync(data, { recursive: true, force: true });
   };
   try {
     await fake("/fake/game", { game: compose ? "minecraft-compose" : "minecraft", name: container });
-    // Ludock finds it from Docker's events, shortly after.
     await expect.poll(async () => {
-      const page = await (await api.get("/")).text();
-      server.id = page.match(new RegExp(`href="/servers/([^"/?]+)"[^>]*>${name}<`))?.[1];
+      const { items } = await adminAPI("/servers");
+      server.id = items.find(row => row.name === name)?.id;
       return server.id;
     }, { message: `Ludock found ${name}`, timeout: 20_000 }).toBeTruthy();
   } catch (error) {
@@ -289,17 +268,17 @@ export async function addServer({ compose = false } = {}) {
   return server;
 }
 
-/**
- * Creates an account with a password through the users page. role is
- * "member" or "admin"; the former "operator" and "viewer" make a member.
- */
-export async function createUser(page, username, password, role = "member") {
+export function createMember(username, password) {
+  return adminAPI("/users", { username, password, role: "member", access: "password" });
+}
+
+export async function createUser(page, username, password) {
   await page.goto("/users");
   const form = page.locator("#users form.settings-card");
   await form.getByLabel("Username").fill(username);
   await form.getByLabel("Set a password now").check();
   await form.getByLabel("Initial password").fill(password);
-  await form.getByLabel("Account").selectOption(role === "admin" ? "admin" : "member");
+  await form.getByLabel("Account").selectOption("member");
   await form.getByRole("button", { name: "Create user" }).click();
   // Hashing the password is deliberately slow, and slower while other
   // workers hash theirs.

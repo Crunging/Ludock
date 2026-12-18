@@ -40,6 +40,6 @@ test("a nearly full disk alerts on a stopped server until space is freed", async
     await expect(monitoring).not.toContainText("Disk nearly full");
   } finally {
     await fake("/fake/disk", { path });
-    await restoreServer(page, "valheim");
+    await restoreServer("valheim");
   }
 });

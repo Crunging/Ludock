@@ -115,6 +115,6 @@ test("an outage reaches an open server list when its grace period ends, and clea
     await detail.getByLabel("Monitor this server").uncheck();
     await expect(detail.locator("#availability-title + p")).toHaveText("Monitoring is off.");
   } finally {
-    await restoreServer(page, "valheim");
+    await restoreServer("valheim");
   }
 });

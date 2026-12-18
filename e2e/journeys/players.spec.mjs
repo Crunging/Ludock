@@ -1,4 +1,4 @@
-import { test, expect, asAdmin, dockerAction, openGameConsole, sendGameCommand, serverRow, openServer, createUser, signIn, shareServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, dockerAction, openGameConsole, sendGameCommand, serverRow, openServer } from "./fixtures.mjs";
 
 asAdmin();
 // Journeys on Minecraft have a server of their own; Palworld's is shared.
@@ -97,17 +97,11 @@ test("adding a player to the allowlist, then removing them", async ({ page, ownS
   await expect(allowed).toContainText("Nobody is on the allowlist.");
 });
 
-test("someone without console access isn't offered player actions", async ({ page, session, ownServer }) => {
-  const watcher1 = "watcher-" + ownServer.container;
-  await createUser(page, watcher1, "watcher password one");
-  // Starting and stopping, and reading logs, without the console.
-  await shareServer(page, ownServer.name, watcher1, ["See the server", "Start", "Stop", "Read logs"]);
+test("someone without console access isn't offered player actions", async ({ page, member, ownServer }) => {
+  const { page: watcher } = await member(ownServer, "server.start", "server.stop", "logs.read");
   await openGameConsole(page, ownServer.name);
   await sendGameCommand(page, "fake-join Mara");
 
-  // A fresh profile, not the administrator this file runs as.
-  const watcher = await session({ storageState: { cookies: [], origins: [] } });
-  await signIn(watcher, watcher1, "watcher password one");
   await openServer(watcher, ownServer.name);
   await expect(onlineNames(watcher)).toHaveText(["Mara"], { timeout: 30_000 });
   await expect(watcher.getByRole("button", { name: "Mara: actions" })).toHaveCount(0);

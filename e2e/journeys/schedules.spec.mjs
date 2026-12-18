@@ -1,4 +1,4 @@
-import { test, expect, asAdmin, createUser, openServer, signIn, shareServer } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer } from "./fixtures.mjs";
 
 asAdmin();
 // Each journey schedules on a server of its own.
@@ -160,14 +160,9 @@ test("a new schedule opens on a daily restart that backs up first", async ({ pag
   }
 });
 
-test("a new schedule starts on an action its owner can use", async ({ page, session, ownServer }) => {
-  const scheduler = "scheduler-" + ownServer.container;
-  await createUser(page, scheduler, "scheduler password one");
-  await shareServer(page, ownServer.name, scheduler, ["Restart", "Set up their own schedules"]);
-
-  const operator = await session({ storageState: { cookies: [], origins: [] } });
-  await signIn(operator, scheduler, "scheduler password one");
-  await operator.getByRole("link", { name: ownServer.name, exact: true }).click();
+test("a new schedule starts on an action its owner can use", async ({ member, ownServer }) => {
+  const { page: operator, grant } = await member(ownServer, "server.restart", "schedules.manage");
+  await openServer(operator, ownServer.name);
   await operator.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
   const form = operator.locator("#schedule-form");
   await expect(form.getByLabel("Action")).toHaveValue("restart");
@@ -179,7 +174,7 @@ test("a new schedule starts on an action its owner can use", async ({ page, sess
   // Sending commands needs console access too.
   await expect(form.getByLabel("Action").locator("option", { hasText: "Send command" })).toHaveCount(0);
 
-  await shareServer(page, ownServer.name, scheduler, ["Restart", "Set up their own schedules", "Send console commands"]);
+  await grant("server.restart", "schedules.manage", "console.execute");
   await operator.reload();
   await form.getByLabel("Action").selectOption("command");
   const command = form.getByLabel("Console command");
@@ -192,8 +187,7 @@ test("a new schedule starts on an action its owner can use", async ({ page, sess
   await expect(command).toHaveValue(draft);
 });
 
-test("an administrator can resume an update schedule that a member can only read", async ({ page, session, ownServer }) => {
-  const planner = "planner-" + ownServer.container;
+test("an administrator can resume an update schedule that a member can only read", async ({ page, member: asMember, ownServer }) => {
   await openServer(page, ownServer.name);
   await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
   const form = page.locator("#schedule-form");
@@ -209,11 +203,8 @@ test("an administrator can resume an update schedule that a member can only read
     await update.getByRole("button", { name: "Resume" }).click({ timeout: 10_000 });
     await expect(page.locator("#detail-status")).toHaveText("Schedule resumed.");
 
-    await createUser(page, planner, "planner password one");
-    await shareServer(page, ownServer.name, planner, ["Restart", "Set up their own schedules"]);
-    const member = await session({ storageState: { cookies: [], origins: [] } });
-    await signIn(member, planner, "planner password one");
-    await member.getByRole("link", { name: ownServer.name, exact: true }).click();
+    const { page: member } = await asMember(ownServer, "server.restart", "schedules.manage");
+    await openServer(member, ownServer.name);
     await expect(member.locator(".overview-facts").first()).not.toContainText("Nothing scheduled");
     await member.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
     const row = member.locator("#schedule-list tbody tr", { hasText: "03:10, every day" });
@@ -227,8 +218,6 @@ test("an administrator can resume an update schedule that a member can only read
     await expect(row.getByRole("button")).toHaveCount(0);
     await expect(row.getByRole("link", { name: "Edit" })).toHaveCount(0);
   } finally {
-    await openServer(page, ownServer.name);
-    await page.locator(".section-tabs").getByRole("link", { name: "Schedules" }).click();
     await update.getByRole("button", { name: "Delete" }).click();
     await page.getByRole("dialog", { name: "Delete this schedule?" }).getByRole("button", { name: "Delete schedule" }).click();
     await expect(update).toHaveCount(0);

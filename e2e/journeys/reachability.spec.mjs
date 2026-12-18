@@ -18,7 +18,7 @@ test("counting players with the game's status query when it has no console", asy
     await page.goto("/");
     await expect(serverRow(page, "valheim").locator(".server-row__players")).toContainText("2/10");
   } finally {
-    await restoreServer(page, "valheim");
+    await restoreServer("valheim");
   }
   await openServer(page, "valheim");
   await expect(page.locator(".overview-game")).toContainText("Checked while the server is running");

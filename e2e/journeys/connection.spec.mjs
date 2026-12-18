@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { observe } from "../parity/observe.mjs";
 import { test, expect, asAdmin, serverRow, expectOffline, fake } from "./fixtures.mjs";
 
@@ -116,7 +115,7 @@ test("an action Docker fails to carry out says so in Needs attention and its Act
   const start = row.getByRole("button", { name: "Start", exact: true });
   await expect(start).toBeVisible();
   // A player check can start a helper before the click reaches Docker.
-  const id = await observe(join(process.env.LUDOCK_E2E_DIR, "docker", "docker.sock"), ownServer.container).id();
+  const id = await observe(process.env.LUDOCK_E2E_SOCKET, ownServer.container).id();
   await fake("/fake/fault", { match: `^POST .*/containers/${id}/start$`, status: "500", count: "1" });
   try {
     await start.click();

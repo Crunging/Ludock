@@ -85,7 +85,7 @@ test("the console connects on reload after a server starts elsewhere", async ({ 
     await page.getByRole("link", { name: "Reload", exact: true }).click();
     await expect(status).toHaveText("Connected");
   } finally {
-    await restoreServer(page, "valheim");
+    await restoreServer("valheim");
   }
 });
 

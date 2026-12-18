@@ -1,4 +1,4 @@
-import { test, expect, signIn, createUser, serverRow, openServer, openGameConsole, sendGameCommand, shareServer, createBackup, fake } from "./fixtures.mjs";
+import { test, expect, signIn, createMember, serverRow, openServer, openGameConsole, sendGameCommand, shareServer, createBackup, fake } from "./fixtures.mjs";
 
 test.describe.configure({ mode: "parallel" });
 
@@ -20,7 +20,7 @@ async function deleteUser(adminPage, username) {
 
 test("sharing survives a duplicate Compose container and a change of password or label", async ({ session }) => {
   const adminPage = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
-  await createUser(adminPage, "steady", "steady password one");
+  await createMember("steady", "steady password one");
   await shareServer(adminPage, "Survival", "steady", ["Send console commands"]);
   const operator = await session();
   await signIn(operator, "steady", "steady password one");
@@ -61,7 +61,7 @@ test("sharing survives a duplicate Compose container and a change of password or
 
 test("a new game pauses shared access until an administrator confirms it", async ({ session }) => {
   const adminPage = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
-  await createUser(adminPage, "friend", "friend password one");
+  await createMember("friend", "friend password one");
   await shareServer(adminPage, "enshrouded", "friend", ["Restart", "Set up their own schedules"]);
   await expect(adminPage.locator("#sharing .alert--success")).toHaveText("Shared with friend.");
   const friend = await session();
@@ -160,7 +160,7 @@ test("a new game pauses shared access until an administrator confirms it", async
 
 test("moving a renamed server keeps its saved name, backups, schedules and sharing", async ({ session, stoppedServer: ownServer }) => {
   const adminPage = await session({ storageState: process.env.LUDOCK_E2E_ADMIN_STATE });
-  await createUser(adminPage, "mover", "mover password one");
+  await createMember("mover", "mover password one");
   try {
     await shareServer(adminPage, ownServer.name, "mover", "Can run it");
     const tabs = adminPage.locator(".section-tabs");

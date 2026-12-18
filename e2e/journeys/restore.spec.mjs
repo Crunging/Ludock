@@ -1,6 +1,6 @@
 import { cpSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, asAdmin, openServer, serverRow, createBackup, expectOperationSucceeded, fake, createUser, shareServer, signIn } from "./fixtures.mjs";
+import { test, expect, asAdmin, openServer, serverRow, createBackup, expectOperationSucceeded, fake } from "./fixtures.mjs";
 
 asAdmin();
 // Each journey backs up and recreates a server of its own.
@@ -75,7 +75,7 @@ test("a backup of other folders inside the server says why it can't be restored"
   await expect(backup.getByRole("button", { name: "Restore…" })).toHaveCount(0);
 });
 
-test("undoing a restore that was stopped partway", async ({ page, session, stoppedServer: server }) => {
+test("undoing a restore that was stopped partway", async ({ page, member: asMember, stoppedServer: server }) => {
   const state = page.locator("#detail-live .server-state");
   const actions = page.locator(".detail-actions");
   const tabs = page.locator(".section-tabs");
@@ -143,11 +143,7 @@ test("undoing a restore that was stopped partway", async ({ page, session, stopp
   await expect(actions.getByRole("button", { name: "Stop" })).toBeEnabled();
   await expect(actions.getByRole("button", { name: "Restart" })).toHaveCount(0);
 
-  const watcher = "watcher-" + server.container;
-  await createUser(page, watcher, "watcher password one");
-  await shareServer(page, server.name, watcher, "Can see it");
-  const member = await session({ storageState: { cookies: [], origins: [] } });
-  await signIn(member, watcher, "watcher password one");
+  const { page: member } = await asMember(server, "server.view");
   await openServer(member, server.name);
   await expect(member.locator("#detail-live")).toContainText("The game keeps stopping and Docker keeps starting it again.");
   await expect(member.locator("#detail-live")).not.toContainText("Stop it, check its logs");

@@ -2,9 +2,9 @@
   "name": "ludock-e2e",
   "private": true,
   "type": "module",
-  "description": "Browser journeys against the real Ludock binary and a fake Docker daemon.",
+  "description": "Command-line and browser journeys against the real Ludock binary and a fake Docker daemon.",
   "scripts": {
-    "test": "playwright test"
+    "test": "node run.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

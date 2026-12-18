@@ -25,22 +25,29 @@ panel and add the command with its help text in `internal/cli/cli.go`.
 
 ## Checks
 
-In `e2e/` run `npm ci` and `npx playwright install chromium` once.
-To use an installed browser set `LUDOCK_E2E_CHROMIUM=/path/to/chrome`.
-The phone test needs full Chromium.
+Run `node --test e2e/cli.test.mjs` with Node 24 and Go to exercise the
+commands and shared API. Each test gets a temporary installation and fake
+Docker. No npm install or browser is needed.
+
+For browser tests, run `npm ci` and `npx playwright install chromium` once
+in `e2e/`. Use `LUDOCK_E2E_CHROMIUM=/path/to/chrome` for an installed browser.
+The phone test needs full Chromium. Run `npm test` there for both suites in
+parallel, including the fake game comparisons. They share one build.
 
 From the repository root, narrow a run by test name.
 
 ```sh
 go test ./internal/jobs -run TestRestore
+node --test --test-name-pattern='schedule' e2e/cli.test.mjs
 (cd e2e && npx playwright test journeys/files.spec.mjs -g 'large folder')
 ```
 
 Run `node scripts/test-go.mjs origin/main` for affected Go packages with
 race detection. This includes uncommitted edits. Omit the base to run them all.
-Run `(cd e2e && npx playwright test)` for all fake journeys and game comparisons.
 [CI](../.github/workflows/ci.yaml) has the complete Go commands.
-[ci-jobs.mjs](../scripts/ci-jobs.mjs) selects which PR jobs run.
+[ci-jobs.mjs](../scripts/ci-jobs.mjs) selects which PR jobs run. For a
+change confined to the remote client, CI runs the command suite and
+browser tests tagged `@cli` that use it. Main runs every suite.
 
 ### Journey isolation
 
@@ -52,6 +59,8 @@ the next file.
 
 - Prefer `ownServer` for mutations. Derive new account names from its
   container. Use `stoppedServer` when only backup contents matter.
+  Use `const { page: friend } = await member(ownServer, "files.read")`
+  for a friend's page when account setup and sharing are incidental.
   Use `restoreServer` when changing a shared server. First-run
   cases can use `freshStack` from [setup.mjs](../e2e/setup.mjs).
 - Enable parallel mode only for independent journeys. Use `--workers=1`

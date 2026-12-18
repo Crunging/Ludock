@@ -1,8 +1,7 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, unlinkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, admin, asAdmin, serverRow, openServer, createBackup, dataSaves, expectOperationSucceeded, signIn, createUser, shareServer, fake, dockerAction, restoreServer } from "./fixtures.mjs";
+import { cli } from "../cli.mjs";
+import { test, expect, admin, asAdmin, serverRow, openServer, createBackup, dataSaves, expectOperationSucceeded, fake, dockerAction, restoreServer } from "./fixtures.mjs";
 
 asAdmin();
 test.describe.configure({ mode: "parallel" });
@@ -17,15 +16,9 @@ async function checkBackup(page, row) {
   await page.getByRole("dialog", { name: "Check this backup?" }).getByRole("button", { name: "Check backup" }).click();
 }
 
-test("a backup made from the command line can be kept in the open panel", async ({ page, stoppedServer: server }) => {
-  const session = join(process.env.LUDOCK_E2E_DIR, server.id + ".session");
-  const ludock = async (...args) => {
-    const result = promisify(execFile)(join(process.env.LUDOCK_E2E_BIN, "ludock"),
-      ["--url", process.env.LUDOCK_E2E_URL, "--session", session, "--json", ...args]);
-    result.child.stdin.end(args[0] === "login" ? admin.password + "\n" : "");
-    return JSON.parse((await result).stdout);
-  };
-  await ludock("login", admin.username, "--password-stdin");
+test("a backup made from the command line can be kept in the open panel", { tag: "@cli" }, async ({ page, stoppedServer: server }) => {
+  const ludock = cli();
+  await ludock(["login", admin.username, "--password-stdin"], admin.password + "\n");
   try {
     await openServer(page, server.name);
     await page.getByRole("link", { name: "Last backup" }).click();
@@ -37,15 +30,8 @@ test("a backup made from the command line can be kept in the open panel", async 
     const line = await dialog.locator("code").textContent();
     expect(line).toBe("ludock backups create " + server.id + " --wait");
     await dialog.getByRole("button", { name: "Cancel" }).click();
-    const job = await ludock(...line.split(" ").slice(1), "--yes", "--key", "baseline");
+    const job = await ludock([...line.split(" ").slice(1), "--yes"]);
     expect(job).toMatchObject({ status: "succeeded", serverId: server.id });
-    const again = await ludock("backups", "create", server.name, "--yes", "--key", "baseline");
-    expect(again.id).toBe(job.id);
-    for (const folder of [["files", "list", server.id], ["backups", "browse", server.id, job.result.backupId]]) {
-      const first = await ludock(...folder, "--limit", "1");
-      expect(first.total).toBeGreaterThan(1);
-      expect(first.items).toHaveLength(1);
-    }
     const row = list.locator("tbody tr");
     await expect(row).toHaveCount(1, { timeout: 20_000 });
     await (await menuItem(row, "link", "Keep…")).click();
@@ -53,14 +39,13 @@ test("a backup made from the command line can be kept in the open panel", async 
     await keep.getByLabel(/Note/).fill("before the map change");
     await keep.getByRole("button", { name: "Keep backup" }).click();
     await expect(row).toContainText("before the map change");
-    const archives = await ludock("backups", "list", server.id);
+    const archives = await ludock(["backups", "list", server.id]);
     expect(archives.items).toMatchObject([{ id: job.result.backupId, note: "before the map change" }]);
-    await ludock("backups", "release", server.id, job.result.backupId, "--yes");
+    await ludock(["backups", "release", server.id, job.result.backupId, "--yes"]);
     await expect(row).not.toContainText("before the map change", { timeout: 20_000 });
   } finally {
-    await ludock("logout");
+    await ludock(["logout"]);
   }
-  expect(existsSync(session)).toBe(false);
 });
 
 // A Compose server uses its service name for the restore confirmation.
@@ -282,7 +267,7 @@ test("backing up, downloading, checking, restoring, and deleting a backup", asyn
   await expect(serverRow(page, ownServer.name)).toHaveCount(0);
 });
 
-test("browsing a backup, downloading one file, and restoring it alone", async ({ page, session, ownServer }) => {
+test("browsing a backup, downloading one file, and restoring it alone", async ({ page, session, member, ownServer }) => {
   const folder = join(ownServer.data, "restore-one");
   const level = join(folder, "world", "level.dat");
   const notes = join(folder, "notes.txt");
@@ -404,11 +389,7 @@ test("browsing a backup, downloading one file, and restoring it alone", async ({
 
   // Someone who may create backups but isn't an administrator is offered
   // none of a backup's contents.
-  const backupmaker = "backups-" + ownServer.container;
-  await createUser(page, backupmaker, "backup maker password");
-  await shareServer(page, ownServer.name, backupmaker, ["Create backups"]);
-  const operator = await session({ storageState: { cookies: [], origins: [] } });
-  await signIn(operator, backupmaker, "backup maker password");
+  const { page: operator } = await member(ownServer, "backups.create");
   await openServer(operator, ownServer.name);
   await operator.locator(".section-tabs").getByRole("link", { name: "Backups" }).click();
   await expect(operator.locator("#backup-retention")).toBeVisible();
@@ -718,6 +699,6 @@ test("a backup Docker fails says so plainly, and the Backups tab shows it until 
     await expect(page.locator("#selected-operation")).not.toContainText("No save command");
     await expect(failed).toHaveCount(0);
   } finally {
-    await restoreServer(page, "valheim");
+    await restoreServer("valheim");
   }
 });

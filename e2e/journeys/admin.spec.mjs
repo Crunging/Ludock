@@ -1,4 +1,4 @@
-import { test, expect, admin, asAdmin, signIn, serverRow, openServer, expectOperationSucceeded, createUser } from "./fixtures.mjs";
+import { test, expect, admin, asAdmin, signIn, serverRow, openServer, expectOperationSucceeded, createMember } from "./fixtures.mjs";
 
 asAdmin();
 // Each journey here passes on its own, so they spread across workers.
@@ -183,8 +183,9 @@ test("changing the public address and backup limits", async ({ page, session }) 
 });
 
 test("someone made an administrator while a deletion is answering stays one", async ({ page }) => {
-  await createUser(page, "alice", "alice-password-123");
-  await createUser(page, "bob", "bob-password-1234");
+  await createMember("alice", "alice-password-123");
+  await createMember("bob", "bob-password-1234");
+  await page.goto("/users");
   // Alice's deletion is done on the server, but its answer arrives last.
   let release;
   const held = new Promise((resolve) => { release = resolve; });

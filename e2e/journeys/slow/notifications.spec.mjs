@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { createServer as createTCPServer } from "node:net";
-import { test, expect, asAdmin, createUser, dockerAction, expectOperationSucceeded, openGameConsole, sendGameCommand, monitoringSettings, openServer, signIn } from "../fixtures.mjs";
+import { test, expect, asAdmin, createMember, dockerAction, expectOperationSucceeded, openGameConsole, sendGameCommand, monitoringSettings, openServer, signIn } from "../fixtures.mjs";
 
 asAdmin();
 // Each journey here passes on its own, so they spread across workers.
@@ -240,7 +240,7 @@ test("a failing webhook is called out until a delivery gets through, and then an
     expect(await page.content()).not.toContain(http.url);
 
     // Members never see notification settings, so they aren't told.
-    await createUser(page, "alerted-member", "alerted member password");
+    await createMember("alerted-member", "alerted member password");
     // A fresh profile, not the administrator this file signs in as.
     const member = await session({ storageState: { cookies: [], origins: [] } });
     await signIn(member, "alerted-member", "alerted member password");
