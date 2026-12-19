@@ -337,10 +337,10 @@ The panel and CLI share your account, permissions and jobs. Open
 Under **Overview → Details**, you can copy a command with the server ID
 so it still selects the right game after a rename.
 
-From the folder with `compose.yaml`, replace `logan` with your username.
+From the folder with `compose.yaml`, replace `crunging` with your username.
 
 ```sh
-docker compose exec ludock ludock login logan
+docker compose exec ludock ludock login crunging
 docker compose exec ludock ludock servers
 ```
 
@@ -350,11 +350,11 @@ to its HTTPS address before signing in.
 
 ```sh
 docker compose cp ludock:/usr/local/bin/ludock ./ludock
-./ludock login logan
+./ludock login crunging
 ./ludock servers
 ```
 
-For the first administrator, use `./ludock setup logan`. If you received
+For the first administrator, use `./ludock setup crunging`. If you received
 an invite, run `./ludock join` and paste the link at the prompt.
 
 To back up a game called Oakheart, first check who’s playing. The game

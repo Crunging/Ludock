@@ -17,8 +17,8 @@ This generates templates and runs Ludock against `cmd/fakedocker`.
 Open <http://127.0.0.1:3000> within ten minutes or use the printed setup
 code. Rerun after edits. State lives in `data/dev/`.
 
-In a second terminal, run `data/dev/bin/ludock setup logan` for first setup
-or `data/dev/bin/ludock login logan` for an existing account. Match
+In a second terminal, run `data/dev/bin/ludock setup crunging` for first setup
+or `data/dev/bin/ludock login crunging` for an existing account. Match
 `LUDOCK_URL` to any custom `LUDOCK_LISTEN` address. For a separate session,
 point `LUDOCK_SESSION_FILE` inside `data/dev/`.
 

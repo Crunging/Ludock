@@ -19,7 +19,7 @@ func TestUsersLastAdministratorOffersNoRefusal(t *testing.T) {
 		}
 		return out.String()
 	}
-	admin := db.User{ID: "a", Username: "logan", Role: db.RoleAdmin, PasswordSet: true}
+	admin := db.User{ID: "a", Username: "crunging", Role: db.RoleAdmin, PasswordSet: true}
 	invited := db.User{ID: "b", Username: "theo", Role: db.RoleAdmin}
 	for _, text := range []string{">Disable", ">Make member", ">Delete"} {
 		if row := render([]db.User{admin, invited}); strings.Contains(row, text) {

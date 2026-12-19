@@ -53,11 +53,11 @@ alerts, nightly backups and automatic restarts.
 
 ## Command line
 
-Use your Ludock account in the same Compose folder. Replace `logan` with
+Use your Ludock account in the same Compose folder. Replace `crunging` with
 your username.
 
 ```sh
-docker compose exec ludock ludock login logan
+docker compose exec ludock ludock login crunging
 docker compose exec ludock ludock servers
 ```
 
