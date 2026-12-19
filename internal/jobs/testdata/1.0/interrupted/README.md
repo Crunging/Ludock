@@ -1,86 +1,84 @@
-# Work a 1.0 install left interrupted
+# Interrupted work from Ludock 1.0
 
-Each folder is an install killed partway through one operation, as
-`TestRecoversWorkInterruptedOn10` starts it again. Each was captured from a
-commit before the 1.0 tag, named below; a set will be captured again from the
-tagged binary.
+[`TestRecoversWorkInterruptedOn10`](../../../release_test.go) resumes each
+installation after a crash or an unfinished operation. **Never regenerate
+these fixtures to make a test pass.** A failure can mean an upgrade would
+lose recovery state.
 
-- `data.tar.gz`: its data folder, `ludock.db` with its identity key. The
-  database is what SQLite holds after the crash: everything committed.
-- `host.tar.gz`: the host's files below the install's folder,
-  `/var/tmp/ludock-1.0-interrupted/<name>`: `data/mc`, the server's data,
-  mounted at `/data`, and `backups`, Ludock's backup folder. Owners and times
-  are zeroed.
-- `docker.json`: the fake daemon's containers, as `fakedocker.Container`,
-  without Ludock's own.
+## What’s in a folder
 
-Unless named below, they were made on 2026-11-25 from 7d004c0
-(`restart-backup-copying`, `restore-failed-pending` and `update-replaced` on
-review) by a throwaway test, not committed. It ran each install in this package's harness against
-`fakedocker`, with the server `mc` running and, for restores, one backup taken
-and the data changed since. At the crash point (a helper step about to run or
-just run, a Docker request, or, for the warning, its wait) it copied the
-database with `VACUUM INTO`, the host's folder, and the daemon's containers.
-`restart-recovery-start-sent` was made from 3486aee4, the first commit whose
-recovery starts an interrupted restart's server: a second install on the
-same data recovered a restart killed as in `restart-stop-unconfirmed`, and
-was killed in turn. `backup-warning-resend`, `backup-started-then-exited`,
-`restore-committed-pending` and `schedule-waiting` were made from 5a6b4609:
-for the second, the game exits as soon as Ludock's start takes; for the
-third, removing the stage fails twice and the server is stopped once the
-restore has failed; the fourth has no operation, only a schedule's run
-waiting for players to leave.
-`restart-stop-confirmed`, `undo-finished`, `undo-stage-missing`,
-`needs-administrator`, `command-scheduled` and `recovery-restart` were made
-on 2026-11-26 from a00b4e37, to hold fields no other install saved. For the
-undos the server was started elsewhere, failing the restore, then stopped;
-for `undo-stage-missing` the stage folder was moved out of `data/mc` first.
-For `needs-administrator` an administrator first set an ntfy destination,
-the address players connect to, the upload limit, verbose logging, trusted
-proxies, and a container left out of Ludock; a restore was killed as in
-`restore-replaced`, the server's container was recreated, and a second
-install recovered it. `command-scheduled` has a console reachable over RCON
-and monitoring that saved the game's last answer; `recovery-restart` has
-automatic restarts on, and monitoring found the game silent past its wait.
-
-| Folder | Killed |
+| File | Captured state |
 | --- | --- |
-| `restore-staging` | after unpacking into the stage, journal `staging` |
-| `restore-moving-old` | after the old data moved out, journal still `moving_old` |
-| `restore-old-moved` | before the new data moved in, journal `old_moved` |
-| `restore-replaced` | new data in place, journal `replaced`, not committed |
-| `restore-rolling-back` | a failed swap's new data removed, old data still in the stage, `rolling_back` |
-| `restore-rolled-back` | old data back, stage not yet removed, `rolled_back` |
-| `restore-committed` | committed, stage with the replaced data not yet removed |
-| `item-old-moved`, `item-replaced` | as above, for a restore of the folder `world` |
-| `backup-copying` | archive written, not published |
-| `backup-stop-unconfirmed` | stop sent and done, not yet confirmed |
-| `backup-start-sent` | backup recorded, start sent and done |
-| `backup-warning` | players warned, waiting |
-| `backup-warning-resend` | the warning not yet sent, its console unreachable |
-| `backup-started-then-exited` | backup recorded, start taken, the game exited before Ludock confirmed it |
-| `restart-stop-unconfirmed` | a restart's stop sent and done, not yet confirmed |
-| `restart-recovery-start-sent` | that restart's recovery (from 3486aee4), its stop confirmed and its start saved and taken, not yet confirmed |
-| `restart-backup-copying` | a restart with a backup, its archive written, not published |
-| `restore-committed-pending` | nothing running: a restore that committed but couldn't remove its stage folder, the server stopped since |
-| `schedule-waiting` | nothing running: a daily restart waiting for players to leave, saved as `Waiting for players to leave` |
-| `restore-failed-pending` | nothing running: a restore that failed when the server was started elsewhere, new data in place, the server stopped since |
-| `restart-stop-confirmed` | a restart's start sent, its stop confirmed and the run it stopped saved (`stoppedRun`) |
-| `undo-finished` | an undo, removing its helper after it saved `undoFinished`, the restore journaled `putBack` |
-| `undo-stage-missing` | the same undo with the stage gone, the restore journaled `stageMissing` |
-| `needs-administrator` | nothing running: a restore a second install marked `needsAdministrator`, with the settings above |
-| `command-scheduled` | a scheduled console command as it was sent, its input the schedule and revision, and the saved last answer |
-| `recovery-restart` | an automatic recovery restart's stop sent, its input the run and answer judged hung, and the attempt monitoring saved |
-| `update-created` | replacement created under its temporary name, its ID not saved |
-| `update-started` | replacement started, not yet verified |
-| `update-original-removed` | original removed, replacement still under its temporary name |
-| `update-replaced` | replacement renamed and given the original's policy, swap saved as `replaced` |
+| `data.tar.gz` | Committed `ludock.db` and its identity key |
+| `host.tar.gz` | Server folder `data/mc` mounted at `/data` and Ludock’s `backups`. Owners and times are zeroed. |
+| `docker.json` | Fake Docker’s `fakedocker.Container` records, excluding Ludock itself |
 
-The test keeps the host's files below a temporary folder and maps the paths
-helpers see onto it. Ludock opens its backup folder itself, so the test moves
-that one path, in the backup rows and saved operations, to the temporary
-folder, and points the settings at another folder there, as an owner who
-chose a new one meanwhile would.
+The original host prefix was `/var/tmp/ludock-1.0-interrupted/<name>`.
+The test maps helper paths into a temporary folder and rewrites the backup
+path in rows and saved operations. Settings point to a different temporary
+folder to simulate an owner changing destinations.
 
-Never regenerate these to make a test pass. A failure means the change
-breaks recovery of a 1.0 install upgraded partway through work.
+## Find a case
+
+### Restores and undo
+
+| Folder | State at capture |
+| --- | --- |
+| `restore-staging` | Unpacked into the stage, journal `staging` |
+| `restore-moving-old` | Old data moved out, journal still `moving_old` |
+| `restore-old-moved` | Ready to move new data in, `old_moved` |
+| `restore-replaced` | New data in place before commit, `replaced` |
+| `restore-rolling-back` | New data removed, old data staged, `rolling_back` |
+| `restore-rolled-back` | Old data back, stage remains, `rolled_back` |
+| `restore-committed` | Committed, replaced data still in the stage |
+| `item-old-moved`, `item-replaced` | Corresponding restore states for the `world` folder alone |
+| `restore-committed-pending` | Cleanup failed twice after commit. Server stopped later. |
+| `restore-failed-pending` | Outside start interrupted restore. New data in place, server stopped later. |
+| `undo-finished` | Removing the helper after `undoFinished`, journal `putBack` |
+| `undo-stage-missing` | Stage moved out before undo, journal `stageMissing` |
+| `needs-administrator` | Container recreated after `restore-replaced`. A second installation saved `needsAdministrator`. |
+
+### Backups and restarts
+
+| Folder | State at capture |
+| --- | --- |
+| `backup-copying` | Archive written before publication |
+| `backup-stop-unconfirmed` | Docker stopped the game, awaiting confirmation |
+| `backup-start-sent` | Backup recorded, Docker started the game |
+| `backup-warning` | Players warned, countdown active |
+| `backup-warning-resend` | Console unreachable before warning |
+| `backup-started-then-exited` | Backup recorded, game exited before start confirmation |
+| `restart-stop-unconfirmed` | Docker stopped the game, awaiting confirmation |
+| `restart-recovery-start-sent` | Recovery confirmed the stop and sent a recorded start. Docker started the game before confirmation. |
+| `restart-stop-confirmed` | Start sent after saving the stopped run in `stoppedRun` |
+| `restart-backup-copying` | Restart’s backup written before publication |
+| `recovery-restart` | Automatic restart sent stop. Input identifies the silent run and last answer. Monitoring recorded the attempt. |
+
+### Schedules and image updates
+
+| Folder | State at capture |
+| --- | --- |
+| `schedule-waiting` | Daily restart saved as `Waiting for players to leave`, no active job |
+| `command-scheduled` | RCON command sent with schedule and revision recorded. Monitoring saved the last answer. |
+| `update-created` | Replacement created under temporary name before saving its ID |
+| `update-started` | Replacement started before verification |
+| `update-original-removed` | Original removed, replacement still under temporary name |
+| `update-replaced` | Replacement renamed, original policy applied, swap saved as `replaced` |
+
+## Provenance
+
+A temporary test ran `mc` against fake Docker. Restore cases began with a
+backup and subsequent edits. At the selected helper step, Docker request
+or wait, it captured SQLite with `VACUUM INTO`, host files and containers.
+For undo, an outside start interrupted the restore before the game stopped
+again.
+
+| Pre-release commit | Cases |
+| --- | --- |
+| `7d004c0`, 2026-11-25 | Default, including `restart-backup-copying`, `restore-failed-pending` and `update-replaced` added during review |
+| `3486aee4` | `restart-recovery-start-sent`, a second crash while recovering `restart-stop-unconfirmed` |
+| `5a6b4609` | `backup-warning-resend`, `backup-started-then-exited`, `restore-committed-pending`, `schedule-waiting` |
+| `a00b4e37`, 2026-11-26 | `restart-stop-confirmed`, both undo cases, `needs-administrator`, `command-scheduled` and `recovery-restart` |
+
+`needs-administrator` also records ntfy, the join address, upload limit,
+verbose logging, trusted proxies and an excluded container.
