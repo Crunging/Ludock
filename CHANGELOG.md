@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/Crunging/Ludock/compare/v1.2.0...v1.3.0) (2026-12-19)
+
+
+### Features
+
+* manage game servers from the command line and a redesigned panel ([#518](https://github.com/Crunging/Ludock/issues/518)) ([c7d4603](https://github.com/Crunging/Ludock/commit/c7d4603da33bfb42e4ff8c26ccb03e81b44921ac))
+
 ## [1.2.0](https://github.com/Crunging/Ludock/compare/v1.1.0...v1.2.0) (2026-12-14)
 
 
