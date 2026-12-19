@@ -1,133 +1,126 @@
 # Development
 
-[Editing rules and checks](../AGENTS.md) · [Quick start](../README.md) ·
-[Owner guide](GUIDE.md) · [Reference](REFERENCE.md)
+[Project rules](../AGENTS.md) · [Local setup](#local-development) ·
+[Checks](#checks) · [Screenshots](#screenshots) · [Parity](#parity) ·
+[Disposable Docker](#disposable-docker-only) · [Releases](#ci-and-releases)
 
 ## Local development
 
-Use the Go version in [go.mod](../go.mod). Run
-[scripts/dev.sh](../scripts/dev.sh) to generate templates and build Ludock
-with the in-memory Docker daemon.
+Use the Go version in [go.mod](../go.mod) and Node 24. From the repository
+root, run
+
+```sh
+scripts/dev.sh
+```
+
+This generates templates and runs Ludock against `cmd/fakedocker`.
 Open <http://127.0.0.1:3000> within ten minutes or use the printed setup
-code. Rerun after edits. State lives in `data/dev/`. Override the address
-with `LUDOCK_LISTEN`.
+code. Rerun after edits. State lives in `data/dev/`.
 
-Use `data/dev/bin/ludock setup alex` or `data/dev/bin/ludock login alex` in a
-second terminal for the same instance. Set `LUDOCK_URL` if you changed its
-address. For a separate session, set `LUDOCK_SESSION_FILE` to a path under
-`data/dev/`.
+In a second terminal, run `data/dev/bin/ludock setup logan` for first setup
+or `data/dev/bin/ludock login logan` for an existing account. Match
+`LUDOCK_URL` to any custom `LUDOCK_LISTEN` address. For a separate session,
+point `LUDOCK_SESSION_FILE` inside `data/dev/`.
 
-The panel and command line share request handlers in `internal/web/routes.go`.
-`endpoint` registers the browser path and its `/api/v1` counterpart. Both use
-the same services and authorization checks. Keep durable job requests in
-`internal/app/operations.go`. Return only fields the caller can see in the
-panel and add the command with its help text in `internal/cli/cli.go`.
+**Adding a command?** Use `endpoint` in [routes.go](../internal/web/routes.go)
+for the panel and `/api/v1`. Share authorization and services. Return only
+fields visible in the panel. Put durable requests in
+[operations.go](../internal/app/operations.go) and help in
+[cli.go](../internal/cli/cli.go).
 
 ## Checks
 
-Run `node --test e2e/cli.test.mjs` with Node 24 and Go to exercise the
-commands and shared API. Each test gets a temporary installation and fake
-Docker. No npm install or browser is needed.
+Test each shared workflow once. [Project checks](../AGENTS.md#checks-and-tests)
+cover formatting, vet, staticcheck and generated files.
+
+| From the repository root | Runs |
+| --- | --- |
+| `go test ./internal/jobs -run TestRestore` | One Go test group |
+| `node scripts/test-go.mjs origin/main` | Affected packages under the race detector, including local edits. Omit the base for all packages. |
+| `node --test e2e/cli.test.mjs` | Commands and shared API with a fresh fake stack per test. No npm install or browser needed. |
+| `node --test --test-name-pattern='schedule' e2e/cli.test.mjs` | Matching CLI tests |
 
 For browser tests, run `npm ci` and `npx playwright install chromium` once
-in `e2e/`. Use `LUDOCK_E2E_CHROMIUM=/path/to/chrome` for an installed browser.
-The phone test needs full Chromium. From `e2e/`, choose the checks you need.
+in `e2e/`. Set `LUDOCK_E2E_CHROMIUM` to use an installed executable. The
+phone check needs full Chromium.
 
-- `npm test` runs the CLI suite and all panel journeys in parallel with one build.
-- `npm run test:smoke` runs the CLI suite and panel journeys tagged `@smoke`.
-- `npx playwright test` runs just the panel journeys.
-- `npm run test:games` compares fake games with the recorded
-  [real games](#parity). CI runs these in a separate job.
+| From `e2e/` | Runs |
+| --- | --- |
+| `npm test` | CLI and panel in parallel with one build |
+| `npm run test:smoke` | CLI and `@smoke` journeys |
+| `npx playwright test` | Panel only |
+| `npx playwright test journeys/files.spec.mjs -g 'Unpack'` | One matching journey |
+| `npm run test:games` | Fake games against [recorded results](#parity) |
 
-Check shared behavior once. Use Go for permissions, failures and timing,
-and the CLI for workflows through the running application. In the browser,
-use `submitTo` from [fixtures](../e2e/journeys/fixtures.mjs) to check a
-form's destination and fields when the result is covered elsewhere. Let
-the server answer when the test needs to see what happens next, such as
-keeping a draft after a refusal or updating another open tab.
-
-From the repository root, narrow a run by test name.
-
-```sh
-go test ./internal/jobs -run TestRestore
-node --test --test-name-pattern='schedule' e2e/cli.test.mjs
-(cd e2e && npx playwright test journeys/files.spec.mjs -g 'Unpack')
-```
-
-Run `node scripts/test-go.mjs origin/main` for affected Go packages with
-race detection. This includes uncommitted edits. Omit the base to run them all.
-[CI](../.github/workflows/ci.yaml) has the complete Go commands.
-[ci-jobs.mjs](../scripts/ci-jobs.mjs) selects which PR jobs run. For a
-change confined to the remote client, CI runs the command suite and
-browser tests tagged `@cli` that use it. Main runs every suite.
+Use [`submitTo`](../e2e/journeys/fixtures.mjs) to check a form’s route and
+fields. Let the server respond when the browser outcome matters, such as
+retaining a draft after a refusal. Tag journeys invoking the CLI with `@cli`.
+Use Go for permissions, failures and controlled clocks. A CLI stack’s
+`restart()` can trigger work due on startup.
 
 ### Journey isolation
 
-[Playwright](../e2e/playwright.config.mjs) runs the real binary against
-`cmd/fakedocker`. Each journey worker starts one stack and reuses it across
-files. Retries start a fresh worker and stack. Use
-[fixtures](../e2e/journeys/fixtures.mjs) to leave shared servers ready for
-the next file.
+[Playwright](../e2e/playwright.config.mjs) reuses one stack per worker
+across files. Retries start fresh. A flaky retry still fails CI.
 
-- Prefer `ownServer` for mutations. Use `stoppedServer` when only backup
-  contents matter. Use `session()` for another user and
-  `page.context().newPage()` for another tab. First-run cases can use
-  `freshStack` from [setup.mjs](../e2e/setup.mjs).
-- Enable parallel mode only for independent journeys. Use `--workers=1`
-  to reproduce shared state. A flaky retry still fails CI.
-- For periodic work, prefer a Go test with a controlled clock. A CLI test
-  can use its stack's `restart()` to run work that is due at startup.
-- Set `LUDOCK_E2E_LOGS=1` to see process output or `LUDOCK_E2E_KEEP=1` to
-  keep test data. Allow 8 GiB free in the temporary directory or
-  `~/.cache/ludock-e2e`. `LUDOCK_E2E_PORT` sets the first port if needed.
+- Use `ownServer` for mutations or `stoppedServer` for backup contents.
+  Leave shared servers ready for the next test.
+- Use `session()` for a different user, `page.context().newPage()` for
+  another tab and [`freshStack`](../e2e/setup.mjs) for first setup.
+- Parallelize only independent journeys. Reproduce shared state with `--workers=1`.
+- Allow 8 GiB free in the temporary directory or `~/.cache/ludock-e2e`.
+  `LUDOCK_E2E_PORT` sets the first port. `LUDOCK_E2E_LOGS=1` shows process
+  output and `LUDOCK_E2E_KEEP=1` keeps test data.
 
 ### Measuring
 
-Build with `-tags pprof` and set `LUDOCK_PPROF=127.0.0.1:6060`. That
-listener exposes profiles at `/debug/pprof/` and the SQL statement count
-at `/debug/queries`. The fake daemon records requests at `/fake/requests`
-and game console connection counts at `/fake/rcon`.
+Build with `-tags pprof` and set `LUDOCK_PPROF=127.0.0.1:6060`. Inspect
+profiles at `/debug/pprof/` and SQL counts at `/debug/queries`. Fake
+Docker records requests at `/fake/requests` and connections at `/fake/rcon`.
 
 ### Screenshots
 
-Run `(cd e2e && node screenshots.mjs)` to rebuild the README captures
-in `docs/screenshots` with the demo game data.
+Run `(cd e2e && node screenshots.mjs)` to refresh `docs/screenshots` with
+demo data. To edit a world, render its Blender scene from the repository root.
 
-The small worlds on the server list are original Blender scenes. The app
-ships only their transparent WebP renders. To edit or render one, run
-`uv run --python 3.11 --with bpy==4.5.3 scripts/worlds.py /tmp/worlds --blend valheim`.
-Omit the game ID for all worlds. Copy finished WebP files to
+```sh
+uv run --python 3.11 --with bpy==4.5.3 scripts/worlds.py /tmp/worlds --blend valheim
+```
+
+Omit the game ID for all scenes. Ship only the transparent WebP files in
 `internal/web/assets/worlds/`.
 
 ## Parity
 
-- **Docker.** CI compares the trace with real Docker on main and on pull
-  requests that [can affect the comparison](../scripts/test-go.mjs).
-  When `TestMatchesRealDocker` detects a difference, review
-  the `docker-engine-trace` artifact. Copy the complete `docker.trace` to
-  `internal/docker/fakedocker/testdata/`, rerun the test and align the fake.
-- **Games.** Add games in [games.mjs](../e2e/real/games.mjs). The `parity`
-  flag opts a game into both the real and fake comparisons.
-  Only the fake comparison build shortens the warning countdown to five
-  seconds and the wait after a synchronous save to one millisecond. It
-  still checks the warning the player received and the shutdown order.
-  The real recordings use the full waits.
-  [Game parity](../.github/workflows/game-parity.yaml) chooses real runs
-  via [matrix.mjs](../e2e/real/matrix.mjs). On a mismatch check the
-  `real-game-<game>` artifact. Review the diff and require a final
-  `recording: complete` before copying the entire recording into
-  `e2e/parity/traces/<game>.trace`. Fix the fake and rerun, for example
-  `(cd e2e && npm run test:games -- -g 'terraria$' --workers=1)`.
-  For a partial recording, fix the failing step and repeat the real run.
-- **Alerts.** [The delivery workflow](../.github/workflows/alerts.yaml)
-  uses local receivers. Discord and Telegram are checked by request shape.
+### Docker
+
+CI runs `TestMatchesRealDocker` on main and [affected PRs](../scripts/test-go.mjs).
+On a mismatch, review the `docker-engine-trace` artifact. Copy the complete
+`docker.trace` into `internal/docker/fakedocker/testdata/`, rerun the test
+and align the fake.
+
+### Games
+
+Set `parity` in [games.mjs](../e2e/real/games.mjs) for both comparisons.
+[Game parity](../.github/workflows/game-parity.yaml) selects real runs with
+[matrix.mjs](../e2e/real/matrix.mjs). Only the fake comparison shortens
+warnings to five seconds and synchronous save waits to one millisecond.
+It still checks the message and shutdown order.
+
+1. Review the `real-game-<game>` artifact and diff. If it doesn’t end in
+   `recording: complete`, fix the failed step and rerun the real game.
+2. Copy the whole verified recording to `e2e/parity/traces/<game>.trace`.
+3. Fix the fake and rerun, e.g. `(cd e2e && npm run test:games -- -g 'terraria$' --workers=1)`.
+
+[Alert checks](../.github/workflows/alerts.yaml) use local receivers.
+Discord and Telegram checks compare request shapes.
 
 ## Disposable Docker only
 
-Never point these checks at real servers. A native Ludock process needs
-`LUDOCK_DOCKER_SOCKET` on a dedicated test daemon and a digest-pinned
-`LUDOCK_HELPER_IMAGE` matching the running version. Container installs
-use their own image. Check the Docker CLI context separately.
+**Never develop or test on a daemon hosting real servers.** Verify the
+Docker CLI context separately. Native Ludock needs `LUDOCK_DOCKER_SOCKET`
+on a dedicated test daemon and a matching digest-pinned `LUDOCK_HELPER_IMAGE`.
+Container installs use their own image.
 
 ### Container journeys
 
@@ -138,46 +131,49 @@ docker build --pull --no-cache-filter runtime -t ludock:test .
 
 ### Real game servers
 
-Use the [manual rig](../e2e/real/rig.mjs) for a game without a trace.
-It runs one game at a time and publishes on loopback. Build the image
-as above. For Minecraft, setting `MINECRAFT_EULA=TRUE` accepts the
-[Minecraft EULA](https://aka.ms/MinecraftEULA).
+For games without traces, build the image above and use the [manual
+rig](../e2e/real/rig.mjs). It publishes one game at a time on loopback.
+For Minecraft, `MINECRAFT_EULA=TRUE` accepts the [Minecraft EULA](https://aka.ms/MinecraftEULA).
 
 ```sh
 cd e2e
 export LUDOCK_DOCKER_E2E=disposable-daemon
 node real/rig.mjs up terraria
 node real/rig.mjs bot Steve
+```
+
+Stop the bot with Ctrl-C. Terraria bans by address and all bots share one.
+Use `LUDOCK_RIG_DIR` for a separate empty directory. These commands remove
+the rig’s project data and volumes but keep images.
+
+```sh
 node real/rig.mjs remove terraria
 node real/rig.mjs down
 ```
 
-Stop the bot with Ctrl-C. Terraria bans by address and all bots share one.
-Use `LUDOCK_RIG_DIR` for a separate empty working directory. `remove`
-and `down` delete the rig's own project data and volumes. Images remain.
-See [real-server coverage](REFERENCE.md#checked-on-real-servers). Only
-Minecraft Java and Terraria were checked with players online. The other
-games' live checks used empty servers, so they cannot confirm in-game
-delivery of warnings.
+See [real-server coverage](REFERENCE.md#checked-on-real-servers).
 
 ## CI and releases
 
-[Release](../.github/workflows/release.yaml) publishes `nightly` from
-`main`. Merging the Release Please PR tags the version and publishes the
-image. Stable releases also move the minor, major and `latest` tags.
+[CI](../.github/workflows/ci.yaml) runs every suite on main.
+[ci-jobs.mjs](../scripts/ci-jobs.mjs) selects PR jobs. Client-only changes
+run the command suite and `@cli` journeys.
 
-With the default `GITHUB_TOKEN`, checks on the release PR wait for approval.
-Review the changes and choose
-[**Approve workflows to run**](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)
-when prompted. A new push can require approval again. To start checks
-automatically, configure `RELEASE_PLEASE_TOKEN` with repository Contents,
-Issues and Pull requests write access.
+[Release](../.github/workflows/release.yaml) publishes `nightly` from main.
+Merging the Release Please PR tags and publishes the version. Stable
+releases also move the minor, major and `latest` tags.
+
+With `GITHUB_TOKEN`, review the release PR and choose
+[Approve workflows to run](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow)
+when prompted. A new push may need another approval. For automatic checks,
+configure `RELEASE_PLEASE_TOKEN` with Contents, Issues and Pull requests
+write access.
 
 ## Dependency updates
 
-- Update the Go version and Dockerfile Go image digest together.
-- Pin actions to commit SHAs and images to digests. Run `scripts/check-pins.sh`.
-- Map vendored files in [third_party/browser/package.json](../third_party/browser/package.json).
+- Update Go and the Dockerfile Go image digest together. Pin actions by
+  commit and images by digest. Run `scripts/check-pins.sh`.
+- Map browser files in [package.json](../third_party/browser/package.json).
   Run `npm install --package-lock-only` there. Copy published files and
-  licenses into `internal/web/assets/vendor`, verify with
-  `scripts/check-vendor.sh` and run the journeys.
+  licenses into `internal/web/assets/vendor`. Run `scripts/check-vendor.sh`
+  and the journeys.

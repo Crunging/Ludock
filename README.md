@@ -1,104 +1,95 @@
 # Ludock
 
-Ludock gives you a web panel and a command line for the Docker game servers
-you already run with Compose, Portainer or Docker. It finds your games,
-shows who’s online, saves before a stop and warns players before a restart.
-Your servers stay yours. Ludock never creates servers or edits their
-definitions, and removing it leaves them as they were.
+Manage the Docker game servers you already run, from a web panel or the
+command line. See who’s playing, give friends a start button and back up
+worlds before a restart. Keep using Compose, Portainer or Docker to define
+your servers. Ludock finds them and leaves their definitions alone.
 
-![A Minecraft server’s status, players and resource history in Ludock](./docs/screenshots/overview.png)
+[Quick start](#quick-start) · [Supported games](docs/REFERENCE.md#supported-games) ·
+[Owner guide](docs/GUIDE.md) · [CLI](#command-line) · [More screenshots](#more-screenshots)
+
+![A Minecraft server’s status, players and resource history in Ludock](docs/screenshots/overview.png)
 
 ## Quick start
 
-You need Docker Engine 25 or later with Compose, on Linux (AMD64 or ARM64).
+Use a Linux host (AMD64 or ARM64) with Docker Engine 25 or later and Compose.
 
-1. On the host that runs your game servers, save
-   [`compose.yaml`](./compose.yaml) and start Ludock:
+**Start on a trusted network.** Ludock controls the host through the Docker
+socket. Anyone who can reach a fresh install can claim the first account
+for 10 minutes. For remote access, follow the [security steps](#security)
+before starting.
 
-   ```bash
+1. Save [compose.yaml](compose.yaml) in its own folder on the host running
+   your games. In that folder, run
+
+   ```sh
    docker compose up -d
    ```
 
-2. Within 10 minutes, open `http://<your-host>:3000` and create your account.
-   Took longer? The page then asks for the setup code from
-   `docker compose logs ludock`, or restart Ludock for another 10 minutes.
+2. Open `http://<your-host>:3000` and create your administrator account.
+   After 10 minutes, get the setup code with `docker compose logs ludock`.
+3. Look for your games on **Servers**. If one is missing, choose
+   **Missing a server?** below the list.
 
-3. Follow the short **Finish setting up** list on the first page. It helps you
-   set up alerts, and turns on nightly backups and automatic restarts in a click
-   each.
+Ludock monitors games automatically. Use **Finish setting up** to choose
+alerts, nightly backups and automatic restarts.
 
-![Game servers and the Finish setting up checklist](./docs/screenshots/setup.png)
-
-Servers on [supported game images](./docs/REFERENCE.md#supported-games) appear
-by themselves; several were [checked on real servers](./docs/REFERENCE.md#checked-on-real-servers). For any other container, choose **Missing a server?** under the
-server list.
-
-The [command line](./docs/GUIDE.md#use-the-command-line) is included in the
-same image. Sign in with your Ludock account and list your servers.
-
-```sh
-docker compose exec ludock ludock login alex
-docker compose exec ludock ludock servers
-```
+![Game servers and the Finish setting up checklist](docs/screenshots/setup.png)
 
 ## What it does
 
-- **Start, stop, and restart**, saving the world and warning players first on
-  games that can. Servers can also stop automatically when they stay empty.
-- **Consoles and logs** in the browser, and a list of who is online, with kick,
-  ban, and the Minecraft allowlist.
-- **Files:** upload, edit, unpack, and download a server's data.
-- **Backups** as plain tar archives, on a schedule, with weeks to months kept
-  and an optional second copy on another disk. Restore a whole backup or one
-  file.
-- **Schedules** for starts, stops, restarts, image updates, backups, and console
-  commands. Where the game allows, stops, restarts, and backups wait for
-  players to leave and warn anyone still online. Updates do the same when
-  there’s a newer image.
-- **Alerts** to Discord, ntfy, Gotify, Telegram, email, or a webhook when a
-  server goes down, its game stops answering, a backup fails, or a disk fills
-  up, and, if you like, when players join or leave. Plus automatic restarts
-  when a game hangs. If alerts stop getting through, Ludock says so.
-- **Image updates**, with a backup first and the previous version put back if
-  the new one fails to start. Ludock updates itself the same way, from
-  **Settings**.
-- **Sharing** by invite link. Let friends see a server, start it when it's
-  stopped, or run it. You can also let them change files and make backups.
-  Restoring and updates stay with administrators.
+- [Share a server](docs/GUIDE.md#share-a-server-with-a-friend) by invite
+  link. Choose what each friend can see or change.
+- [Manage players](docs/GUIDE.md#manage-players), read logs, send console
+  commands and [edit files](docs/GUIDE.md#files) from your browser.
+- [Schedule work](docs/GUIDE.md#schedule-restarts-and-other-actions) for
+  quiet hours. On supported games, wait for players to leave or warn them first.
+- [Back up worlds](docs/GUIDE.md#back-up-once-or-every-night) as plain
+  tar archives. Keep a second copy on another disk and restore a game or one file.
+- [Get alerts](docs/GUIDE.md#get-alerts) when a game hangs, a disk fills
+  up or a backup fails. You can also [stop empty servers](docs/GUIDE.md#stop-an-empty-server).
+- [Update server images](docs/GUIDE.md#update-a-server) with a safety
+  backup. If startup fails, Ludock puts the old container back, stopped.
 
-<details>
-<summary>More screenshots</summary>
+## Command line
 
-**Servers**
+Use your Ludock account in the same Compose folder. Replace `logan` with
+your username.
 
-![Minecraft, Factorio and Valheim in the server list](./docs/screenshots/servers.png)
+```sh
+docker compose exec ludock ludock login logan
+docker compose exec ludock ludock servers
+```
 
-**Backups**
-
-![A server's backups, one kept for good](./docs/screenshots/backups.png)
-
-**Files**
-
-![The file browser showing a Minecraft server's folders](./docs/screenshots/files.png)
-
-**Sharing**
-
-![Choosing what a friend can do on a server](./docs/screenshots/sharing.png)
-
-</details>
+[Run the client locally or remotely](docs/GUIDE.md#use-the-command-line)
+and follow the same jobs in **Activity**.
 
 ## Security
 
-Access to the Docker socket is control of the whole host, even mounted
-read-only. Run Ludock on a trusted network, and use an HTTPS reverse proxy to
-reach it from elsewhere. See [SECURITY.md](./SECURITY.md).
+The Docker socket gives Ludock control of the host, even when mounted
+read-only. For remote access, restrict port 3000, [set up an HTTPS
+proxy](docs/REFERENCE.md#remote-access) and [require a setup
+code](docs/REFERENCE.md#deployment). See the [security policy](SECURITY.md)
+for sharing, backups and private reports.
+
+## More screenshots
+
+<details>
+<summary>Servers, backups, files and sharing</summary>
+
+![Minecraft, Factorio and Valheim in the server list](docs/screenshots/servers.png)
+
+![A server’s backups, one kept for good](docs/screenshots/backups.png)
+
+![The file browser showing a Minecraft server’s folders](docs/screenshots/files.png)
+
+![Choosing what a friend can do on a server](docs/screenshots/sharing.png)
+
+</details>
 
 ## Documentation
 
-- [Guide](./docs/GUIDE.md): everyday tasks, and how backups, schedules,
-  consoles, and monitoring behave.
-- [Reference](./docs/REFERENCE.md): supported games, labels, limits, remote
-  access, environment variables, and restoring Ludock itself.
-- [Development](./docs/DEVELOPMENT.md): building, testing, and releasing.
-
-Licensed under the [MIT License](./LICENSE).
+[Guide](docs/GUIDE.md) · [Reference](docs/REFERENCE.md) ·
+[Tested games](docs/REFERENCE.md#checked-on-real-servers) ·
+[Development](docs/DEVELOPMENT.md) ·
+[MIT license](LICENSE)
