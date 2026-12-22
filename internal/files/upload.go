@@ -168,7 +168,7 @@ func (s *Service) UploadFiles(ctx context.Context, target Target, rootID, folder
 		}
 	}
 	if len(files) == 0 {
-		access.Cleanup(false)
+		access.discard()
 		return results, nil
 	}
 	// Each file is committed only while the game is still the run the
@@ -240,7 +240,7 @@ func (s *Service) UploadFiles(ctx context.Context, target Target, rootID, folder
 		if len(staged) > 0 {
 			cleanupErr = removeStaged(access)
 		}
-		access.Cleanup(cleanupErr != nil)
+		access.finish(cleanupErr)
 		return results, nil
 	}
 	// A failed upload may still be writing, so its helper is removed before
@@ -249,7 +249,7 @@ func (s *Service) UploadFiles(ctx context.Context, target Target, rootID, folder
 	if len(staged) > 0 {
 		settled := context.WithoutCancel(ctx)
 		if cleanup, cleanupErr := s.Acquire(settled, target, root, false, nil); cleanupErr == nil {
-			cleanup.Cleanup(removeStaged(cleanup) != nil)
+			cleanup.finish(removeStaged(cleanup))
 		} else {
 			log.Warn("Failed to clean up an upload temporary file", logging.F("container", target.ContainerID[:min(12, len(target.ContainerID))]))
 		}

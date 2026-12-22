@@ -288,6 +288,8 @@ func TestUploadFollowsGrant(t *testing.T) {
 		return response.StatusCode, string(answer)
 	}
 	helpers := func() (started, running int) {
+		// Finished helpers are removed in the background.
+		p.app.Files.Close()
 		for _, call := range p.engine.Requests {
 			if strings.HasSuffix(call, "/containers/create") {
 				started++
@@ -435,6 +437,7 @@ func TestUploadStallReleasesEverything(t *testing.T) {
 		if entries, _ := os.ReadDir(data); len(entries) != 1 {
 			t.Fatal(test.files, "left", entries)
 		}
+		p.app.Files.Close()
 		for _, id := range p.engine.SortedIDs() {
 			if c := p.engine.Container(id); c != nil && c.Config.Labels["ludock.internal"] != "" {
 				t.Fatal(test.files, "helper left")

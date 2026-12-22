@@ -104,6 +104,6 @@ func (s *Service) removeStage(ctx context.Context, target Target, root Root, arc
 		return err
 	}
 	_, err = access.request(ctx, helper.FileRequest{Operation: "unpack-cleanup", Root: root.Path, Path: archive, UploadID: id}, nil, nil)
-	access.Cleanup(err != nil)
+	access.finish(err)
 	return err
 }

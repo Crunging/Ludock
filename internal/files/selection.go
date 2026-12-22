@@ -92,7 +92,7 @@ func (s *Service) DeleteSelection(ctx context.Context, target Target, rootID, fo
 		return err
 	}
 	_, err = access.request(ctx, helper.FileRequest{Operation: "delete-paths", Root: root.Path, Path: normalized, Paths: names, DeleteTypes: types}, nil, nil)
-	access.Cleanup(err != nil)
+	access.finish(err)
 	return err
 }
 
@@ -124,7 +124,7 @@ func (s *Service) Move(ctx context.Context, target Target, rootID, folder string
 	}
 	_, err = access.request(ctx, helper.FileRequest{Operation: "move", Root: root.Path, Path: normalized, Paths: names,
 		Destination: destination}, nil, nil)
-	access.Cleanup(err != nil)
+	access.finish(err)
 	return err
 }
 
@@ -169,7 +169,7 @@ func (s *Service) Unpack(ctx context.Context, target Target, rootID, relative st
 	// that Ludock stopping cut off.
 	stage := Stage{Server: target.ServerID, Root: root.Path, Archive: normalized, ID: identity.NewUUID()}
 	if err := s.recordStage(ctx, stage); err != nil {
-		access.Cleanup(false)
+		access.discard()
 		return nil, err
 	}
 	request := helper.FileRequest{Operation: "unpack", Root: root.Path, Path: normalized, UploadID: stage.ID, Reserve: &reserve,
@@ -199,7 +199,7 @@ func (s *Service) Unpack(ctx context.Context, target Target, rootID, relative st
 		}
 		return nil, errUnconfirmed
 	}
-	access.Cleanup(false)
+	access.discard()
 	s.forgetStage(ctx, stage.ID)
 	var result helper.UnpackResult
 	if err := json.Unmarshal(out, &result); err != nil || result.Name == "" {

@@ -3,6 +3,7 @@ package files
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -89,6 +90,8 @@ type Service struct {
 	// listers are idle read-only helpers kept for the next listing of the
 	// same root, by container and root path.
 	listers map[string]*lister
+	// discarding counts the helpers being removed in the background.
+	discarding sync.WaitGroup
 }
 
 const listerIdle = 30 * time.Second
@@ -194,7 +197,9 @@ type Access struct {
 // Docker confirms removal, for work that may still be writing.
 func (a *Access) Cleanup(retry bool) error {
 	a.cleanupOnce.Do(func() {
-		defer a.proof.Cleanup()
+		if a.proof != nil {
+			defer a.proof.Cleanup()
+		}
 		if retry {
 			a.service.Docker.RemoveOperationHelper(a.container)
 			return
@@ -204,6 +209,26 @@ func (a *Access) Cleanup(retry bool) error {
 		})
 	})
 	return a.cleanupErr
+}
+
+// discard is Cleanup for a helper that no longer writes, which its caller
+// needn't wait for. One Docker can't remove exits on its own.
+func (a *Access) discard() {
+	a.service.discarding.Go(func() {
+		if a.Cleanup(false) != nil {
+			log.Warn("Failed to remove a file helper")
+		}
+	})
+}
+
+// finish ends a change. A failed one may still be writing, so its helper is
+// removed before finish returns.
+func (a *Access) finish(err error) {
+	if err != nil {
+		a.Cleanup(true)
+		return
+	}
+	a.discard()
 }
 
 func (a *Access) request(ctx context.Context, request helper.FileRequest, input io.Reader, trailer []byte) ([]byte, error) {
@@ -355,7 +380,7 @@ func (s *Service) Acquire(ctx context.Context, target Target, root Root, readOnl
 	if err != nil {
 		return nil, err
 	}
-	proof, err := launch.MountProof(ctx, s.Docker, s.Images, proofMounts, "")
+	sources, err := launch.MountSources(ctx, s.Docker, proofMounts)
 	if err != nil {
 		return nil, err
 	}
@@ -363,18 +388,36 @@ func (s *Service) Acquire(ctx context.Context, target Target, root Root, readOnl
 	if readOnly {
 		capabilities = []string{"DAC_OVERRIDE"}
 	}
+	// The helper starts while its validator pins the same folders. It only
+	// idles until prepare has compared them.
+	var proof *launch.Proof
+	var proofErr error
+	proven := make(chan struct{})
+	go func() {
+		defer close(proven)
+		proof, proofErr = launch.ProveSources(ctx, s.Docker, s.Images, sources, "")
+	}()
 	id, err := s.Docker.CreateHelper(ctx, docker.ContainerCreate{
 		Image: image, Entrypoint: []string{helper.Binary}, Cmd: []string{"helper", "idle", "2100000"}, User: "0",
 		Labels: launch.HelperLabels(launch.FileHelper), Env: launch.HelperEnv,
 		HostConfig: launch.HelperHost(projections, capabilities...),
 	})
-	if err != nil {
-		proof.Cleanup()
-		return nil, launch.HelperFailed(err)
+	created := err == nil
+	if created {
+		err = launch.Step(ctx, "starting a file helper", func(ctx context.Context) error { return s.Docker.Start(ctx, id) })
 	}
+	<-proven
 	access := &Access{service: s, container: id, blocked: blocked, mounts: nested, assertAccess: assertAccess, proof: proof}
-	if err := s.prepare(ctx, access, root, inspection); err != nil {
-		access.Cleanup(false)
+	// Docker refuses a missing folder too, but the validator says it plainly.
+	if err = cmp.Or(proofErr, launch.HelperFailed(err)); err == nil {
+		err = s.prepare(ctx, access, root, inspection)
+	}
+	if err != nil {
+		if created {
+			access.discard()
+		} else if proof != nil {
+			proof.Cleanup()
+		}
 		return nil, err
 	}
 	access.signature, access.startedAt = signature(inspection), inspection.State.StartedAt
@@ -396,7 +439,7 @@ func (s *Service) acquireLister(ctx context.Context, target Target, root Root, a
 			idle.access.assertAccess = assertAccess
 			return idle.access, s.releaser(key, idle.access), nil
 		}
-		idle.access.Cleanup(false)
+		idle.access.discard()
 	}
 	access, err := s.Acquire(ctx, target, root, true, assertAccess)
 	if err != nil {
@@ -433,9 +476,7 @@ func (s *Service) releaser(key string, access *Access) func(ok bool) {
 		s.mu.Lock()
 		if !ok || s.listers[key] != nil {
 			s.mu.Unlock()
-			if err := access.Cleanup(false); err != nil {
-				log.Warn("Failed to remove a file helper")
-			}
+			access.discard()
 			return
 		}
 		if s.listers == nil {
@@ -469,8 +510,9 @@ func (s *Service) Close() {
 	s.mu.Unlock()
 	for _, entry := range listers {
 		entry.timer.Stop()
-		entry.access.Cleanup(false)
+		entry.access.discard()
 	}
+	s.discarding.Wait()
 }
 
 // RemoveLeftovers removes file helpers left by an earlier process, which may
@@ -495,21 +537,24 @@ func (s *Service) RemoveLeftovers(ctx context.Context) error {
 	return nil
 }
 
+// prepare checks a started helper before its first request. The checks only
+// read, so they run together.
 func (s *Service) prepare(ctx context.Context, access *Access, root Root, inspection *docker.ContainerInspect) error {
-	if err := launch.Step(ctx, "starting a file helper", func(ctx context.Context) error { return s.Docker.Start(ctx, access.container) }); err != nil {
-		return launch.HelperFailed(err)
-	}
-	if err := launch.AssertMountIdentities(ctx, s.Docker, access.container, access.proof.Identities); err != nil {
-		return err
-	}
-	if _, err := access.request(ctx, helper.FileRequest{Operation: "check", Root: root.Path}, nil, nil); err != nil {
-		return err
-	}
+	var checks sync.WaitGroup
+	var identities, safe, changed error
+	checks.Go(func() {
+		identities = launch.AssertMountIdentities(ctx, s.Docker, access.container, access.proof.Identities)
+	})
+	checks.Go(func() {
+		_, safe = access.request(ctx, helper.FileRequest{Operation: "check", Root: root.Path}, nil, nil)
+	})
+	// Read after the helper's mounts were pinned, when it started.
 	fresh, err := s.Docker.Inspect(ctx, inspection.ID)
 	if err != nil || signature(fresh) != signature(inspection) {
-		return Error("FILE_TARGET_CHANGED", 409)
+		changed = Error("FILE_TARGET_CHANGED", 409)
 	}
-	return nil
+	checks.Wait()
+	return cmp.Or(identities, safe, changed)
 }
 
 type Listing struct {
@@ -587,7 +632,7 @@ func (s *Service) Mkdir(ctx context.Context, target Target, rootID, parent, name
 		return err
 	}
 	_, err = access.request(ctx, helper.FileRequest{Operation: "mkdir", Root: root.Path, Path: normalized}, nil, nil)
-	access.Cleanup(err != nil)
+	access.finish(err)
 	return err
 }
 
@@ -614,7 +659,7 @@ func (s *Service) Delete(ctx context.Context, target Target, rootID, relative, k
 		return err
 	}
 	_, err = access.request(ctx, helper.FileRequest{Operation: "delete", Root: root.Path, Path: normalized, DeleteTypes: []string{kind}}, nil, nil)
-	access.Cleanup(err != nil)
+	access.finish(err)
 	return err
 }
 
@@ -644,7 +689,7 @@ func (s *Service) Rename(ctx context.Context, target Target, rootID, relative, n
 	}
 	_, err = access.request(ctx, helper.FileRequest{Operation: "rename", Root: root.Path, Path: normalized,
 		Destination: destination}, nil, nil)
-	access.Cleanup(err != nil)
+	access.finish(err)
 	return err
 }
 
@@ -695,7 +740,7 @@ func (s *Service) write(ctx context.Context, target Target, root Root, normalize
 	}
 	// A failed upload may still be writing, so its helper is removed before
 	// the locks are released, as for Delete.
-	access.Cleanup(err != nil)
+	access.finish(err)
 	return err
 }
 
