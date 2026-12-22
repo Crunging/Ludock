@@ -38,8 +38,8 @@ test("pausing an update in another tab preserves the open schedule draft", { tag
   const other = await page.context().newPage();
   await other.goto("/servers/" + ownServer.id + "?tab=schedules");
   const same = other.locator("#schedule-list tbody tr");
-  await same.getByRole("button", { name: "Pause" }).click();
-  await expect(same.getByRole("button", { name: "Resume" })).toBeEnabled();
+  await same.getByRole("button", { name: "Pause" }).press("Enter");
+  await expect(same.getByRole("button", { name: "Resume" })).toBeFocused();
   await page.evaluate(() => document.dispatchEvent(new Event("refresh")));
   await expect(row.locator("td").nth(2)).toHaveText("Paused");
   await expect(time).toHaveValue("07:15");

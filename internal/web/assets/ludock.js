@@ -254,6 +254,7 @@
   document.addEventListener("htmx:before:request", function (event) {
     var ctx = event.detail.ctx, button = busyButton(ctx.sourceElement);
     if (!button || button.hasAttribute("data-idle-label")) return;
+    ctx.busyFocus = document.activeElement === button;
     ctx.idleContents = Array.from(button.childNodes);
     button.setAttribute("data-idle-label", button.textContent);
     button.textContent = button.getAttribute("data-busy-label");
@@ -332,6 +333,11 @@
       if (button.form) confirmations(button.form);
       if (ctx.response?.status >= 400 && button.closest("#backup-list")) htmx.trigger(button, "backups-changed");
     }
+    // Disabling a button takes focus from it, and a response can replace it.
+    if (ctx.busyFocus) setTimeout(function () {
+      var control = button.isConnected ? button : button.id && document.getElementById(button.id);
+      if (control && (!document.activeElement || document.activeElement === document.body)) control.focus();
+    });
     var form = ctx.request.form;
     if (ctx.response && ctx.response.status < 400 && form && form.matches("dialog form[data-close-on-success]")) {
       form.closest("dialog").close();
