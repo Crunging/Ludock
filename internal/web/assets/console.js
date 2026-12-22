@@ -158,6 +158,8 @@
   }
 
   var ACCESS_DENIED = [1008, 4001, 4003, 4401, 4403];
+  // Reconnecting asks for the log after the last line shown, not all of it again.
+  var lastLine = "";
   var socket = null, retries = 0, maxRetries = 10, reconnectTimer = null, stableTimer = null;
   function disconnected(code) {
     clearTimeout(reconnectTimer);
@@ -190,7 +192,8 @@
     state = "connecting";
     verified = false;
     showStatus("Connecting…", "active");
-    var url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + socketPath;
+    var url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + socketPath +
+      (lastLine && "&since=" + encodeURIComponent(lastLine));
     var ws;
     try { ws = new WebSocket(url); } catch (error) { disconnected(); return; }
     socket = ws;
@@ -224,6 +227,7 @@
         showStatus("Connected", "ok");
         updateControls();
       }
+      if (mode === "logs") lastLine = (message.data.match(/^\d{4}-\d\d-\d\dT[\d:.]+Z(?= )/gm) || [lastLine]).pop();
       receive(message);
     };
     ws.onclose = function (event) {

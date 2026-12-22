@@ -102,4 +102,17 @@ test("the console reconnects by itself after Docker or Ludock was away", async (
   away = false;
   await page.clock.fastForward("00:15");
   await expect(status).toHaveText("Connected");
+
+  // Logs continue after the last line shown instead of repeating.
+  await page.getByRole("navigation", { name: "Console mode" }).getByRole("link", { name: "Logs", exact: true }).click();
+  const output = page.locator(".xterm-rows > div");
+  await expect(output.filter({ hasText: "Starting minecraft server version" })).toHaveCount(1);
+  await sockets.at(-1).close();
+  await page.clock.fastForward("00:02");
+  await expect(output.filter({ hasText: "Following the server’s logs" })).toHaveCount(2);
+  const other = await page.context().newPage();
+  await openGameConsole(other, "Survival");
+  await sendGameCommand(other, "say after reconnecting");
+  await expect(output.filter({ hasText: "after reconnecting" })).not.toHaveCount(0);
+  await expect(output.filter({ hasText: "Starting minecraft server version" })).toHaveCount(1);
 });
