@@ -373,6 +373,14 @@ func parse(args []string) (spec, *command, error) {
 	return spec{}, c, usage("unknown command, see ludock --help")
 }
 
+// stopReason keeps what a command says about unfinished work, not Go's text.
+func stopReason(err error, reason string) string {
+	if waiting, ok := errors.AsType[*stoppedWaiting](err); ok {
+		return reason + "; " + waiting.Error()
+	}
+	return reason
+}
+
 // Main returns 2 for an invalid invocation and 1 for a failed request or job.
 func Main(ctx context.Context, args []string) int {
 	s, c, err := parse(args)
@@ -396,9 +404,9 @@ func Main(ctx context.Context, args []string) int {
 		problem.Code = "USAGE"
 		status = 2
 	case errors.Is(err, context.Canceled):
-		problem.Code = "CANCELLED"
+		problem = api.Problem{Code: "CANCELLED", Message: stopReason(err, "cancelled")}
 	case errors.Is(err, context.DeadlineExceeded):
-		problem.Code = "TIMEOUT"
+		problem = api.Problem{Code: "TIMEOUT", Message: stopReason(err, "timed out")}
 	}
 	if c.json {
 		json.NewEncoder(os.Stderr).Encode(api.Failure{Error: problem})

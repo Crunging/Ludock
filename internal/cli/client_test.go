@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 func TestSessionStaysAtItsOrigin(t *testing.T) {
@@ -127,6 +128,18 @@ func TestCancelDuringSignIn(t *testing.T) {
 			}
 		default:
 			t.Fatal("still waiting for the password after cancellation")
+		}
+	})
+}
+
+func TestTimeoutWhileWaitingNamesTheOperation(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer cancel()
+		_, err := (&command{ctx: ctx, json: true}).wait(object{"id": "backup-1", "status": "running"})
+		if got := stopReason(err, "timed out"); got != "timed out; operation backup-1 keeps running in Ludock" || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal(got, err)
 		}
 	})
 }
