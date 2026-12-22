@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"github.com/Crunging/Ludock/internal/tarstream"
@@ -283,6 +284,51 @@ func futimens(descriptor int, times *[2]unix.Timespec) error {
 // writers to the same filesystem cannot push it far into the reserve.
 const copyChunk = 1 << 20
 
+// parallelSyncs is how many small files are synced at once. The game is
+// stopped meanwhile, and a filesystem commits syncs that overlap together,
+// so thousands of small files don't each wait for the disk in turn.
+const parallelSyncs = 16
+
+// fileSyncs syncs and closes extracted files while later ones are written.
+type fileSyncs struct {
+	files chan fd
+	work  sync.WaitGroup
+	mu    sync.Mutex
+	err   error
+}
+
+func newFileSyncs() *fileSyncs {
+	s := &fileSyncs{files: make(chan fd)}
+	for range parallelSyncs {
+		s.work.Go(func() {
+			for file := range s.files {
+				err := fsync(int(file))
+				unix.Close(int(file))
+				if err != nil {
+					s.mu.Lock()
+					s.err = cmp.Or(s.err, err)
+					s.mu.Unlock()
+				}
+			}
+		})
+	}
+	return s
+}
+
+// failed is the first sync that failed so far.
+func (s *fileSyncs) failed() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.err
+}
+
+// finish waits for every file given to files; none may follow.
+func (s *fileSyncs) finish() error {
+	close(s.files)
+	s.work.Wait()
+	return s.err
+}
+
 // ExtractACLsLost follows the count restore-extract prints when the
 // destination refused an entry's ACLs.
 const ExtractACLsLost = "acls-lost"
@@ -361,6 +407,9 @@ func (x *extractor) run(argument string, stdin io.Reader) error {
 	}
 	var directories []directoryRecord
 	var rootMeta *directoryRecord
+	syncs := newFileSyncs()
+	finishSyncs := sync.OnceValue(syncs.finish)
+	defer finishSyncs()
 	reader := bufio.NewReaderSize(stdin, maxRecordLine)
 	chunk := make([]byte, copyChunk)
 	count := 0
@@ -468,14 +517,27 @@ func (x *extractor) run(argument string, stdin io.Reader) error {
 			if err := x.metadata(file, uid, gid, mode, record.Mtime, false, acls); err != nil {
 				return err
 			}
-			if err := unix.Fsync(int(file)); err != nil {
+			if err := syncs.failed(); err != nil {
 				return err
 			}
-			x.t.close(file)
+			// A larger file is synced before the next space check, which
+			// some filesystems answer without data not yet written out.
+			if size > copyChunk {
+				if err := fsync(int(file)); err != nil {
+					return err
+				}
+				x.t.close(file)
+			} else {
+				x.t.release(file)
+				syncs.files <- file
+			}
 		}
 		x.changed(names[:len(names)-1])
 	}
-	// Files were synced as written; their directories are synced once here,
+	if err := finishSyncs(); err != nil {
+		return err
+	}
+	// Files are synced by now; their directories are synced once here,
 	// before success is reported, rather than after every entry.
 	for index := len(directories) - 1; index >= 0; index-- {
 		record := directories[index]
@@ -490,7 +552,7 @@ func (x *extractor) run(argument string, stdin io.Reader) error {
 		if err := x.metadata(directory, record.uid, record.gid, record.mode, record.mtime, true, record.acls); err != nil {
 			return err
 		}
-		if err := unix.Fsync(int(directory)); err != nil {
+		if err := fsync(int(directory)); err != nil {
 			return err
 		}
 		x.t.close(directory)
@@ -509,11 +571,11 @@ func (x *extractor) run(argument string, stdin io.Reader) error {
 		if err != nil {
 			return err
 		}
-		if err := unix.Fsync(int(directory)); err != nil {
+		if err := fsync(int(directory)); err != nil {
 			return err
 		}
 	}
-	return unix.Fsync(int(x.destination))
+	return fsync(int(x.destination))
 }
 
 type fdWriter fd
