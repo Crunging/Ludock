@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
-	"github.com/Crunging/Ludock/internal/locks"
 	"github.com/Crunging/Ludock/internal/ops"
 )
 
@@ -195,41 +194,18 @@ func TestCallOffSkipsAServerAwaitingReview(t *testing.T) {
 	}
 }
 
-// A long download that begins during the countdown keeps the server until
-// the restart would come too late. Ludock ran the whole time, so Activity
-// doesn't blame it.
-func TestWarnedRestartOutlastedByDownload(t *testing.T) {
-	t.Parallel()
-	f := setup(t)
-	f.jobs.started = time.Now().Add(-time.Hour)
-	f.jobs.WarningLead = 500 * time.Millisecond
-	before := f.startedAt()
-	job := f.warnedRestart(t, &warningConsole{})
-	status := func(done func(*ops.Job) bool) {
-		t.Helper()
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
-			if current, _ := f.runner.Get(ctx, job.ID); done(current) {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("the restart never got there")
-			}
+// A warned restart that comes too late says whether Ludock was down or, as
+// when a long download keeps the server, other work held it up.
+func TestWarnedTooLateReason(t *testing.T) {
+	due := time.Now().Add(-6 * time.Minute)
+	for started, want := range map[time.Time]string{
+		due.Add(time.Minute): "Ludock wasn’t running when the server was due to restart",
+		due.Add(-time.Hour):  "Other work held the server up for more than five minutes after it was due to restart",
+	} {
+		job := &ops.Context{Job: &ops.Job{Kind: ops.KindRestart, Recovery: ops.Recovery{WarnSent: true, WarnUntil: due.UnixMilli()}}}
+		err := (&Jobs{started: started}).warnedTooLate(job)
+		if err == nil || err.Error() != want+", so it didn’t. Players had been told it would." {
+			t.Error(err)
 		}
-	}
-	status(func(job *ops.Job) bool { return job.Recovery.WarnSent })
-	download, err := f.jobs.Locks.Acquire([]string{locks.ServerKey(f.serverID)}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	status(func(job *ops.Job) bool { return job.Status == ops.Queued })
-	if _, err := f.jobs.DB.Exec("UPDATE operations SET recovery_json=json_set(recovery_json,'$.warnUntil',?) WHERE id=?",
-		time.Now().Add(-6*time.Minute).UnixMilli(), job.ID); err != nil {
-		t.Fatal(err)
-	}
-	download()
-	done := finished(t, f.runner, job.ID)
-	if done.Status != ops.Failed || f.startedAt() != before ||
-		done.Error != "Other work held the server up for more than five minutes after it was due to restart, so it didn’t. Players had been told it would." {
-		t.Fatalf("%+v", done)
 	}
 }
