@@ -639,7 +639,7 @@ templ OperationSummary(o OperationDetailView) {
 		if ActiveStatus(operation.Status) {
 			hx-get={ "/fragments/activity/" + operation.ID }
 			hx-trigger="every 2s"
-			hx-swap="outerHTML"
+			hx-swap="outerMorph"
 		}
 	>
 		<dl class="metadata-list operation-detail-summary">

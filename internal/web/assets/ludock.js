@@ -1050,8 +1050,7 @@
   // section, so CPU and memory show the same minute.
   var clock = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
   function chartPoints(chart) {
-    if (!chart.resourcePoints) chart.resourcePoints = JSON.parse(chart.getAttribute("data-points") || "[]");
-    return chart.resourcePoints;
+    return JSON.parse(chart.getAttribute("data-points") || "[]");
   }
   function nearestIndex(points, at) {
     var best = -1;
@@ -1108,6 +1107,11 @@
     var points = chartPoints(plot.closest(".resource-chart"));
     plot.readingAt = points.length ? points[points.length - 1][0] : null;
     readOut(plot.closest(".resource-history"), plot.readingAt);
+  });
+  // A refresh hides the readout of a chart that keeps focus.
+  document.addEventListener("htmx:after:swap", function () {
+    var plot = document.activeElement;
+    if (plot?.matches(".resource-chart__plot") && plot.readingAt) readOut(plot.closest(".resource-history"), plot.readingAt);
   });
   document.addEventListener("focusout", function (event) {
     var plot = event.target.closest && event.target.closest(".resource-chart__plot");

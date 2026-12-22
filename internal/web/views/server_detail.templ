@@ -1204,7 +1204,7 @@ templ SelectedOperation(a ActivityView) {
 		if a.Selected != nil && ActiveStatus(a.Selected.Status) {
 			hx-get={ "/fragments/servers/" + a.ServerID + "/operations/" + a.SelectedID + "?tab=" + a.Tab }
 			hx-trigger="every 2s"
-			hx-swap="outerHTML"
+			hx-swap="outerMorph"
 		}
 	>
 		<div class="section-heading">
