@@ -241,7 +241,7 @@ templ playerMenu(p PlayersView, name string) {
 				<form hx-post={ playerActionURL(p.ServerID, games.Kick) } hx-target="#detail-status">
 					<input type="hidden" name="player" value={ name }/>
 					<input type="hidden" name="key" value={ players.OnlineKey(p.Reading, name) }/>
-					<button type="submit" class="action-menu__action">Kick</button>
+					<button type="submit" class="action-menu__action" data-busy-label="Working…">Kick</button>
 				</form>
 			}
 			if p.Moderation.Offers(games.Ban) {
