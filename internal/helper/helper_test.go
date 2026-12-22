@@ -134,7 +134,7 @@ func TestDownloadKeepsSymlinks(t *testing.T) {
 	}
 }
 
-// A running game writes and removes files while its folder is listed or
+// A running game writes and removes files and folders while theirs is listed or
 // downloaded.
 func TestReadWhileFilesVanish(t *testing.T) {
 	root, _ := dataRoot(t)
@@ -155,6 +155,10 @@ func TestReadWhileFilesVanish(t *testing.T) {
 				}
 				for index := range 40 {
 					os.Remove(filepath.Join(folder, "level-"+strconv.Itoa(index)))
+				}
+				for range 20 {
+					os.MkdirAll(filepath.Join(folder, "cache", "new"), 0o755)
+					os.RemoveAll(filepath.Join(folder, "cache"))
 				}
 			}
 		}

@@ -378,7 +378,7 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 	if link {
 		file, err = h.t.openAt(parent, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	}
-	// A running game can remove a file after its folder was read, or once it
+	// A running game can remove an entry after its folder was read, or once it
 	// is open, which leaves it no links. A backup runs with the game stopped,
 	// so there it stays an error.
 	skipRemoved := depth > 0 && h.request.Operation != "backup"
@@ -414,7 +414,8 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 			return err
 		}
 		children, err := names(file)
-		if err != nil {
+		// Reading an open folder that was since removed finds nothing.
+		if err != nil && !(skipRemoved && isNotExist(err)) {
 			return err
 		}
 		for _, child := range children {
