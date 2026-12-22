@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.3.1](https://github.com/Crunging/Ludock/compare/v1.3.0...v1.3.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **backups:** keep other old backups when one can't be deleted ([#530](https://github.com/Crunging/Ludock/issues/530)) ([4342866](https://github.com/Crunging/Ludock/commit/43428666a37d28644d903cc4c4a6cf96c8968381))
+* **files:** download a folder while the game removes folders in it ([#531](https://github.com/Crunging/Ludock/issues/531)) ([44fc1ad](https://github.com/Crunging/Ludock/commit/44fc1ad70c7661f8b1cef57afdbac75a4362bd1a))
+* finish updates and backups when Docker or a disk gets in the way ([#524](https://github.com/Crunging/Ludock/issues/524)) ([24cab4c](https://github.com/Crunging/Ludock/commit/24cab4c9220969e055f310313cb08afb535ab730))
+* open, download and manage files that used to be refused ([#526](https://github.com/Crunging/Ludock/issues/526)) ([b27b1e7](https://github.com/Crunging/Ludock/commit/b27b1e74b112ca1785dc88e3c0bd40745bcdf4a0))
+* **panel:** say what went wrong and what to do next ([#533](https://github.com/Crunging/Ludock/issues/533)) ([283a43c](https://github.com/Crunging/Ludock/commit/283a43cd5476e1a710de2226c4fa1490ae1de756))
+* **panel:** stop live updates and dropped connections from losing your work ([#532](https://github.com/Crunging/Ludock/issues/532)) ([f229be4](https://github.com/Crunging/Ludock/commit/f229be4a6c68d99750fcf0f6c871f58048df9683))
+* **schedules:** wait for a container Docker is recreating ([#528](https://github.com/Crunging/Ludock/issues/528)) ([aa0c2ca](https://github.com/Crunging/Ludock/commit/aa0c2ca6ec7d4cebc06d74c85f9ecf430a0366af))
+* **sharing:** give new friends start access by default ([#529](https://github.com/Crunging/Ludock/issues/529)) ([ac90d68](https://github.com/Crunging/Ludock/commit/ac90d685defd007a9128831ef0bcb10b884d8a79))
+* show the join address and players first on a server's page ([#522](https://github.com/Crunging/Ludock/issues/522)) ([c12a86e](https://github.com/Crunging/Ludock/commit/c12a86e45d99959da2529147ae1c8008b59ac469))
+
+
+### Performance Improvements
+
+* **backups:** keep games with many small files stopped for less time ([#535](https://github.com/Crunging/Ludock/issues/535)) ([3b98707](https://github.com/Crunging/Ludock/commit/3b98707d813de8731e097bf4f4967498b306e39f))
+* **console:** show command replies about five times sooner ([#536](https://github.com/Crunging/Ludock/issues/536)) ([82be201](https://github.com/Crunging/Ludock/commit/82be201ce7199571ee0d8a2ab108929b3bb8fdf9))
+* **files:** answer file changes about twice as fast ([#538](https://github.com/Crunging/Ludock/issues/538)) ([4c46368](https://github.com/Crunging/Ludock/commit/4c46368778b731e435480b0bf141d595d3decd0c))
+* **panel:** open a server without waiting for its statistics ([#537](https://github.com/Crunging/Ludock/issues/537)) ([d664c21](https://github.com/Crunging/Ludock/commit/d664c21b28bababe027938ad3620359da273d985))
+* **panel:** open Files, Console and servers sooner ([#539](https://github.com/Crunging/Ludock/issues/539)) ([c079afc](https://github.com/Crunging/Ludock/commit/c079afced058526dcdff1e55b9f43ad7ae348b0a))
+* **restore:** cut downtime when a backup holds thousands of small files ([#525](https://github.com/Crunging/Ludock/issues/525)) ([cf63d0d](https://github.com/Crunging/Ludock/commit/cf63d0d257d5c1b1ea84c600c204460af1ce4765))
+
 ## [1.3.0](https://github.com/Crunging/Ludock/compare/v1.2.0...v1.3.0) (2026-12-19)
 
 
