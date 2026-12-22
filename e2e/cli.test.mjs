@@ -510,6 +510,12 @@ describe("Ludock against fake Docker", { concurrency: 4 }, () => {
     assert.equal(result.restoredBackupId, job.result.backupId);
     assert.ok(result.safetyBackupId);
     assert.equal(readFileSync(marker, "utf8"), "before");
+
+    // Lists tell servers with the same name apart by their containers.
+    await ludock(["servers", "name", id, "Survival"]);
+    const shown = "Survival (valheim)";
+    await ludock(["backups", "restore", shown, job.result.backupId, "--confirm", shown, "--yes", "--wait"]);
+    await ludock(["servers", "update", shown, "--skip-backup", "--recreate", "--confirm", "Survival", "--yes", "--wait"]);
     assert.ok(existsSync(join(dir, "admin.session")));
     await ludock(["logout"]);
     assert.ok(!existsSync(join(dir, "admin.session")));
