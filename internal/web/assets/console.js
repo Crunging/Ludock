@@ -158,8 +158,21 @@
   }
 
   var ACCESS_DENIED = [1008, 4001, 4003, 4401, 4403];
-  // Reconnecting asks for the log after the last line shown, not all of it again.
-  var lastLine = "";
+  // Reconnecting asks for the log after the last line shown, not all of it
+  // again. A line can arrive in pieces, so it counts once it has ended and the
+  // other stream isn't partway through one.
+  var lastLine = "", started = { stdout: null, stderr: null };
+  function noteLines(type, text) {
+    if (!(type in started)) return;
+    text.split("\n").forEach(function (part, index) {
+      if (index > 0) {
+        var time = started[type];
+        started[type] = null;
+        if (started.stdout === null && started.stderr === null && time > lastLine) lastLine = time;
+      }
+      if (part && started[type] === null) started[type] = (part.match(/^\d{4}-\d\d-\d\dT[\d:.]+Z(?= )/) || [""])[0];
+    });
+  }
   var socket = null, retries = 0, maxRetries = 10, reconnectTimer = null, stableTimer = null;
   function disconnected(code) {
     clearTimeout(reconnectTimer);
@@ -191,6 +204,7 @@
     if (retryButton) retryButton.hidden = true;
     state = "connecting";
     verified = false;
+    started = { stdout: null, stderr: null };
     showStatus("Connecting…", "active");
     var url = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + socketPath +
       (lastLine && "&since=" + encodeURIComponent(lastLine));
@@ -227,7 +241,7 @@
         showStatus("Connected", "ok");
         updateControls();
       }
-      if (mode === "logs") lastLine = (message.data.match(/^\d{4}-\d\d-\d\dT[\d:.]+Z(?= )/gm) || [lastLine]).pop();
+      if (mode === "logs") noteLines(message.type, message.data);
       receive(message);
     };
     ws.onclose = function (event) {
