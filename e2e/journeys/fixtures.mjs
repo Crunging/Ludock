@@ -17,10 +17,21 @@ export function expectOffline(page) {
 }
 
 function watch(page, problems) {
+  // Real Docker changes the host's network when it recreates a container, so
+  // Chrome drops requests in flight. It logs why just before htmx reports each.
+  let dropped = 0;
   page.on("pageerror", (error) => problems.push(String(error)));
   page.on("console", (message) => {
+    if (message.type() !== "error") return;
     // Browsers log failed responses; journeys assert on the page instead.
-    if (message.type() !== "error" || /Failed to load resource/.test(message.text())) return;
+    if (/Failed to load resource/.test(message.text())) {
+      if (/net::ERR_NETWORK_CHANGED/.test(message.text())) dropped++;
+      return;
+    }
+    if (dropped && /^htmx: htmx:error: Failed to fetch/.test(message.text())) {
+      dropped--;
+      return;
+    }
     if (offline.has(page) && /^htmx: htmx:(sse:)?error: /.test(message.text())) return;
     problems.push(message.text());
   });
