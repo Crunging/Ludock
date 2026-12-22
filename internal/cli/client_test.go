@@ -87,6 +87,22 @@ func TestDownloadLeavesNoPartialArchive(t *testing.T) {
 	}
 }
 
+func TestUploadKeepsFileNames(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, name := range []string{"caf\u00e9.cfg", "caf\xe9.cfg"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sources, err := gather([]string{filepath.Join(dir, "caf\u00e9.cfg")}, false); err != nil || sources[0].Name != "caf\u00e9.cfg" {
+		t.Fatal(sources, err)
+	}
+	if sources, err := gather([]string{dir}, false); err == nil {
+		t.Fatal("a file would be stored under another name", sources)
+	}
+}
+
 func TestCancelDuringSignIn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
