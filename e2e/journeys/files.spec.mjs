@@ -108,6 +108,11 @@ test("a save is refused when the file changed after the editor opened", async ({
   await expect(dialog.getByRole("alert")).toContainText("The server changed in Docker");
   await expect(editor).toHaveValue("motd=Mine\n");
   expect(readFileSync(properties, "utf8")).toBe("motd=Written by the game\n");
+
+  await page.context().clearCookies();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("You’re signed out");
+  await expect(editor).toHaveValue("motd=Mine\n");
 });
 
 test("an upload whose result is lost stops the next batch and keeps the confirmed count", async ({ page, ownServer }) => {

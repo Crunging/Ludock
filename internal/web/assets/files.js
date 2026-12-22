@@ -55,10 +55,8 @@
         body: text.value,
         credentials: "same-origin",
       });
-      if (response.status === 401) {
-        window.location.assign("/login");
-        return;
-      }
+      // Going to sign in would drop the edit.
+      if (response.status === 401) throw new Error("You’re signed out, so your edit was not saved. Copy it, then reload the page and sign in.");
       body = await response.text();
       if (!/file-preview-title/.test(body)) {
         // Other failures come back as an alert fragment; show only its text.
