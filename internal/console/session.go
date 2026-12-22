@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -67,7 +68,9 @@ type Access struct {
 	revision   int64
 	mu         sync.Mutex
 	user       *db.SessionUser
-	stop       context.CancelFunc
+	// container is the server's container as last inspected.
+	container servers.Container
+	stop      context.CancelFunc
 	// allowedAt is when Allowed last confirmed each capability.
 	allowedAt map[authz.Capability]time.Time
 }
@@ -96,7 +99,12 @@ func (s *Sessions) Authorize(ctx context.Context, channel Channel, validate func
 	if user == nil || !identity.ValidID(serverID) {
 		return fail()
 	}
-	serverContext, err := s.Servers.ResolveAuthorized(ctx, user, serverID, capability, -1)
+	// Its own container is enough for a server that is as last seen. Any other,
+	// such as one just recreated, has to be found again.
+	serverContext, err := s.Servers.VerifyAuthorized(ctx, user, serverID, capability, -1)
+	if err != nil {
+		serverContext, err = s.Servers.ResolveAuthorized(ctx, user, serverID, capability, -1)
+	}
 	if docker.Unavailable(err) {
 		return retry()
 	}
@@ -104,7 +112,7 @@ func (s *Sessions) Authorize(ctx context.Context, channel Channel, validate func
 		return fail()
 	}
 	access := &Access{sessions: s, channel: channel, validate: validate, ServerID: serverID, capability: capability,
-		Context: serverContext, revision: serverContext.Logical.BindingRevision, user: user}
+		Context: serverContext, revision: serverContext.Logical.BindingRevision, user: user, container: serverContext.Container}
 	if !access.Allowed(capability) {
 		return nil
 	}
@@ -216,6 +224,9 @@ func (a *Access) revalidate(ctx context.Context, discover bool) (*servers.Contex
 		a.channel.Close(ClosePolicy, "Server access changed")
 		return nil, errCancelled
 	}
+	a.mu.Lock()
+	a.container = refreshed.Container
+	a.mu.Unlock()
 	return refreshed, nil
 }
 
@@ -318,6 +329,13 @@ func (m Mode) MaxCommandLength() int {
 
 const maxPending = 10
 
+// Prepare is the message that says someone is about to send a command.
+const Prepare = `{"type":"prepare"}`
+
+// commandPause is how long after a command its players are read, unless
+// another follows.
+const commandPause = time.Second
+
 // commandLimit bounds one command, including a shell command's 60 seconds
 // and the wait for the server lock and a console helper.
 const commandLimit = 90 * time.Second
@@ -365,11 +383,29 @@ func (s *Sessions) Console(ctx context.Context, channel Channel, validate func(c
 		send("system", "Administrator shell. Each command runs for at most 60 seconds and needs the server’s timeout utility.")
 	}
 
+	standby := &Standby{runtime: s.Runtime}
+	defer standby.Close()
+	// A game reached through a helper gets it started before the command.
+	prepare := func() {
+		access.mu.Lock()
+		container := access.container
+		access.mu.Unlock()
+		if mode == GameMode && container.State == "running" && adapter.Transport != games.TransportContainerStdin &&
+			container.Labels[games.LabelConsoleHost] == "" {
+			standby.Prepare(container.ID, container.StateSince)
+		}
+	}
+	var typing atomic.Bool
 	commands := make(chan string, maxPending)
 	go func() {
 		defer close(commands)
 		for raw := range input {
 			if !access.permitted(capability) {
+				continue
+			}
+			if raw == Prepare {
+				typing.Store(true)
+				prepare()
 				continue
 			}
 			select {
@@ -399,10 +435,22 @@ func (s *Sessions) Console(ctx context.Context, channel Channel, validate func(c
 	// A command the browser sent runs to the end even if the browser leaves,
 	// as when someone sends one and opens another page.
 	commandCtx := context.WithoutCancel(ctx)
+	// Reading players holds the server, so it waits for a pause in commands.
+	var changed *time.Timer
+	if mode == GameMode && s.Commanded != nil {
+		changed = time.AfterFunc(time.Hour, func() { s.Commanded(serverID) })
+		defer func() {
+			if changed.Stop() {
+				changed.Reset(0)
+			}
+		}()
+		changed.Stop()
+	}
 	for raw := range commands {
 		if !access.permitted(capability) {
 			continue
 		}
+		unread := changed != nil && changed.Stop()
 		run, cancel := context.WithTimeout(commandCtx, commandLimit)
 		// Leaving no longer ends a command, so its access is rechecked on its
 		// own: a silent shell command otherwise checks only as it prints.
@@ -421,7 +469,7 @@ func (s *Sessions) Console(ctx context.Context, channel Channel, validate func(c
 				}
 			}
 		}()
-		succeeded := s.execute(run, access, mode, raw, secrets, send, prefix, options.IP)
+		succeeded := s.execute(run, access, standby, mode, raw, secrets, send, prefix, options.IP)
 		cancel()
 		if options.ReportCompletion {
 			outcome := "failed"
@@ -431,13 +479,16 @@ func (s *Sessions) Console(ctx context.Context, channel Channel, validate func(c
 			send("complete", outcome)
 		}
 		// The command's lock is released by now, so a reading can take it.
-		if succeeded && mode == GameMode && s.Commanded != nil {
-			s.Commanded(serverID)
+		if changed != nil && (succeeded || unread) {
+			changed.Reset(commandPause)
+		}
+		if typing.Load() {
+			prepare()
 		}
 	}
 }
 
-func (s *Sessions) execute(ctx context.Context, access *Access, mode Mode, raw string, secrets []string, send func(string, string), prefix, ip string) bool {
+func (s *Sessions) execute(ctx context.Context, access *Access, standby *Standby, mode Mode, raw string, secrets []string, send func(string, string), prefix, ip string) bool {
 	var message struct {
 		Type string  `json:"type"`
 		Data *string `json:"data"`
@@ -546,7 +597,7 @@ func (s *Sessions) execute(ctx context.Context, access *Access, mode Mode, raw s
 	}
 	if mode == GameMode {
 		err = s.Runtime.GameCommand(ctx, Target{ContainerID: current.Logical.ContainerID, Labels: current.Container.Labels,
-			State: current.Container.State}, adapter, command, output, assertAccess)
+			State: current.Container.State, Run: current.Container.StateSince, Standby: standby}, adapter, command, output, assertAccess)
 	} else {
 		err = s.Runtime.Shell(ctx, current.Logical.ContainerID, command, output, assertAccess)
 	}

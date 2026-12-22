@@ -406,6 +406,16 @@ func (e *Engine) containerRequest(w http.ResponseWriter, r *http.Request, refere
 					}
 				}
 				attach(c, reader, write(1), write(2))
+				// A helper's process has ended; a game outlives whoever attached.
+				e.mu.Lock()
+				var hook func(*Container)
+				if c.Host.AutoRemove && c.State.Running && e.containers[id] == c {
+					hook = e.exitLocked(c, 0, processExit)
+				}
+				e.mu.Unlock()
+				if hook != nil {
+					hook(c)
+				}
 			})
 			return
 		}

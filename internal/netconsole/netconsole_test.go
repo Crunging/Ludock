@@ -112,6 +112,33 @@ func TestSourceRCON(t *testing.T) {
 	}
 }
 
+// A game that splits long replies at a known size ends one with a shorter
+// packet, so what comes after it isn't waited for.
+func TestSourceRCONReplyEndsAtShortPacket(t *testing.T) {
+	const size = 16
+	long := strings.Repeat("a", size)
+	host, port := listen(t, func(conn net.Conn) {
+		id, _, _, err := readPacket(conn)
+		if err != nil {
+			return
+		}
+		packet, _ := EncodeRCON(id, 2, "")
+		conn.Write(packet)
+		id, _, _, _ = readPacket(conn)
+		for _, body := range []string{long, "end", "late"} {
+			packet, _ := EncodeRCON(id, 0, body)
+			conn.Write(packet)
+			time.Sleep(responseQuiet * 2 / 3)
+		}
+		io.Copy(io.Discard, conn)
+	})
+	for splitAt, want := range map[int]string{0: long + "endlate", size: long + "end"} {
+		if response, err := SourceRCON(ctx, host, port, "secret", "help", Control{SplitAt: splitAt}); err != nil || response != want {
+			t.Errorf("%d: %q %v", splitAt, response, err)
+		}
+	}
+}
+
 // Palworld 1.0.5 answers every command with ID 0, captured from
 // thijsvanloef/palworld-server-docker; Ludock waited out every reply.
 // A packet of another type with ID 0 is still not the reply.

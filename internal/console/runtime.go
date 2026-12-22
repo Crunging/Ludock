@@ -114,6 +114,9 @@ type Target struct {
 	ContainerID string
 	Labels      map[string]string // approved configuration labels
 	State       string
+	// Run is when the container started and Standby may hold a helper for it.
+	Run     int64
+	Standby *Standby
 }
 
 type Runtime struct {
@@ -235,11 +238,11 @@ func (r *Runtime) query(ctx context.Context, target Target, adapter *games.Adapt
 	}
 	var response string
 	if host != "" {
-		response, err = netconsole.Execute(ctx, string(transport), host, port, password, command, netconsole.Control{AssertAccess: access.write})
+		response, err = netconsole.Execute(ctx, string(transport), host, port, password, command, netconsole.Control{AssertAccess: access.write, SplitAt: adapter.SplitAt})
 	} else {
 		var reply helperReply
-		reply, err = r.networkHelper(ctx, target.ContainerID, helper.NetworkConsoleRequest{Transport: string(transport),
-			Port: port, Password: password, Command: command}, access)
+		reply, err = r.networkHelper(ctx, target, helper.NetworkConsoleRequest{Transport: string(transport),
+			Port: port, Password: password, Command: command, SplitAt: adapter.SplitAt}, access)
 		if err == nil && reply.Response == nil {
 			err = errors.New("game console command failed")
 		}
@@ -797,9 +800,75 @@ func (r *Runtime) RemoveLeftovers(ctx context.Context) error {
 	return nil
 }
 
-// Run in the game's network namespace to reach its loopback. Even on timeout
-// or revocation the caller holds the server lock until Docker confirms removal.
-func (r *Runtime) networkHelper(ctx context.Context, containerID string, request helper.NetworkConsoleRequest, access commandAccess) (helperReply, error) {
+// consoleHelper is a started helper waiting for its request.
+type consoleHelper struct {
+	ref  string
+	conn *docker.Conn
+}
+
+func (r *Runtime) removeHelper(ref string) {
+	for r.Docker.RemoveHelper(context.Background(), ref) != nil {
+		time.Sleep(time.Second)
+	}
+}
+
+// openHelper starts a helper in the game's network namespace, to reach its
+// loopback. It waits at most wait for a request. After a failure it returns
+// only once Docker confirms the helper is gone.
+func (r *Runtime) openHelper(ctx context.Context, containerID string, wait time.Duration, check func() error) (_ *consoleHelper, err error) {
+	image, err := r.Images.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	name := "ludock-console-" + identity.NewUUID()
+	// Never race create/start: wait for the outcome, then remove even a
+	// late-created helper. The wait has its own bound, since the server lock is
+	// held until then.
+	limit := 2 * time.Minute
+	if r.createLimit > 0 {
+		limit = r.createLimit
+	}
+	create, cancelCreate := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	defer cancelCreate()
+	host := launch.HelperHost(nil)
+	host.NetworkMode = "container:" + containerID
+	created, err := r.Docker.CreateHelper(create, docker.ContainerCreate{Name: name, Image: image,
+		Entrypoint: []string{helper.Binary}, Cmd: []string{"helper", "network-console", strconv.FormatInt(wait.Milliseconds(), 10)}, User: "65534:65534",
+		OpenStdin: true, StdinOnce: true, Env: launch.HelperEnv,
+		Labels: launch.HelperLabels(launch.ConsoleHelper), HostConfig: host})
+	ref := created
+	if ref == "" {
+		// A lost create response may still have created the named helper.
+		ref = name
+	}
+	defer func() {
+		if err != nil {
+			r.removeHelper(ref)
+		}
+	}()
+	if err != nil {
+		return nil, err
+	}
+	if check != nil {
+		if err := check(); err != nil {
+			return nil, err
+		}
+	}
+	conn, err := r.Docker.Attach(ctx, ref, docker.AttachOptions{Stream: true, Stdin: true, Stdout: true, Stderr: true})
+	if err != nil {
+		return nil, err
+	}
+	if err := r.Docker.Start(ctx, ref); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return &consoleHelper{ref: ref, conn: conn}, nil
+}
+
+// networkHelper sends one request through a helper. One that answered has
+// nothing left to do and exits by itself. Otherwise, even on timeout or
+// revocation, the caller holds the server lock until Docker confirms removal.
+func (r *Runtime) networkHelper(ctx context.Context, target Target, request helper.NetworkConsoleRequest, access commandAccess) (_ helperReply, err error) {
 	check := func(assertAccess func() error) error {
 		if ctx.Err() != nil {
 			return errCancelled
@@ -834,7 +903,7 @@ func (r *Runtime) networkHelper(ctx context.Context, containerID string, request
 			}
 		}()
 	}
-	preparation := time.AfterFunc(5*time.Second, func() { cancel(errors.New("game console preparation timed out")) })
+	preparation := time.AfterFunc(preparationLimit, func() { cancel(errPreparation) })
 	defer preparation.Stop()
 	failure := func(err error) error {
 		if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
@@ -845,52 +914,21 @@ func (r *Runtime) networkHelper(ctx context.Context, containerID string, request
 		}
 		return err
 	}
-	image, err := r.Images.Resolve(ctx)
-	if err != nil {
-		return helperReply{}, failure(err)
+	opened := target.Standby.take(ctx, target.ContainerID, target.Run)
+	if opened == nil {
+		if opened, err = r.openHelper(ctx, target.ContainerID, helper.ConsoleLimit, func() error { return check(access.write) }); err != nil {
+			return helperReply{}, failure(err)
+		}
 	}
-	name := "ludock-console-" + identity.NewUUID()
-	// Never race create/start: wait for the outcome, then remove even a
-	// late-created helper. The wait has its own bound, since the server lock is
-	// held until then.
-	limit := 2 * time.Minute
-	if r.createLimit > 0 {
-		limit = r.createLimit
-	}
-	create, cancelCreate := context.WithTimeout(context.WithoutCancel(ctx), limit)
-	defer cancelCreate()
-	host := launch.HelperHost(nil)
-	host.NetworkMode = "container:" + containerID
-	created, err := r.Docker.CreateHelper(create, docker.ContainerCreate{Name: name, Image: image,
-		Entrypoint: []string{helper.Binary}, Cmd: []string{"helper", "network-console"}, User: "65534:65534",
-		OpenStdin: true, StdinOnce: true, Env: launch.HelperEnv,
-		Labels: launch.HelperLabels(launch.ConsoleHelper), HostConfig: host})
-	helperRef := created
-	if helperRef == "" {
-		// A lost create response may still have created the named helper.
-		helperRef = name
-	}
+	conn := opened.conn
 	defer func() {
-		for r.Docker.RemoveHelper(context.Background(), helperRef) != nil {
-			time.Sleep(time.Second)
+		conn.Close()
+		if err != nil {
+			r.removeHelper(opened.ref)
 		}
 	}()
-	if err != nil {
-		return helperReply{}, failure(err)
-	}
-	if err := check(access.write); err != nil {
-		return helperReply{}, failure(err)
-	}
-	conn, err := r.Docker.Attach(ctx, helperRef, docker.AttachOptions{Stream: true, Stdin: true, Stdout: true, Stderr: true})
-	if err != nil {
-		return helperReply{}, failure(err)
-	}
-	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stop()
-	if err := r.Docker.Start(ctx, helperRef); err != nil {
-		return helperReply{}, failure(err)
-	}
 	if err := check(access.write); err != nil {
 		return helperReply{}, failure(err)
 	}
