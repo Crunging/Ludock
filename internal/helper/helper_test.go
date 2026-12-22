@@ -109,8 +109,9 @@ func TestListHidesBlockedAndReportsSymlinks(t *testing.T) {
 	}
 }
 
-// A running game writes and removes files while its folder is listed.
-func TestListWhileFilesVanish(t *testing.T) {
+// A running game writes and removes files while its folder is listed or
+// downloaded.
+func TestReadWhileFilesVanish(t *testing.T) {
 	root, _ := dataRoot(t)
 	folder := filepath.Join(root, "world")
 	for index := range 300 {
@@ -124,16 +125,24 @@ func TestListWhileFilesVanish(t *testing.T) {
 			case <-stop:
 				return
 			default:
-				os.WriteFile(filepath.Join(folder, "level.dat_new"), nil, 0o644)
-				os.Remove(filepath.Join(folder, "level.dat_new"))
+				for index := range 40 {
+					os.WriteFile(filepath.Join(folder, "level-"+strconv.Itoa(index)), nil, 0o644)
+				}
+				for index := range 40 {
+					os.Remove(filepath.Join(folder, "level-"+strconv.Itoa(index)))
+				}
 			}
 		}
 	}()
 	defer func() { close(stop); <-stopped }()
-	for range 200 {
+	for range 50 {
 		out, code := runFile(t, FileRequest{Operation: "list", Root: root, Path: "world"}, nil)
 		if code != 0 || !strings.Contains(out, `"kept-299"`) {
-			t.Fatal(code)
+			t.Fatal("list", code)
+		}
+		out, code = runFile(t, FileRequest{Operation: "download", Root: root, Path: "world"}, nil)
+		if code != 0 || !strings.Contains(out, "world/kept-299") {
+			t.Fatal("download", code)
 		}
 	}
 }

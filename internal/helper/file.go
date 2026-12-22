@@ -372,12 +372,23 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 	if link {
 		file, err = h.t.openAt(parent, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	}
+	// A running game can remove a file after its folder was read, or once it
+	// is open, which leaves it no links. A backup runs with the game stopped,
+	// so there it stays an error.
+	skipRemoved := depth > 0 && h.request.Operation != "backup"
+	if skipRemoved && isNotExist(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	info, err := fstat(file)
 	if err != nil {
 		return err
+	}
+	if skipRemoved && isRegular(info) && info.Nlink == 0 {
+		h.t.close(file)
+		return nil
 	}
 	// Checked as the walk goes, not only before it, in case a mount appeared
 	// since.
