@@ -48,7 +48,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "restore-extract":
 		return RunRestoreExtract(argument(1), stdin, stdout, stderr)
 	case "network-console":
-		return RunNetworkConsole(stdin, stdout)
+		return RunNetworkConsole(argument(1), stdin, stdout)
 	}
 	fmt.Fprintln(stderr, "Usage: ludock helper <file|idle|mount-proof|mount-identities|restore|restore-extract|network-console> …")
 	return 2

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -22,6 +23,8 @@ type NetworkConsoleRequest struct {
 	Port      int    `json:"port"`
 	Password  string `json:"password"`
 	Command   string `json:"command"`
+	// SplitAt is netconsole.Control's.
+	SplitAt int `json:"splitAt,omitempty"`
 	// Query asks the game's status query beside the command, or alone when
 	// Transport is empty.
 	Query *StatusRequest `json:"query,omitempty"`
@@ -47,14 +50,22 @@ type StatusResult struct {
 const (
 	combinedCommandTimeout = 7 * time.Second
 	queryHeadStart         = time.Second
+	// ConsoleLimit ends a console helper whose request takes longer.
+	ConsoleLimit = 15 * time.Second
 )
 
 // RunNetworkConsole runs inside the game's network namespace. The backend
 // authorizes each network write over the private attached stdin channel.
 // Errors are never printed: WebSocket diagnostics can contain the password.
-func RunNetworkConsole(stdin io.Reader, stdout io.Writer) int {
+//
+// It waits waitMs for its request, for a helper started before there is one.
+func RunNetworkConsole(waitMs string, stdin io.Reader, stdout io.Writer) int {
+	wait := ConsoleLimit
+	if ms, err := strconv.Atoi(waitMs); err == nil && ms > 0 {
+		wait = time.Duration(ms) * time.Millisecond
+	}
 	// Independent of the parent connection, including a crash before stdin opens.
-	timer := time.AfterFunc(15*time.Second, func() { os.Exit(1) })
+	timer := time.AfterFunc(wait, func() { os.Exit(1) })
 	defer timer.Stop()
 	reader := bufio.NewReaderSize(stdin, 64*1024)
 	send := func(record any) {
@@ -73,6 +84,7 @@ func RunNetworkConsole(stdin io.Reader, stdout io.Writer) int {
 		send(map[string]string{"type": "error"})
 		return 1
 	}
+	timer.Reset(ConsoleLimit)
 	console := request.Transport != ""
 	validPort := func(port int) bool { return port >= 1 && port <= 65535 }
 	if (console && (!slices.Contains([]string{"source-rcon", "rust-webrcon", "telnet", "palworld-rest"}, request.Transport) || !validPort(request.Port))) ||
@@ -114,7 +126,7 @@ func RunNetworkConsole(stdin io.Reader, stdout io.Writer) int {
 			return nil
 		}
 		text, err := netconsole.Execute(ctx, request.Transport, "127.0.0.1", request.Port, request.Password,
-			request.Command, netconsole.Control{Authorize: authorize})
+			request.Command, netconsole.Control{Authorize: authorize, SplitAt: request.SplitAt})
 		if err != nil {
 			return nil
 		}

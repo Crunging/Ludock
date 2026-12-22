@@ -41,6 +41,10 @@ type Control struct {
 	Authorize func() error
 	// AssertAccess runs before writes as well.
 	AssertAccess func() error
+	// SplitAt is the packet size in bytes at which an RCON server splits its
+	// replies, so a smaller packet ends one. RCON has no other end marker:
+	// without it, a reply ends after a moment of silence.
+	SplitAt int
 }
 
 var (
@@ -230,7 +234,7 @@ func SourceRCON(ctx context.Context, host string, port int, password, command st
 	}
 	results := reader(conn, maxTCPReceived, errRCONTooLarge, ctx.Done())
 	var buffer []byte
-	authenticated, commandSent, received := false, false, false
+	authenticated, commandSent, received, last := false, false, false, false
 	var response bytes.Buffer
 	quiet := time.NewTimer(time.Hour)
 	quiet.Stop()
@@ -300,6 +304,10 @@ func SourceRCON(ctx context.Context, host string, port int, password, command st
 					return "", errRCONTooLarge
 				}
 				response.Write(packet.Body)
+				last = len(packet.Body) < control.SplitAt
+			}
+			if last && len(buffer) == 0 {
+				return decodeText(response.Bytes()), nil
 			}
 			quiet.Stop()
 			if received && len(buffer) == 0 {

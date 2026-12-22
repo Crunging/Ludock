@@ -240,6 +240,7 @@
         verified = true;
         showStatus("Connected", "ok");
         updateControls();
+        if (input && document.activeElement === input) prepare();
       }
       if (mode === "logs") noteLines(message.type, message.data);
       receive(message);
@@ -265,6 +266,15 @@
     socket = null;
     if (ws) ws.close(1000);
   });
+
+  // The server can take a moment to reach the game, so tell it once someone
+  // is about to send a command.
+  var prepared = 0;
+  function prepare() {
+    if (mode !== "game" || !ready() || Date.now() - prepared < 20000) return;
+    prepared = Date.now();
+    socket.send(JSON.stringify({ type: "prepare" }));
+  }
 
   // Commands and per-page history; nothing is written to storage.
   var history = [], cursor = null;
@@ -299,8 +309,10 @@
       event.preventDefault();
       sendCommand(window.ludockCommandDraft(input), true);
     });
+    input.addEventListener("focus", prepare);
     input.addEventListener("paste", updateControls);
     input.addEventListener("input", function (event) {
+      prepare();
       cursor = null;
       updateControls(event);
     });
@@ -319,6 +331,8 @@
     });
   }
   quickButtons.forEach(function (button) {
+    button.addEventListener("pointerenter", prepare);
+    button.addEventListener("focus", prepare);
     button.addEventListener("click", function (event) {
       var command = button.getAttribute("data-console-command");
       // A trailing space means the command needs more input, such as a message.

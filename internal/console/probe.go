@@ -75,7 +75,7 @@ func (r *Runtime) Probe(ctx context.Context, target Target, probe Probe, assertA
 			result.ResponseErr, console = err, false
 		case host == "":
 			request = helper.NetworkConsoleRequest{Transport: string(probe.Adapter.Transport), Port: port, Password: password,
-				Command: probe.Adapter.Command(probe.Command)}
+				Command: probe.Adapter.Command(probe.Command), SplitAt: probe.Adapter.SplitAt}
 		}
 	} else if probe.Adapter != nil && probe.Adapter.Players != nil && probe.Command == probe.Adapter.Players.Command {
 		// A game on standard input prints its reply to its own output.
@@ -98,14 +98,14 @@ func (r *Runtime) Probe(ctx context.Context, target Target, probe Probe, assertA
 	// command unnecessary.
 	if direct && request.Known == nil {
 		result.Response, result.ResponseErr = netconsole.Execute(ctx, string(probe.Adapter.Transport), host, port, password,
-			probe.Adapter.Command(probe.Command), netconsole.Control{AssertAccess: assertAccess})
+			probe.Adapter.Command(probe.Command), netconsole.Control{AssertAccess: assertAccess, SplitAt: probe.Adapter.SplitAt})
 		direct = false
 	}
 	if request.Transport != "" || request.Query != nil {
 		if err := check(); err != nil {
 			return ProbeResult{}, err
 		}
-		reply, err := r.networkHelper(ctx, target.ContainerID, request, commandAccess{write: assertAccess, read: assertAccess})
+		reply, err := r.networkHelper(ctx, target, request, commandAccess{write: assertAccess, read: assertAccess})
 		if request.Transport != "" {
 			switch {
 			case err != nil:
@@ -130,7 +130,7 @@ func (r *Runtime) Probe(ctx context.Context, target Target, probe Probe, assertA
 			return ProbeResult{}, err
 		}
 		result.Response, result.ResponseErr = netconsole.Execute(ctx, string(probe.Adapter.Transport), host, port, password,
-			probe.Adapter.Command(probe.Command), netconsole.Control{AssertAccess: assertAccess})
+			probe.Adapter.Command(probe.Command), netconsole.Control{AssertAccess: assertAccess, SplitAt: probe.Adapter.SplitAt})
 	}
 	if err := check(); err != nil {
 		return ProbeResult{}, err

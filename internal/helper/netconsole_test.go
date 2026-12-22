@@ -18,7 +18,7 @@ func TestNetworkConsoleHelperProtocol(t *testing.T) {
 	stdinReader, stdinWriter := io.Pipe()
 	stdoutReader, stdoutWriter := io.Pipe()
 	done := make(chan int, 1)
-	go func() { done <- RunNetworkConsole(stdinReader, stdoutWriter); stdoutWriter.Close() }()
+	go func() { done <- RunNetworkConsole("", stdinReader, stdoutWriter); stdoutWriter.Close() }()
 	request, _ := json.Marshal(NetworkConsoleRequest{Transport: "source-rcon", Port: 1, Password: "p", Command: "c"})
 	stdinWriter.Write(append(request, '\n'))
 	lines := bufio.NewReader(stdoutReader)

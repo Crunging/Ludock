@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -418,12 +419,65 @@ func TestPauseDuringTelnetBroadcast(t *testing.T) {
 		return nil
 	}
 	request := helper.NetworkConsoleRequest{Transport: "telnet", Port: port, Command: "say warning"}
-	reply, err := runtime.networkHelper(ctx, id, request, commandAccess{write: check})
+	reply, err := runtime.networkHelper(ctx, Target{ContainerID: id}, request, commandAccess{write: check})
 	if err != nil || reply.Response == nil || *reply.Response != "Sent" {
 		t.Fatal("lost the warning's reply", err)
 	}
 	if extra := <-after; extra != "" {
 		t.Fatalf("wrote %q after pause", extra)
+	}
+}
+
+// A command uses the helper started ahead of it, but not one from before the
+// game restarted, which would still be in the earlier run's network.
+func TestStandbyHelper(t *testing.T) {
+	t.Parallel()
+	engine, runtime, id := setupNetworkHelper(t)
+	port, err := engine.ServeRCON("secret", func(command string) string { return "ran " + command })
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine.Update(id, func(c *fakedocker.Container) {
+		c.Config.Env = []string{"RCON_PASSWORD=secret", "RCON_PORT=" + strconv.Itoa(port)}
+	})
+	helpers := func() (count int) {
+		for _, container := range engine.SortedIDs() {
+			if c := engine.Container(container); c != nil && c.Config.Labels["ludock.internal"] == "console-helper" {
+				count++
+			}
+		}
+		return count
+	}
+	creates := func() (count int) {
+		for _, request := range engine.Requests {
+			if strings.Contains(request, "/containers/create") {
+				count++
+			}
+		}
+		return count
+	}
+	standby := &Standby{runtime: runtime}
+	defer standby.Close()
+	adapter := games.ResolveAdapter("minecraft", nil)
+	for index, step := range []struct {
+		prepared, run int64
+		creates       int
+	}{{1, 1, 1}, {1, 2, 3}} {
+		standby.Prepare(id, step.prepared)
+		standby.Prepare(id, step.prepared)
+		var out strings.Builder
+		target := Target{ContainerID: id, State: "running", Run: step.run, Standby: standby}
+		err := runtime.GameCommand(ctx, target, adapter, "list", Output{Stdout: func(text string) { out.WriteString(text) }}, nil)
+		if err != nil || out.String() != "ran list" || creates() != step.creates {
+			t.Fatal(index, err, out.String(), creates())
+		}
+	}
+	standby.Prepare(id, 2)
+	standby.Close()
+	for deadline := time.Now().Add(5 * time.Second); helpers() != 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("left a helper behind")
+		}
 	}
 }
 
@@ -436,7 +490,7 @@ func TestStalledHelperCreate(t *testing.T) {
 	engine.HangCreates = 1
 	done := make(chan error, 1)
 	go func() {
-		_, err := runtime.networkHelper(ctx, id, helper.NetworkConsoleRequest{Transport: "source-rcon", Port: 1, Command: "c"}, commandAccess{})
+		_, err := runtime.networkHelper(ctx, Target{ContainerID: id}, helper.NetworkConsoleRequest{Transport: "source-rcon", Port: 1, Command: "c"}, commandAccess{})
 		done <- err
 	}()
 	select {

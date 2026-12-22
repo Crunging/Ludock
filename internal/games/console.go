@@ -105,6 +105,9 @@ type Adapter struct {
 	// TrimSlash drops a leading "/" from commands, which the game's console
 	// doesn't take.
 	TrimSlash bool
+	// SplitAt is the packet size at which the game splits an RCON reply, or
+	// 0 when that isn't known.
+	SplitAt int
 	// Players lists who is online, or is nil when Ludock can't.
 	Players *PlayerQuery
 	// Moderation acts on players in that list, or is nil.
@@ -121,7 +124,9 @@ var adapters = map[AdapterID]Adapter{
 		Commands:              []QuickCommand{{"List players", "list"}, {"Save world", "save-all"}, {"Message players", "say "}},
 		PasswordEnvCandidates: []string{"RCON_PASSWORD"}, PasswordFile: "/data/.rcon-cli.env", PasswordKey: "password=",
 		TrimSlash: true,
-		Players:   &PlayerQuery{Command: "list", Parse: ParseMinecraftList}},
+		// https://minecraft.wiki/w/RCON#Fragmentation
+		SplitAt: 4096,
+		Players: &PlayerQuery{Command: "list", Parse: ParseMinecraftList}},
 	SourceRCON: {ID: SourceRCON, Name: "RCON", Transport: TransportSourceRCON, CommandPlaceholder: "status, save, broadcast Hello",
 		Commands:              []QuickCommand{},
 		PasswordEnvCandidates: []string{"RCON_PASSWORD", "ADMIN_PASSWORD", "SERVER_ADMIN_PASSWORD", "ARK_ADMIN_PASSWORD", "SRCDS_RCONPW"}},
