@@ -373,7 +373,8 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 		return errors.New("the archive has too many entries or directories")
 	}
 	file, err := h.t.openAt(parent, name, fileFlags, 0)
-	link := errors.Is(err, unix.ELOOP) && h.request.Operation == "backup"
+	// A link in a folder is kept as a link, never followed.
+	link := errors.Is(err, unix.ELOOP) && (depth > 0 || h.request.Operation == "backup")
 	if link {
 		file, err = h.t.openAt(parent, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	}
@@ -452,8 +453,12 @@ func (h *fileHelper) archiveLink(file fd, relative string, info *unix.Stat_t) er
 	if err != nil || n == len(target) || !tarstream.ValidLinkTarget(string(target[:n])) {
 		return errUnsafe
 	}
-	header, err := tarstream.EncodeHeader(tarstream.Header{Name: relative, Type: "symlink", Linkname: string(target[:n]),
-		Mode: int64(info.Mode & 0o777), UID: int64(info.Uid), GID: int64(info.Gid), MtimeSeconds: float64(max(0, info.Mtim.Sec))})
+	entry := tarstream.Header{Name: relative, Type: "symlink", Linkname: string(target[:n]),
+		Mode: int64(info.Mode & 0o777), MtimeSeconds: float64(max(0, info.Mtim.Sec))}
+	if h.request.Operation == "backup" {
+		entry.UID, entry.GID = int64(info.Uid), int64(info.Gid)
+	}
+	header, err := tarstream.EncodeHeader(entry)
 	if err != nil {
 		return err
 	}
