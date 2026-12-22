@@ -173,7 +173,8 @@ func (s *Service) dataDue(ctx context.Context, track dataTrack, folder string, n
 		// Saving an empty install would leave the first administrator out for ten minutes.
 		users, err := s.DB.CountUsers(ctx)
 		return users > 0, err
-	case track.Folder != folder || track.Failures > 0 || since >= dataEvery:
+	// A save dated in the future was made while the clock ran ahead.
+	case track.Folder != folder || track.Failures > 0 || since >= dataEvery || since < 0:
 		return true, nil
 	case since < dataSoonest:
 		return false, nil

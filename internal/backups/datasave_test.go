@@ -150,6 +150,22 @@ func TestDataSaveAfterSetupChanges(t *testing.T) {
 	}
 }
 
+// A save made while the clock ran ahead doesn't hold back the next ones once
+// it is corrected.
+func TestSaveDataAfterClockCorrected(t *testing.T) {
+	f := newDataFixture(t)
+	now := time.Now()
+	for _, at := range []time.Time{now.AddDate(1, 0, 0), now} {
+		setDataTime(t, at)
+		if err := f.s.SaveData(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if names := dataFiles(t, f.main); len(names) != 2 || names[0] != dataFileName(now) {
+		t.Fatal("no save after the clock was corrected", names)
+	}
+}
+
 // Each folder keeps the newest three saves and the newest of each of the
 // last seven days.
 func TestDataKeeps(t *testing.T) {
