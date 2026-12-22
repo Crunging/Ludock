@@ -193,3 +193,19 @@ func TestCallOffSkipsAServerAwaitingReview(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// A warned restart that comes too late says whether Ludock was down or, as
+// when a long download keeps the server, other work held it up.
+func TestWarnedTooLateReason(t *testing.T) {
+	due := time.Now().Add(-6 * time.Minute)
+	for started, want := range map[time.Time]string{
+		due.Add(time.Minute): "Ludock wasn’t running when the server was due to restart",
+		due.Add(-time.Hour):  "Other work held the server up for more than five minutes after it was due to restart",
+	} {
+		job := &ops.Context{Job: &ops.Job{Kind: ops.KindRestart, Recovery: ops.Recovery{WarnSent: true, WarnUntil: due.UnixMilli()}}}
+		err := (&Jobs{started: started}).warnedTooLate(job)
+		if err == nil || err.Error() != want+", so it didn’t. Players had been told it would." {
+			t.Error(err)
+		}
+	}
+}

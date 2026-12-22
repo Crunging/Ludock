@@ -72,10 +72,12 @@ type Jobs struct {
 	Hung func(serverID string, container servers.Container) (bool, int64)
 
 	runner *ops.Runner
+	// started is when this Ludock began taking work.
+	started time.Time
 }
 
 func (j *Jobs) Register(queue *ops.Runner) {
-	j.runner = queue
+	j.runner, j.started = queue, time.Now()
 	queue.AfterRecovery = j.finishStoppedRestores
 	runner := registrar{queue, j}
 	for _, action := range []servers.Action{servers.Start, servers.Stop} {

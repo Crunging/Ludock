@@ -224,6 +224,14 @@ func TestLateRunsRespectSavesAndRetryConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Saved while the clock ran a day ahead, it runs once that is corrected.
+	f.s.DB.Exec("UPDATE schedules SET changed_at=?", due+24*3600_000)
+	f.s.Run(ctx, due)
+	if f.operations(t) != 1 {
+		t.Fatal("a schedule saved while the clock ran ahead didn't run")
+	}
+	f.s.DB.Exec("DELETE FROM operations")
+	f.s.DB.Exec("UPDATE schedules SET changed_at=?,last_slot=NULL,last_result=NULL", due-3600_000)
 	busy, err := f.s.Runner.Enqueue(ctx, nil, ops.EnqueueOptions{ServerID: f.serverID, ActorID: admin.ID, Kind: "backup"})
 	if err != nil {
 		t.Fatal(err)

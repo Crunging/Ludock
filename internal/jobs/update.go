@@ -571,7 +571,7 @@ func (j *Jobs) update(ctx context.Context, job *ops.Context, server *servers.Con
 	if err := j.assertCapability(ctx, job, capability); err != nil {
 		return nil, err
 	}
-	if err := warnedTooLate(job); err != nil {
+	if err := j.warnedTooLate(job); err != nil {
 		return nil, err
 	}
 	checked, prepared := job.Job.Input["checkedImage"].(string)
@@ -882,10 +882,7 @@ func (j *Jobs) settleSwap(ctx context.Context, job *ops.Context) error {
 		}
 		// Nothing writes any more; a policy Docker refuses, as for a dead
 		// container, is reported instead of retried.
-		if err := j.Docker.SetRestartPolicy(ctx, original, policy); err != nil {
-			return errPolicyNotRestored
-		}
-		return nil
+		return refusedAs(errPolicyNotRestored, j.Docker.SetRestartPolicy(ctx, original, policy))
 	}
 	if replacement == "" {
 		// Another manager removed the replacement: whatever remains of the
@@ -901,19 +898,28 @@ func (j *Jobs) settleSwap(ctx context.Context, job *ops.Context) error {
 		return err
 	}
 	if err := j.Docker.SetRestartPolicy(ctx, replacement, policy); err != nil {
-		return errUnnamedReplacement
+		return refusedAs(errUnnamedReplacement, err)
 	}
 	current, err := j.Docker.Inspect(ctx, replacement)
 	if err != nil {
-		return errUnnamedReplacement
+		return refusedAs(errUnnamedReplacement, err)
 	}
 	if current.Name != "/"+swap.Name {
 		if err := j.Docker.Rename(ctx, replacement, swap.Name); err != nil {
-			return errUnnamedReplacement
+			return refusedAs(errUnnamedReplacement, err)
 		}
 	}
 	swap.Stage, swap.Replacement = swapReplaced, replacement
 	return saveSwap(job, *swap)
+}
+
+// refusedAs reports a failed request as refusal, unless Docker never
+// answered it: nothing was refused then, so settle retries it.
+func refusedAs(refusal, err error) error {
+	if err == nil || (docker.Unavailable(err) && docker.StatusCode(err) == 0) {
+		return err
+	}
+	return refusal
 }
 
 var (

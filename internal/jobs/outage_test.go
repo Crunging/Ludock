@@ -316,3 +316,60 @@ func TestUpdateReplacementStartWaitsForDocker(t *testing.T) {
 		t.Fatalf("%+v", server)
 	}
 }
+
+// The connection to Docker drops as an update hands over the server's
+// restart policy or name, or puts the policy back while undoing itself.
+// Docker refused nothing, so the change is made again once it answers: the
+// server never keeps a temporary name, loses its policy, or stays stopped.
+func TestUpdateSwapRidesOutDockerRestart(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		request string
+		// cut is which of the update's requests like it is lost.
+		cut    int
+		undone bool
+	}{
+		{"/update", 2, false},
+		{"/rename", 1, false},
+		{"/update", 2, true},
+	} {
+		t.Run(fmt.Sprint(c.request, " undone ", c.undone), func(t *testing.T) {
+			t.Parallel()
+			f := setup(t)
+			f.engine.Update(f.game, func(c *fakedocker.Container) {
+				c.HostConfig = map[string]any{"NetworkMode": "none", "Binds": []string{f.data + ":" + f.data},
+					"RestartPolicy": map[string]any{"Name": "unless-stopped"}}
+			})
+			if c.undone {
+				f.engine.AddFault(`^POST .*/containers/create`, 500, false, 1)
+			}
+			var mu sync.Mutex
+			seen := 0
+			f.engine.Hang = func(request string) bool {
+				if !strings.HasPrefix(request, "POST ") || !strings.HasSuffix(request, c.request) {
+					return false
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if seen++; seen != c.cut {
+					return false
+				}
+				go f.engine.Disconnect(shortOutage)
+				return true
+			}
+			job := f.run(t, "update", skipBackup)
+			if (job.Status == ops.Succeeded) == c.undone || job.Phase == "recovery_required" {
+				t.Fatalf("%+v", job)
+			}
+			server := f.containerNamed("mc")
+			if server == nil || !server.State.Running || (server.ID == f.game) != c.undone {
+				t.Fatalf("%+v\n%+v", job, server)
+			}
+			f.engine.Update(server.ID, func(server *fakedocker.Container) {
+				if restartPolicy(server) != "unless-stopped" {
+					t.Error("restart policy", restartPolicy(server))
+				}
+			})
+		})
+	}
+}

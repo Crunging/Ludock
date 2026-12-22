@@ -146,8 +146,10 @@ func (j *Jobs) createStoppedBackup(ctx context.Context, server *servers.Context,
 			log.Warn("Could not save a backup's completion marker; its record is already saved")
 		}
 		source, _ := text(job.Job.Input["backupId"])
+		// The backup is complete whatever becomes of older ones, which the next
+		// backup tries to remove again.
 		if err := j.Backups.Prune(ctx, server.Logical.ID, settings, id, source); err != nil {
-			return nil, err
+			log.Warn("Could not remove every old backup; retrying after the next one")
 		}
 		return backup, nil
 	}

@@ -4,12 +4,15 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
 	"github.com/Crunging/Ludock/internal/locks"
@@ -138,5 +141,46 @@ func TestBackupRestartKeepsServerStoppedElsewhere(t *testing.T) {
 	if backups, _ := f.jobs.Backups.List(ctx, f.serverID); job.Status != ops.Succeeded || f.running() || len(backups) != 1 ||
 		job.Result.BackupID != backups[0].ID || job.Result.Guidance != stoppedElsewhere {
 		t.Fatalf("%+v, running %v, backups %v", job, f.running(), backups)
+	}
+}
+
+// An old archive that can't be deleted, as when another program holds it on
+// a network share, is retried later. The new backup is complete all the
+// same, and the other old backups still make way for it.
+func TestBackupSucceedsDespiteStuckOldArchive(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	backup := func() string {
+		t.Helper()
+		job := f.run(t, ops.KindBackup, nil)
+		if job.Status != ops.Succeeded || !f.running() {
+			t.Fatalf("%+v", job)
+		}
+		return job.Result.BackupID
+	}
+	noon := time.Date(2026, 1, 10, 12, 0, 0, 0, time.Local).UnixMilli()
+	var ids []string
+	for index := range 4 {
+		ids = append(ids, backup())
+		if _, err := f.jobs.DB.Exec("UPDATE backups SET created_at=? WHERE id=?", noon+int64(index), ids[index]); err != nil {
+			t.Fatal(err)
+		}
+		if index != 1 {
+			continue
+		}
+		// Ludock deletes only regular files, so a folder in its place stays.
+		stuck := filepath.Join(f.backupTo, ids[index]+".tar")
+		if err := errors.Join(os.Remove(stuck), os.Mkdir(stuck, 0o700)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.jobs.DB.Exec("UPDATE backups SET state='deleting' WHERE id=?", ids[index]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newest := backup()
+	for id, want := range map[string]bool{ids[0]: false, ids[1]: true, ids[2]: true, ids[3]: true, newest: true} {
+		if found, err := f.jobs.Backups.Exists(ctx, id, false); err != nil || found != want {
+			t.Errorf("backup %d of 5 listed: %v, %v", slices.Index(append(ids, newest), id)+1, found, err)
+		}
 	}
 }
