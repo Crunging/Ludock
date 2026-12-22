@@ -102,7 +102,7 @@ templ historyFilters(h HistoryView) {
 				<span class="filter-count">{ strconv.Itoa(count) } on</span>
 			}
 		</summary>
-		<form class="history-search stack-form" method="get" action="/activity" data-compact-query aria-label="Search activity">
+		<form class="history-search stack-form" method="get" autocomplete="off" action="/activity" data-compact-query aria-label="Search activity">
 			<div class="history-filters">
 				if h.Admin {
 					<label>

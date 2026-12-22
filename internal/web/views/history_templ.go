@@ -153,7 +153,7 @@ func historyFilters(h HistoryView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</summary><form class=\"history-search stack-form\" method=\"get\" action=\"/activity\" data-compact-query aria-label=\"Search activity\"><div class=\"history-filters\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "</summary><form class=\"history-search stack-form\" method=\"get\" autocomplete=\"off\" action=\"/activity\" data-compact-query aria-label=\"Search activity\"><div class=\"history-filters\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
