@@ -103,8 +103,9 @@ func listingLimit(value string) int {
 }
 
 // filesView lists one folder. Discovery outages and missing access replace
-// the browser with an error.
-func (s *Server) filesView(r *http.Request, request *Request, options servers.SnapshotOptions) views.FilesView {
+// the browser with an error. Without wait, a folder that first needs a helper
+// started is left for the page to load.
+func (s *Server) filesView(r *http.Request, request *Request, options servers.SnapshotOptions, wait bool) views.FilesView {
 	query := r.URL.Query()
 	f := views.FilesView{ServerID: r.PathValue("id"), Filter: query.Get("q"), Sort: query.Get("sort"), Path: query.Get("path")}
 	if limit, _ := s.App.Advanced.UploadLimit(r.Context()); limit > 0 {
@@ -151,6 +152,13 @@ func (s *Server) filesView(r *http.Request, request *Request, options servers.Sn
 	} else {
 		f.Root = f.Roots[0]
 	}
+	if !wait && !s.App.Files.Ready(view.Container.ID, f.Root) {
+		// A path that can't be one is refused at once below.
+		if path, err := files.NormalizeRelativePath(f.Path); err == nil {
+			f.Path, f.Pending = path, true
+			return f
+		}
+	}
 	action, err := s.startAction(r, request, f.ServerID, authz.FilesRead)
 	if err != nil {
 		f.ListError = publicMessage(err)
@@ -186,7 +194,7 @@ func (s *Server) filesView(r *http.Request, request *Request, options servers.Sn
 
 func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, request *Request) {
 	// Files has no event stream to catch a start or replacement in Docker.
-	f := s.filesView(r, request, servers.SnapshotOptions{Fresh: true})
+	f := s.filesView(r, request, servers.SnapshotOptions{Fresh: true}, isAPI(r) || r.URL.Query().Has("wait"))
 	if f.Hidden != nil {
 		s.fail(w, r, request, f.Hidden)
 		return
@@ -224,7 +232,7 @@ func (s *Server) filesPage(w http.ResponseWriter, r *http.Request, request *Requ
 func (s *Server) filesList(w http.ResponseWriter, r *http.Request, request *Request) {
 	source := htmxSource(r)
 	refresh := source == "files-refresh" || source == "files-retry"
-	f := s.filesView(r, request, servers.SnapshotOptions{Fresh: refresh})
+	f := s.filesView(r, request, servers.SnapshotOptions{Fresh: refresh}, true)
 	// A missing server has a new status. A failed folder read must keep the old folder picker.
 	updateHeading := refresh && f.ServerName != "" && f.ListError == ""
 	if f.Error != "" {
@@ -466,7 +474,7 @@ func (s *Server) fileOutcome(w http.ResponseWriter, r *http.Request, request *Re
 	action.Done()
 	listing := r.Clone(r.Context())
 	listing.URL = &url.URL{Path: r.URL.Path, RawQuery: r.PostFormValue("list")}
-	list := s.filesView(listing, request, servers.SnapshotOptions{})
+	list := s.filesView(listing, request, servers.SnapshotOptions{}, true)
 	if list.Error != "" {
 		list.ListError = list.Error
 	}

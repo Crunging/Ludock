@@ -1,0 +1,13 @@
+{
+  "prefetch": [
+    {
+      "eagerness": "conservative",
+      "where": {
+        "and": [
+          { "href_matches": ["/", "/servers/:id", "/console/:id", "/files/:id"] },
+          { "not": { "selector_matches": "[hx-boost], [target]" } }
+        ]
+      }
+    }
+  ]
+}

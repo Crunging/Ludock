@@ -154,6 +154,11 @@ func (s *Server) policy(next http.Handler) http.Handler {
 		header.Set("Origin-Agent-Cluster", "?1")
 		header.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
 		header.Set("Content-Security-Policy", contentSecurityPolicy)
+		if r.Header.Get("Sec-Fetch-Dest") == "document" {
+			// Chromium starts loading a page when the pointer goes down on its
+			// link. It needs HTTPS or localhost for this, as for the header above.
+			header.Set("Speculation-Rules", `"/assets/speculation.json?v=`+versionOf("speculation.json")+`"`)
+		}
 		if !strings.HasPrefix(r.URL.Path, "/assets/") || r.URL.Query().Get("v") == "" {
 			// Pages and fragments carry account and server data.
 			header.Set("Cache-Control", "no-store")
