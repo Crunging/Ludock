@@ -9,7 +9,7 @@ test("sharing a server with someone new by invite link, and what they can see", 
   // The person list appears once other members exist.
   if (await form.getByLabel("Person").count()) await form.getByLabel("Person").selectOption("new");
   await form.getByLabel("Their username").fill("pal");
-  await expect(form.getByLabel("Access")).toHaveValue("run");
+  await expect(form.getByLabel("Access")).toHaveValue("start");
   await form.getByLabel("Access").selectOption({ label: "Can see it" });
   await expect(form.getByText("Whether it’s running, who is online, and the address to join.")).toBeVisible();
   await form.getByRole("button", { name: "Share" }).click();

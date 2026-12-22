@@ -66,7 +66,7 @@ func (v SharingView) draftLevel() authz.Level {
 		if v.ControlsHost || v.HostAccessUnknown {
 			return authz.LevelSee
 		}
-		return authz.LevelRun
+		return authz.LevelStart
 	}
 	return v.DraftLevel
 }
