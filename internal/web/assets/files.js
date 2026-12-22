@@ -9,12 +9,16 @@
   var csrf = document.querySelector('meta[name="csrf-token"]');
   function editor(dialog) { return dialog.querySelector("form[data-file-editor] textarea"); }
   function unsaved(text) { return text && (text.hasAttribute("data-unsaved") || text.value !== text.defaultValue); }
-  // Escape would close the dialog and drop edits.
-  document.addEventListener("cancel", function (event) {
-    if (!event.target.matches || !event.target.matches("dialog")) return;
-    var text = editor(event.target);
+  // Escape would close the dialog and drop edits. Browsers let a page refuse
+  // only the first cancel events, so repeated presses stop at the key.
+  function keepEdits(event) {
+    var dialog = event.target.closest && event.target.closest("dialog"), text = dialog && editor(dialog);
     if (unsaved(text) || (text && text.readOnly)) event.preventDefault();
-  }, true);
+  }
+  document.addEventListener("cancel", keepEdits, true);
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") keepEdits(event);
+  });
   // Saving and canceling each replace the dialog, so while either is pending
   // the editor and its buttons are locked.
   function lock(form, on) {

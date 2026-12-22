@@ -93,8 +93,9 @@ test("a save is refused when the file changed after the editor opened", async ({
   await expect(dialog.locator(".alert--error")).toContainText("The file changed since you opened it, so your edit was not saved.");
   await expect(editor).toHaveValue("motd=Mine\n");
   expect(readFileSync(properties, "utf8")).toBe("motd=Written by the game\n");
-  // Escape doesn't throw the unsaved text away.
-  await editor.press("Escape");
+  // Escape doesn't throw the unsaved text away. Browsers let a page refuse
+  // to close a dialog only so many times in a row.
+  for (let press = 0; press < 4; press++) await editor.press("Escape");
   await expect(editor).toHaveValue("motd=Mine\n");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog.locator("pre")).toContainText("motd=Written by the game");
