@@ -54,6 +54,7 @@ test("reading a server's resource history over an hour and a day", async ({ page
   await history.getByRole("link", { name: "Day", exact: true }).click();
   await expect(history.getByRole("img", { name: /^CPU over the last day: / })).toBeVisible();
   await expect(history.getByRole("link", { name: "Day", exact: true })).toHaveAttribute("aria-current", "true");
+  await expect(history.getByRole("link", { name: "Day", exact: true })).toBeFocused();
   await expect(page).toHaveURL(/\?range=day$/);
   expect(await page.evaluate(() => window.stayedOnPage)).toBe(true);
 

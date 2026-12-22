@@ -241,7 +241,7 @@ templ playerMenu(p PlayersView, name string) {
 				<form hx-post={ playerActionURL(p.ServerID, games.Kick) } hx-target="#detail-status">
 					<input type="hidden" name="player" value={ name }/>
 					<input type="hidden" name="key" value={ players.OnlineKey(p.Reading, name) }/>
-					<button type="submit" class="action-menu__action">Kick</button>
+					<button type="submit" class="action-menu__action" data-busy-label="Working…">Kick</button>
 				</form>
 			}
 			if p.Moderation.Offers(games.Ban) {
@@ -311,7 +311,7 @@ templ PlayerListsDisclosure(serverID string) {
 		hx-get={ "/fragments/servers/" + serverID + "/player-lists" }
 		hx-trigger="toggle once, player-lists-changed from:document, servers-changed from:document"
 		hx-target="#player-lists-body"
-		hx-swap="outerHTML"
+		hx-swap="outerMorph"
 	>
 		<summary>Allowlist and bans</summary>
 		<div id="player-lists-body" class="player-lists__body">
@@ -362,7 +362,8 @@ templ listedPlayers(v PlayerListsView, list games.ListedPlayers, action games.Pl
 	} else {
 		<ul class="player-list__names">
 			for _, name := range list.Names {
-				<li>
+				// A stable ID keeps a morph from turning one name's button into another's.
+				<li id={ "listed-" + string(action) + "-" + hex.EncodeToString([]byte(name)) }>
 					<span class="player-name" data-initial={ initial(name) }>{ name }</span>
 					<form hx-post={ playerActionURL(v.ServerID, action) } hx-target="#player-lists-body" hx-swap="outerHTML">
 						<input type="hidden" name="player" value={ name }/>

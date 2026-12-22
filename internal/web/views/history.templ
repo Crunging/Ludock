@@ -102,7 +102,7 @@ templ historyFilters(h HistoryView) {
 				<span class="filter-count">{ strconv.Itoa(count) } on</span>
 			}
 		</summary>
-		<form class="history-search stack-form" method="get" action="/activity" data-compact-query aria-label="Search activity">
+		<form class="history-search stack-form" method="get" autocomplete="off" action="/activity" data-compact-query aria-label="Search activity">
 			<div class="history-filters">
 				if h.Admin {
 					<label>
@@ -639,7 +639,7 @@ templ OperationSummary(o OperationDetailView) {
 		if ActiveStatus(operation.Status) {
 			hx-get={ "/fragments/activity/" + operation.ID }
 			hx-trigger="every 2s"
-			hx-swap="outerHTML"
+			hx-swap="outerMorph"
 		}
 	>
 		<dl class="metadata-list operation-detail-summary">

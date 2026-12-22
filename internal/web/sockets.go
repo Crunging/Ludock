@@ -261,6 +261,8 @@ func (s *Server) consoleSocket(w http.ResponseWriter, r *http.Request, request *
 			}
 			options.Tail = tail
 		}
+	} else if last, err := time.Parse(time.RFC3339Nano, query.Get("since")); err == nil {
+		options.Since = last.Add(1)
 	}
 	// Admission is counted before the upgrade so concurrent handshakes
 	// cannot pass the caps together.

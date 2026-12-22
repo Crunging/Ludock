@@ -254,6 +254,7 @@
   document.addEventListener("htmx:before:request", function (event) {
     var ctx = event.detail.ctx, button = busyButton(ctx.sourceElement);
     if (!button || button.hasAttribute("data-idle-label")) return;
+    ctx.busyFocus = document.activeElement === button;
     ctx.idleContents = Array.from(button.childNodes);
     button.setAttribute("data-idle-label", button.textContent);
     button.textContent = button.getAttribute("data-busy-label");
@@ -332,6 +333,11 @@
       if (button.form) confirmations(button.form);
       if (ctx.response?.status >= 400 && button.closest("#backup-list")) htmx.trigger(button, "backups-changed");
     }
+    // Disabling a button takes focus from it, and a response can replace it.
+    if (ctx.busyFocus) setTimeout(function () {
+      var control = button.isConnected ? button : button.id && document.getElementById(button.id);
+      if (control && (!document.activeElement || document.activeElement === document.body)) control.focus();
+    });
     var form = ctx.request.form;
     if (ctx.response && ctx.response.status < 400 && form && form.matches("dialog form[data-close-on-success]")) {
       form.closest("dialog").close();
@@ -625,14 +631,17 @@
   });
 
   // A refresh never replaces a select whose choice it didn't see, such as a
-  // filter changed while the list was loading.
+  // filter changed while the list was loading. Nor one it wouldn't change,
+  // since replacing it closes its open menu.
+  function optionKey(option) { return JSON.stringify([option.value, option.text]); }
   document.addEventListener("htmx:before:swap", function (event) {
     var tasks = event.detail.tasks;
     for (var index = tasks.length - 1; index >= 0; index--) {
       var live = tasks[index].target, incoming = tasks[index].fragment.querySelector("select");
       if (tasks[index].type === "main" || !live || live.tagName !== "SELECT" || !incoming || incoming.id !== live.id) continue;
       var chosen = incoming.querySelector("option[selected]") || incoming.querySelector("option");
-      if (chosen && chosen.value !== live.value) tasks.splice(index, 1);
+      var same = Array.from(live.options, optionKey).join() === Array.from(incoming.options, optionKey).join();
+      if (chosen && (chosen.value !== live.value || same)) tasks.splice(index, 1);
     }
   });
 
@@ -954,7 +963,9 @@
       area.setAttribute("readonly", "");
       area.style.position = "fixed";
       area.style.opacity = "0";
-      document.body.appendChild(area);
+      // An open dialog makes the rest of the page inert, so text outside it
+      // can't be selected.
+      (button.closest("dialog") || document.body).appendChild(area);
       area.select();
       var copied = false;
       try { copied = document.execCommand("copy"); } catch (error) {}
@@ -986,13 +997,18 @@
   var relative = window.Intl && Intl.RelativeTimeFormat ? new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }) : null;
   var dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   var dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+  function calendarDay(timestamp) {
+    var date = new Date(timestamp);
+    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  }
   function relativeText(timestamp, now) {
     var elapsed = now - timestamp, distance = Math.abs(elapsed);
     if (!relative) return dateTime.format(timestamp);
     if (distance < 60000) return elapsed >= 0 ? "just now" : "in under a minute";
     if (distance < 3600000) return relative.format(-Math.round(elapsed / 60000), "minute");
     if (distance < 86400000) return relative.format(-Math.round(elapsed / 3600000), "hour");
-    if (distance < 7 * 86400000) return relative.format(-Math.round(elapsed / 86400000), "day");
+    // "Yesterday" and "tomorrow" name a date, not a number of hours.
+    if (distance < 7 * 86400000) return relative.format(calendarDay(timestamp) - calendarDay(now), "day");
     return dateOnly.format(timestamp);
   }
   function formatTimes(root) {
@@ -1040,8 +1056,7 @@
   // section, so CPU and memory show the same minute.
   var clock = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
   function chartPoints(chart) {
-    if (!chart.resourcePoints) chart.resourcePoints = JSON.parse(chart.getAttribute("data-points") || "[]");
-    return chart.resourcePoints;
+    return JSON.parse(chart.getAttribute("data-points") || "[]");
   }
   function nearestIndex(points, at) {
     var best = -1;
@@ -1098,6 +1113,11 @@
     var points = chartPoints(plot.closest(".resource-chart"));
     plot.readingAt = points.length ? points[points.length - 1][0] : null;
     readOut(plot.closest(".resource-history"), plot.readingAt);
+  });
+  // A refresh hides the readout of a chart that keeps focus.
+  document.addEventListener("htmx:after:swap", function () {
+    var plot = document.activeElement;
+    if (plot?.matches(".resource-chart__plot") && plot.readingAt) readOut(plot.closest(".resource-history"), plot.readingAt);
   });
   document.addEventListener("focusout", function (event) {
     var plot = event.target.closest && event.target.closest(".resource-chart__plot");

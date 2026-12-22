@@ -49,9 +49,12 @@ test("finding servers and starting and stopping one from the list", { tag: "@smo
 
   // Live refreshes after an action keep the filter.
   const valheim = serverRow(page, "valheim");
+  // Replacing the state choices would close their open menu.
+  await page.getByLabel("State").evaluate((select) => { window.states = select; });
   await valheim.getByRole("button", { name: "Start" }).click();
   await expect(valheim).toContainText("Running");
   await expect(fleet).toHaveText("6 running, 2 stopped");
+  expect(await page.evaluate(() => window.states.isConnected)).toBe(true);
   await expect(serverRow(other, "valheim")).toContainText("Running");
   await expect(find).toBeFocused();
   await expect(match).toHaveText("valheim");
@@ -77,6 +80,9 @@ test("finding servers and starting and stopping one from the list", { tag: "@smo
 });
 
 test("cancelling a restart keeps focus and a stop confirmation stays with its container", async ({ page, ownServer }) => {
+  // Browsers offer the clipboard API only to HTTPS and localhost.
+  await page.addInitScript(() => Object.defineProperty(window, "isSecureContext", { value: false }));
+  await page.context().grantPermissions(["clipboard-read"]);
   // Two servers share a name. The confirmation should say which one would restart.
   await fake("/fake/recreate", { container: ownServer.container, label: "ludock.name=Survival" });
   await page.goto("/");
@@ -94,6 +100,10 @@ test("cancelling a restart keeps focus and a stop confirmation stays with its co
   await other.getByRole("button", { name: "Stop" }).click();
   const stop = page.getByRole("dialog", { name: `Stop Survival (${ownServer.container})?` });
   await expect(stop).toBeVisible();
+  await stop.getByText("Command line").click();
+  await stop.getByRole("button", { name: "Copy command" }).click();
+  await expect(stop.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("ludock servers stop " + ownServer.id);
   await fake("/fake/recreate", { container: ownServer.container, label: "ludock.name=" + ownServer.name });
   await stop.getByRole("button", { name: "Stop server" }).click();
   await expect(page.locator("#action-error")).toContainText("changed in Docker");

@@ -252,8 +252,10 @@ func unrecorded(channel Channel) {
 // StreamOptions lets scripts request a finite log and distinguish the end
 // of a command from another line of console output.
 type StreamOptions struct {
-	IP               string
-	Tail             int
+	IP   string
+	Tail int
+	// Since leaves out what a reconnecting page already shows.
+	Since            time.Time
 	Snapshot         bool
 	CommandsOnly     bool
 	ReportCompletion bool
@@ -278,7 +280,7 @@ func (s *Sessions) Logs(ctx context.Context, channel Channel, validate func(cont
 			channel.Send(kind, data)
 		}
 	}
-	opts := FollowOptions{Tail: options.Tail, Timestamps: true, Secrets: access.Context.Observation.Secrets,
+	opts := FollowOptions{Tail: options.Tail, Since: options.Since, Timestamps: true, Secrets: access.Context.Observation.Secrets,
 		Allowed: func() bool { return access.Allowed(authz.LogsRead) }, Send: send}
 	if opts.Tail == 0 {
 		opts.Tail = 500

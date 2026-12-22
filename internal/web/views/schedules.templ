@@ -473,6 +473,7 @@ templ ScheduleList(v SchedulesView) {
 										<button
 											type="button"
 											class="secondary-btn"
+											id={ "schedule-toggle-" + item.ID }
 											disabled?={ toggleDisabled(v, item) }
 											hx-post={ "/servers/" + v.ServerID + "/schedules/" + item.ID + "/toggle?" + scheduleListQuery(v) }
 											hx-vals={ toggleValues(item) }

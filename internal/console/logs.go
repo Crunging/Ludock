@@ -113,6 +113,7 @@ func (d *LogDecoder) End() bool {
 
 type FollowOptions struct {
 	Tail       int
+	Since      time.Time
 	Timestamps bool
 	Secrets    []string
 	// Allowed is checked before every frame; false stops the stream.
@@ -123,7 +124,7 @@ type FollowOptions struct {
 
 // Follow resumes a stopped container's log at its next run while access lasts.
 func Follow(ctx context.Context, client *docker.Client, containerID string, options FollowOptions) error {
-	request := docker.LogsOptions{Follow: true, Stdout: true, Stderr: true, Tail: options.Tail, Timestamps: options.Timestamps}
+	request := docker.LogsOptions{Follow: true, Stdout: true, Stderr: true, Tail: options.Tail, Since: options.Since, Timestamps: options.Timestamps}
 	var lastRun string
 	var ended time.Time
 	for ctx.Err() == nil && options.Allowed() {
