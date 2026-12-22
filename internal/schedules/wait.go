@@ -84,7 +84,11 @@ func (s *Service) wait(ctx context.Context, r *row, data Input, now int64) error
 	if err != nil {
 		return err
 	}
+	retryUntil := ends + schedtime.OneTimeGraceMs - lastChance
 	user, binding, err := s.authority(ctx, r, data)
+	if missingForNow(err, now, retryUntil) {
+		return errRetryLater
+	}
 	if err != nil {
 		return err
 	}
@@ -102,7 +106,6 @@ func (s *Service) wait(ctx context.Context, r *row, data Input, now int64) error
 			return err
 		}
 	}
-	retryUntil := ends + schedtime.OneTimeGraceMs - lastChance
 	err = s.ready(ctx, r.serverID, data, now < retryUntil)
 	if err == nil {
 		err = s.queue(ctx, r, data, state, user, binding, r.lastSlot.String, now)

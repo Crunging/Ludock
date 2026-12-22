@@ -852,6 +852,13 @@ var errScheduleChanged = errors.New("schedule changed")
 
 var errRetryLater = errors.New("schedule run retried later")
 
+// missingForNow reports whether a run could still find its server: Docker or
+// Compose may be recreating the container.
+func missingForNow(err error, now, retryUntil int64) bool {
+	var gone *UnavailableError
+	return errors.As(err, &gone) && gone.Reason == BindingUnavailable && now < retryUntil
+}
+
 // lastChance is two scheduler ticks: a run still blocked this close to the
 // end of its grace period is recorded as skipped instead of retried.
 const lastChance = 30_000
@@ -959,6 +966,9 @@ func (s *Service) evaluate(ctx context.Context, r *row, now int64, d *dueRun) er
 		return err
 	}
 	user, binding, err := s.authority(ctx, r, data)
+	if data.Action != ops.KindCommand && missingForNow(err, now, retryUntil) {
+		return errRetryLater
+	}
 	if err != nil {
 		return err
 	}

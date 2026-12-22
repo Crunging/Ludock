@@ -384,7 +384,8 @@ game’s **Schedules** tab. A new schedule defaults to a daily restart at
   schedule work see all schedules but manage only their own. Administrators
   manage all schedules and are the only ones who can schedule image updates.
 - **Timing.** A repeating run can start up to 15 minutes late. A one-time
-  run has five minutes. A missing daylight-saving hour skips the run and a
+  run has five minutes. Within that time, a run waits for a container that
+  Docker is recreating. A missing daylight-saving hour skips the run and a
   repeated hour runs once.
 - **Conflicts.** When times overlap, one job waits and skips if it runs
   out of time. Console commands skip immediately if the server is busy or

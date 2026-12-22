@@ -254,6 +254,31 @@ func TestLateRunsRespectSavesAndRetryConflicts(t *testing.T) {
 		t.Fatal(result)
 	}
 
+	// Compose removes a container before it creates the next: a run due then
+	// waits for it, and says the server is missing only once it runs out of time.
+	reset := func() {
+		f.s.DB.Exec("DELETE FROM operations")
+		f.s.DB.Exec("UPDATE schedules SET last_slot=NULL,last_result=NULL")
+	}
+	reset()
+	f.s.Identity.Reconcile(ctx, nil, "", 0)
+	f.s.Run(ctx, due)
+	if saved := f.first(t, admin); saved.LastSlot != "" || saved.LastResult != "" {
+		t.Fatal("gave up on a server that was missing for a moment:", saved.LastResult)
+	}
+	f.s.Identity.Reconcile(ctx, []identity.Observation{f.obs}, "", 0)
+	f.s.Run(ctx, due+60_000)
+	if f.operations(t) != 1 {
+		t.Fatal("did not run once the server was back", f.first(t, admin).LastResult)
+	}
+	reset()
+	f.s.Identity.Reconcile(ctx, nil, "", 0)
+	f.s.Run(ctx, due+schedtime.RecurringGraceMs-10_000)
+	if result := f.first(t, admin).LastResult; !strings.HasPrefix(result, "Suspended: Ludock can’t find") {
+		t.Fatal(result)
+	}
+	f.s.Identity.Reconcile(ctx, []identity.Observation{f.obs}, "", 0)
+
 	// Due while Ludock updates itself, which queues no work, a run goes
 	// ahead once it is back within its grace period.
 	f.s.DB.Exec("DELETE FROM operations")
