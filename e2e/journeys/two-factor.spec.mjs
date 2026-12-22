@@ -26,6 +26,7 @@ test("two-factor sign-in asks for a code from an authenticator app or a recovery
   const phone = await session();
   await signIn(laptop, "carol", "carol long password");
   await signIn(phone, "carol", "carol long password");
+  await phone.goto("/activity");
 
   // A wrong code doesn't turn it on, and the same setup key stays on screen.
   await laptop.goto("/account");
@@ -51,9 +52,9 @@ test("two-factor sign-in asks for a code from an authenticator app or a recovery
   await expect(laptop.locator(".two-factor__key")).toHaveCount(0);
   await expect(laptop.locator("#two-factor")).toContainText("10 recovery codes left.");
 
-  // The phone was signed out; the password alone no longer signs in.
-  await phone.goto("/account");
-  await expect(phone).toHaveURL(/\/login/);
+  // The phone was signed out, and says so; the password alone no longer signs in.
+  await expect(phone).toHaveURL(/\/login\?next=%2Factivity$/);
+  await expect(phone.getByRole("status")).toHaveText("Your session ended. Sign in again to carry on.");
   await signIn(phone, "carol", "carol long password");
   // The code that turned it on was used, so sign in with the next one.
   await enterCode(phone, totp(secret, 1));
