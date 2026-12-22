@@ -8,7 +8,7 @@ your servers. Ludock finds them and leaves their definitions alone.
 [Quick start](#quick-start) · [Supported games](docs/REFERENCE.md#supported-games) ·
 [Owner guide](docs/GUIDE.md) · [CLI](#command-line) · [More screenshots](#more-screenshots)
 
-![A Minecraft server’s status, players and resource history in Ludock](docs/screenshots/overview.png)
+![A Minecraft server’s status, join address and players in Ludock](docs/screenshots/overview.png)
 
 ## Quick start
 

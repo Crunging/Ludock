@@ -109,7 +109,7 @@ try {
     if (tab) await page.locator(".section-tabs").getByRole("link", { name: tab }).click();
   };
   await openServer();
-  await page.setViewportSize({ width: 1350, height: 1100 });
+  await page.setViewportSize({ width: 1350, height: 765 });
   await page.locator(".player-names").first().waitFor();
   await shot("overview.png");
   await page.setViewportSize({ width: 1440, height: 900 });
