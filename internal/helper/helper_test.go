@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -1148,6 +1150,68 @@ func TestRestoreExtractInterleavedDirectories(t *testing.T) {
 		t.Fatal("wrote outside the stage")
 	}
 
+}
+
+// Small files are synced together, and success waits for every one of them
+// before any folder is synced. A sync that fails fails the extraction.
+func TestExtractSyncsSmallFilesTogether(t *testing.T) {
+	root := t.TempDir()
+	stage := ".ludock-restore-0f9619ff-8b86-4011-b42d-00c04fc964ff"
+	if _, code := restore(t, root, stage, RestoreStage); code != 0 {
+		t.Fatal("stage")
+	}
+	argument, _ := json.Marshal(map[string]any{"root": root, "stage": stage, "maxBytes": 1000, "reserveBytes": 0})
+	extract := func(folder string) (int, string) {
+		var input, stderr strings.Builder
+		for index := range 2 * parallelSyncs {
+			fmt.Fprintf(&input, `{"name":"%s/%d","type":"file","size":1,"uid":%d,"gid":%d,"mode":420}`+"\nx", folder, index, os.Getuid(), os.Getgid())
+		}
+		code := RunRestoreExtract(string(argument), strings.NewReader(input.String()), io.Discard, &stderr)
+		return code, stderr.String()
+	}
+	t.Cleanup(func() { fsync = unix.Fsync })
+
+	// Each sync waits until as many others have begun, which files synced
+	// one after another never reach.
+	var mu sync.Mutex
+	files, early := 0, 0
+	together := make(chan struct{})
+	fsync = func(descriptor int) error {
+		var info unix.Stat_t
+		unix.Fstat(descriptor, &info)
+		mu.Lock()
+		if info.Mode&unix.S_IFMT == unix.S_IFDIR {
+			if files < 2*parallelSyncs {
+				early++
+			}
+			mu.Unlock()
+			return nil
+		}
+		if files++; files == parallelSyncs {
+			close(together)
+		}
+		mu.Unlock()
+		select {
+		case <-together:
+			return nil
+		case <-time.After(10 * time.Second):
+			return unix.EIO
+		}
+	}
+	if code, message := extract("together"); code != 0 || files != 2*parallelSyncs || early != 0 {
+		t.Fatalf("exit %d %q after %d file syncs, with %d folders synced early", code, message, files, early)
+	}
+
+	var failed atomic.Bool
+	fsync = func(int) error {
+		if failed.CompareAndSwap(false, true) {
+			return unix.EIO
+		}
+		return nil
+	}
+	if code, message := extract("failed"); code != ExtractStorageStatus || message != ExtractStorage {
+		t.Fatal("a failed sync ended with", code, message)
+	}
 }
 
 func TestExtractionKeepsReserve(t *testing.T) {

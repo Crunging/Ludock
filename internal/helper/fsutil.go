@@ -46,10 +46,15 @@ func (t *tracker) add(descriptor fd) fd {
 }
 
 func (t *tracker) close(descriptor fd) {
+	t.release(descriptor)
+	unix.Close(int(descriptor))
+}
+
+// release leaves closing the descriptor to the caller.
+func (t *tracker) release(descriptor fd) {
 	if index := slices.Index(t.open, descriptor); index >= 0 {
 		t.open = slices.Delete(t.open, index, index+1)
 	}
-	unix.Close(int(descriptor))
 }
 
 // closeFrom closes the descriptors opened since the first count.
