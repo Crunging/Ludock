@@ -277,11 +277,17 @@ func (o *Observer) sawRestarting(id string, started int64) bool {
 // share one sample: in flight, and for this long after it completes.
 const statsReuse = 2 * time.Second
 
+// statsShown is how old a sample a page may still show while the next one is
+// taken: a little longer than its own ten seconds between refreshes.
+const statsShown = 15 * time.Second
+
 type statsSample struct {
 	done  chan struct{}
 	taken time.Time
 	stats *Stats
 	err   error
+	// last is the newest sample that succeeded before this one, if any.
+	last *statsSample
 }
 
 // A container's configuration, labels, and mounts are fixed for its ID; its
@@ -952,8 +958,9 @@ type Stats struct {
 func round2(value float64) float64 { return math.Floor(value*100+0.5) / 100 }
 
 // Stats inspects, authorizes, and samples a container. The inspection and
-// access check are the caller's own; the sample may be shared.
-func (o *Observer) Stats(ctx context.Context, id string, assertAccess func(identity.Observation) error) (*Stats, error) {
+// access check are the caller's own; the sample may be shared. With recent it
+// doesn't wait: it returns this run's last sample, or nil until there is one.
+func (o *Observer) Stats(ctx context.Context, id string, recent bool, assertAccess func(identity.Observation) error) (*Stats, error) {
 	observed, info, err := o.Inspect(ctx, id)
 	if err != nil {
 		return nil, err
@@ -961,22 +968,45 @@ func (o *Observer) Stats(ctx context.Context, id string, assertAccess func(ident
 	if err := assertAccess(observed.Observation); err != nil {
 		return nil, err
 	}
-	shared, err := o.sample(ctx, id)
-	if err != nil {
-		return nil, err
+	shared := o.sample(ctx, id)
+	select {
+	case <-shared.done:
+	default:
+		if recent {
+			shared = shared.last
+			if shared == nil || o.now().Sub(shared.taken) >= statsShown || shared.taken.UnixMilli() < dockerTime(info.State.StartedAt) {
+				return nil, nil
+			}
+			break
+		}
+		select {
+		case <-shared.done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
-	stats := *shared
+	if shared.err != nil {
+		return nil, shared.err
+	}
+	stats := *shared.stats
 	stats.MemLimited = info.Host.Memory > 0
 	return &stats, nil
 }
 
-func (o *Observer) sample(ctx context.Context, id string) (*Stats, error) {
+// sample returns the sample to share, starting one unless the last still counts.
+func (o *Observer) sample(ctx context.Context, id string) *statsSample {
 	now := o.now()
 	o.samplesMu.Lock()
+	defer o.samplesMu.Unlock()
 	current := o.samples[id]
+	var last *statsSample
 	if current != nil {
 		select {
 		case <-current.done:
+			last = current.last
+			if current.err == nil {
+				last = &statsSample{done: current.done, taken: current.taken, stats: current.stats}
+			}
 			if current.err != nil || now.Sub(current.taken) >= statsReuse {
 				current = nil
 			}
@@ -990,13 +1020,13 @@ func (o *Observer) sample(ctx context.Context, id string) (*Stats, error) {
 		for key, sample := range o.samples {
 			select {
 			case <-sample.done:
-				if now.Sub(sample.taken) >= statsReuse {
+				if now.Sub(sample.taken) >= statsShown {
 					delete(o.samples, key)
 				}
 			default:
 			}
 		}
-		current = &statsSample{done: make(chan struct{})}
+		current = &statsSample{done: make(chan struct{}), last: last}
 		o.samples[id] = current
 		// The shared sample must not be cancelled by the first viewer leaving.
 		go func(ctx context.Context) {
@@ -1005,13 +1035,7 @@ func (o *Observer) sample(ctx context.Context, id string) (*Stats, error) {
 			close(current.done)
 		}(context.WithoutCancel(ctx))
 	}
-	o.samplesMu.Unlock()
-	select {
-	case <-current.done:
-		return current.stats, current.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return current
 }
 
 func (o *Observer) readStats(ctx context.Context, id string) (*Stats, error) {

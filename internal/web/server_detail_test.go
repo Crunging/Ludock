@@ -69,6 +69,29 @@ func TestServerDetailFollowsGrants(t *testing.T) {
 	}
 }
 
+// The page opens without waiting for Docker to measure the server, then asks
+// for the figures itself.
+func TestServerOpensBeforeItsStatistics(t *testing.T) {
+	t.Parallel()
+	p := newPages(t)
+	now := time.Now()
+	p.app.Servers.Observer.Now = func() time.Time { return now }
+	if err := docker.New(p.engine.Socket).Start(context.Background(), p.docker); err != nil {
+		t.Fatal(err)
+	}
+	// A whole page finds out that the server started; the overview trusts it.
+	p.do("GET", "/servers/"+p.server, p.admin, nil, nil)
+	overview := "/fragments/servers/" + p.server + "/overview?wait=1"
+	if body := p.do("GET", overview, p.admin, nil, nil).Body.String(); !strings.Contains(body, "overview-figure") || strings.Contains(body, overview) {
+		t.Fatal(body)
+	}
+	now = now.Add(time.Minute)
+	p.engine.AddFault("/stats", 0, true, 0)
+	if body := p.do("GET", "/servers/"+p.server, p.admin, nil, nil).Body.String(); !strings.Contains(body, "Reading…") || !strings.Contains(body, overview) {
+		t.Fatal(body)
+	}
+}
+
 // A health check still starting after its alert gets a warning. Reopening
 // the dashboard after it passes clears the warning before monitoring catches up.
 func TestSlowStartOnDashboard(t *testing.T) {

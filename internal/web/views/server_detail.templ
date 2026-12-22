@@ -26,6 +26,7 @@ type ServerDetail struct {
 	EmptyStopAt          int64
 	Row                  ServerRow
 	Stats                *servers.Stats
+	StatsPending         bool
 	DiscoveryUnavailable bool
 	DockerProblem        string
 	Admin                bool
@@ -455,6 +456,9 @@ func resourcesUnavailable(d ServerDetail) string {
 	if d.DiscoveryUnavailable {
 		return "Shown once Ludock can reach Docker"
 	}
+	if d.StatsPending {
+		return "Reading…"
+	}
 	if d.Row.Server.State == "running" {
 		return "Can’t be read right now"
 	}
@@ -656,6 +660,10 @@ templ OverviewLive(d ServerDetail) {
 		</section>
 		<section class="overview-section" aria-labelledby="resources-title">
 			<h2 id="resources-title">Resources</h2>
+			if d.StatsPending {
+				// Docker takes about a second to measure these.
+				<div hidden hx-get={ "/fragments/servers/" + server.ID + "/overview?wait=1" } hx-trigger="load" hx-target="#overview-live" hx-swap="outerMorph"></div>
+			}
 			<dl class="overview-facts">
 				<div>
 					<dt>CPU</dt>

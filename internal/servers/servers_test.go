@@ -388,6 +388,37 @@ func TestSnapshotDuringDockerOutage(t *testing.T) {
 	}
 }
 
+// Docker takes about a second to measure a container, so a page shows the last
+// figures, if they are recent and of the same run, while it does.
+func TestRecentStatsNeverWait(t *testing.T) {
+	engine, s := setup(t)
+	admin := adminUser(t, s)
+	id := engine.AddContainer(fakedocker.GameOptions{Name: "mc", Image: "itzg/minecraft-server", Running: true})
+	views, _ := s.List(ctx, admin)
+	now := time.Now().Add(time.Second)
+	s.Observer.Now = func() time.Time { return now }
+	if _, err := s.Snapshot(ctx, admin, views[0].ID, SnapshotOptions{Stats: true}); err != nil {
+		t.Fatal(err)
+	}
+	engine.AddFault("/stats", 0, true, 0)
+	expect := func(when string, known bool) {
+		t.Helper()
+		snapshot, err := s.Snapshot(ctx, admin, views[0].ID, SnapshotOptions{Stats: true, Recent: true})
+		if err != nil || (snapshot.Stats != nil) != known || snapshot.StatsPending == known || snapshot.DiscoveryUnavailable {
+			t.Fatalf("%s: %+v %v", when, snapshot, err)
+		}
+	}
+	now = now.Add(statsShown - time.Second)
+	expect("while the next sample is taken", true)
+	restarted := now.Format(time.RFC3339Nano)
+	engine.Update(id, func(c *fakedocker.Container) { c.State.StartedAt = restarted })
+	expect("after a restart", false)
+	engine.Update(id, func(c *fakedocker.Container) { c.State.StartedAt = "2020-01-01T00:00:00Z" })
+	expect("before the restart", true)
+	now = now.Add(time.Second)
+	expect("once the last sample is old", false)
+}
+
 func TestStopTimeouts(t *testing.T) {
 	info := &docker.ContainerInspect{Config: docker.ContainerConfig{Image: "lloesche/valheim-server"}}
 	if StopTimeoutSeconds(info) != 180 {
@@ -472,7 +503,7 @@ func TestRefreshReusesRecentDiscovery(t *testing.T) {
 	}
 	allow := func(identity.Observation) error { return nil }
 	for range 2 {
-		if _, err := s.Observer.Stats(ctx, id, allow); err != nil {
+		if _, err := s.Observer.Stats(ctx, id, false, allow); err != nil {
 			t.Fatal(err)
 		}
 	}
