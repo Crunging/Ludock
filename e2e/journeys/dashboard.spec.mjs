@@ -77,6 +77,9 @@ test("finding servers and starting and stopping one from the list", { tag: "@smo
 });
 
 test("cancelling a restart keeps focus and a stop confirmation stays with its container", async ({ page, ownServer }) => {
+  // Browsers offer the clipboard API only to HTTPS and localhost.
+  await page.addInitScript(() => Object.defineProperty(window, "isSecureContext", { value: false }));
+  await page.context().grantPermissions(["clipboard-read"]);
   // Two servers share a name. The confirmation should say which one would restart.
   await fake("/fake/recreate", { container: ownServer.container, label: "ludock.name=Survival" });
   await page.goto("/");
@@ -94,6 +97,10 @@ test("cancelling a restart keeps focus and a stop confirmation stays with its co
   await other.getByRole("button", { name: "Stop" }).click();
   const stop = page.getByRole("dialog", { name: `Stop Survival (${ownServer.container})?` });
   await expect(stop).toBeVisible();
+  await stop.getByText("Command line").click();
+  await stop.getByRole("button", { name: "Copy command" }).click();
+  await expect(stop.getByRole("button", { name: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("ludock servers stop " + ownServer.id);
   await fake("/fake/recreate", { container: ownServer.container, label: "ludock.name=" + ownServer.name });
   await stop.getByRole("button", { name: "Stop server" }).click();
   await expect(page.locator("#action-error")).toContainText("changed in Docker");

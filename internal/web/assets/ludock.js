@@ -954,7 +954,9 @@
       area.setAttribute("readonly", "");
       area.style.position = "fixed";
       area.style.opacity = "0";
-      document.body.appendChild(area);
+      // An open dialog makes the rest of the page inert, so text outside it
+      // can't be selected.
+      (button.closest("dialog") || document.body).appendChild(area);
       area.select();
       var copied = false;
       try { copied = document.execCommand("copy"); } catch (error) {}
