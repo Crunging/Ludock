@@ -1232,23 +1232,23 @@ func (s *Service) prune(ctx context.Context, serverID string, settings Settings,
 	if err != nil {
 		return err
 	}
-	// Archives outside the current folder, and second copies, may be on a
-	// disk that is gone; failing to remove them never fails a new backup.
-	failed := func(backup Backup, err error) bool {
-		return err != nil && !errors.Is(err, errCopyPending) && backup.destination == settings.Destination
+	// One archive that can't be removed doesn't keep the others. Those outside
+	// the current folder, and second copies, may be on a disk that is gone, so
+	// failing to remove them isn't reported.
+	var failed error
+	note := func(backup Backup, err error) {
+		if !errors.Is(err, errCopyPending) && backup.destination == settings.Destination {
+			failed = cmp.Or(failed, err)
+		}
 	}
 	for _, backup := range list {
 		if backup.State == "deleting" && backup.CopyState != "removing" {
-			if err := s.remove(ctx, &backup, nil, false); failed(backup, err) {
-				return err
-			}
+			note(backup, s.remove(ctx, &backup, nil, false))
 		}
 	}
 	expired, spare, unconfirmed := s.retention(list, protected)
 	for _, backup := range expired {
-		if err := s.removeIdle(ctx, backup, allowedIn); failed(backup, err) {
-			return err
-		}
+		note(backup, s.removeIdle(ctx, backup, allowedIn))
 	}
 	// Space is measured again after each removal, and only archives in the
 	// current folder free room on its disk.
@@ -1272,11 +1272,9 @@ func (s *Service) prune(ctx context.Context, serverID string, settings Settings,
 		if room >= need {
 			break
 		}
-		if err := s.removeIdle(ctx, backup, allowedIn); failed(backup, err) {
-			return err
-		}
+		note(backup, s.removeIdle(ctx, backup, allowedIn))
 	}
-	return nil
+	return failed
 }
 
 // retention plans the removal of a server's listed backups, and sums the
