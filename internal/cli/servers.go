@@ -263,6 +263,15 @@ func jobError(job object) error {
 	return nil
 }
 
+// stoppedWaiting ends --wait early, which doesn't cancel the operation.
+type stoppedWaiting struct {
+	id  string
+	err error
+}
+
+func (e *stoppedWaiting) Error() string { return "operation " + e.id + " keeps running in Ludock" }
+func (e *stoppedWaiting) Unwrap() error { return e.err }
+
 func (c *command) wait(job object) (object, error) {
 	id := field(job, "id")
 	if id == "" {
@@ -277,10 +286,13 @@ func (c *command) wait(job object) (object, error) {
 		}
 		select {
 		case <-c.ctx.Done():
-			return job, fmt.Errorf("stopped waiting for %s: %w", id, c.ctx.Err())
+			return job, &stoppedWaiting{id, c.ctx.Err()}
 		case <-time.After(time.Second):
 		}
 		next, err := c.get("/activity/"+api.Segment(id), nil)
+		if err != nil && c.ctx.Err() != nil {
+			return job, &stoppedWaiting{id, c.ctx.Err()}
+		}
 		if err != nil {
 			return job, err
 		}
