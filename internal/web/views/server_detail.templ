@@ -176,6 +176,10 @@ templ ServerDetailPage(page Page, d ServerDetail, list ServerList) {
 			// In-page links replace only this part, so the event stream stays open.
 			@DetailBody(d)
 		</div>
+		if d.Row.ConsoleLabel != "" {
+			// Ready for the first Console click, once this page has loaded.
+			<link rel="prefetch" as="script" href={ Asset("vendor/xterm.js") }/>
+		}
 	}
 }
 

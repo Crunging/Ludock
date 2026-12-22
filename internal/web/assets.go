@@ -68,6 +68,10 @@ func load(name string) (*asset, bool) {
 		writer.Close()
 		return out.Bytes()
 	})
+	if name == "speculation.json" {
+		// https://html.spec.whatwg.org/#the-speculation-rules-header
+		a.kind = "application/speculationrules+json"
+	}
 	value, _ := assets.LoadOrStore(name, a)
 	return value.(*asset), true
 }

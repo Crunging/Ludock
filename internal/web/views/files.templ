@@ -31,6 +31,8 @@ type FilesView struct {
 	// Limit of them.
 	Matched, Limit int
 	ListError      string
+	// Pending: the folder isn't read yet, and the page loads it.
+	Pending bool
 	// Error replaces the browser when the server or access is unavailable.
 	Error            string
 	ReviewContainers bool
@@ -46,7 +48,7 @@ var fileSorts = []struct{ Value, Label string }{{"name-asc", "Name: A to Z"}, {"
 	{"modified-desc", "Modified: newest first"}, {"modified-asc", "Modified: oldest first"}}
 
 func (f FilesView) writable() bool {
-	return f.CanManage && f.ListError == ""
+	return f.CanManage && f.ListError == "" && !f.Pending
 }
 
 func (f FilesView) query(path string) string {
@@ -291,7 +293,12 @@ templ FileList(f FilesView) {
 		data-writable?={ f.writable() }
 		hx-get={ "/fragments/files/" + f.ServerID + "?" + query }
 		hx-include=".file-filters"
-		hx-trigger="files-changed from:document"
+		if f.Pending {
+			hx-trigger="load, files-changed from:document"
+			aria-busy="true"
+		} else {
+			hx-trigger="files-changed from:document"
+		}
 		hx-swap="outerMorph"
 		if len(f.Names) > 0 {
 			data-names={ namesJSON(f.Names) }
@@ -305,7 +312,7 @@ templ FileList(f FilesView) {
 		}
 		<div class="file-filter-summary">
 			<p id="file-filter-help">This folder only, folders first</p>
-			if f.ListError == "" {
+			if f.ListError == "" && !f.Pending {
 				<p role="status">Showing { intText(len(f.Entries)) } of { intText(f.Total) } entries</p>
 			}
 		</div>
@@ -321,6 +328,11 @@ templ FileList(f FilesView) {
 					<p role="alert">Unable to load this folder: @fileProblem(f.ListError, f.ReviewContainers)</p>
 					<button id="files-retry" class="secondary-btn" type="button" hx-get={ "/fragments/files/" + f.ServerID + "?" + query } hx-include=".file-filters" hx-target="#file-list" hx-swap="outerMorph" hx-sync="#file-list:queue last">Try again</button>
 				</div>
+			} else if f.Pending {
+				<p class="file-list__empty" role="status">
+					Opening this folder…
+					<noscript><a class="text-link" href={ templ.SafeURL("/files/" + f.ServerID + "?" + query + "&wait=1") }>Show the files</a></noscript>
+				</p>
 			} else if f.Total == 0 {
 				<p class="file-list__empty">This folder is empty.</p>
 			} else if len(f.Entries) == 0 {

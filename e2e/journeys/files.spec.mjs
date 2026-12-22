@@ -35,6 +35,42 @@ async function dropTree(page, tree) {
   }, tree);
 }
 
+test("Files opens before a folder is read, then shows it", async ({ page, ownServer }) => {
+  await page.goto("/");
+  const server = (await serverRow(page, ownServer.name).getByRole("link", { name: ownServer.name, exact: true }).getAttribute("href")).split("/").pop();
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  let reads = 0;
+  await page.route(`**/fragments/files/${server}?*`, async route => { reads++; await held; await route.continue(); });
+  await page.goto(`/files/${server}`);
+  await expect(page.getByText("Opening this folder…")).toBeVisible();
+  await expect(page.getByRole("button", { name: "New folder" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Choose files" })).toBeDisabled();
+  answer();
+  await expect(row(page, "server.properties")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose files" })).toBeEnabled();
+
+  // A change afterwards reads the folder once.
+  expect(reads).toBe(1);
+  await page.getByRole("button", { name: "New folder" }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("extras");
+  await page.getByRole("dialog").getByRole("button", { name: "Create" }).click();
+  await expect(row(page, "extras")).toBeVisible();
+  expect(reads).toBeLessThanOrEqual(2);
+
+  // Kept ready for a while, the folder now comes with the page.
+  await page.reload();
+  await expect(row(page, "extras")).toBeVisible();
+  expect(reads).toBeLessThanOrEqual(2);
+});
+
+test("pressing a link starts loading its page", async ({ page, ownServer }) => {
+  await page.goto("/");
+  await serverRow(page, ownServer.name).getByRole("link", { name: ownServer.name, exact: true }).click({ delay: 300 });
+  await expect(page.getByRole("heading", { name: ownServer.name, level: 1 })).toBeVisible();
+  expect(await page.evaluate(() => performance.getEntriesByType("navigation")[0].deliveryType)).toBe("navigational-prefetch");
+});
+
 test("dropping folders asks before replacing files, including ones that just appeared", async ({ page, ownServer }) => {
   const folder = join(ownServer.data, "mods");
   mkdirSync(join(folder, "pack", "config"), { recursive: true });

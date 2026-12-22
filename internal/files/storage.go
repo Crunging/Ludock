@@ -448,6 +448,14 @@ func (s *Service) acquireLister(ctx context.Context, target Target, root Root, a
 	return access, s.releaser(key, access), nil
 }
 
+// Ready reports whether a listing helper is kept for the root, so a listing
+// needn't start one.
+func (s *Service) Ready(containerID string, root Root) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.listers[containerID+"\x00"+root.Path] != nil
+}
+
 func (s *Service) reusable(ctx context.Context, target Target, root Root, access *Access) bool {
 	inspection, err := s.Docker.Inspect(ctx, target.ContainerID)
 	if err != nil || inspection.ID != target.ContainerID || strings.TrimPrefix(inspection.Name, "/") != target.Name ||
