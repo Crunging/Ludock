@@ -379,3 +379,42 @@ func TestPruneMakesRoomForTheNextBackup(t *testing.T) {
 	s.DB.Exec("UPDATE backups SET destination=? WHERE id=?", earlier, first.ID)
 	prune(ids[0], ids[2], ids[3], ids[4], ids[5])
 }
+
+// Spares go one at a time to make room. One that can't be deleted, as while a
+// network share refuses to, gives up no other in its place, however often
+// Prune runs.
+func TestPruneStopsAtASpareItCannotDelete(t *testing.T) {
+	s, first, _ := recorded(t)
+	destination := s.Storage.Roots[0]
+	archive := make([]byte, 100)
+	os.WriteFile(filepath.Join(destination, first.ID+".tar"), archive, 0o600)
+	s.DB.Exec("UPDATE backups SET size=100")
+	for day := 1; day < 6; day++ {
+		backup := Backup{ID: identity.NewUUID(), ServerID: first.ServerID, Size: 100, CreatedAt: int64(day) * 86_400_000, State: "complete"}
+		if err := os.WriteFile(filepath.Join(destination, backup.ID+".tar"), archive, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Record(ctx, backup, "", destination); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Ludock deletes only regular files, so a folder in an archive's place stays.
+	testHook = func(string) {
+		var id string
+		if s.DB.QueryRow("SELECT id FROM backups WHERE state='deleting' ORDER BY created_at DESC").Scan(&id) == nil {
+			stuck := filepath.Join(destination, id+".tar")
+			os.Remove(stuck)
+			os.Mkdir(stuck, 0o700)
+		}
+	}
+	t.Cleanup(func() { testHook = nil })
+	// The disk is below its reserve, so all three spares could go.
+	for range 3 {
+		err := s.Prune(ctx, first.ServerID, Settings{Destination: destination, ReserveBytes: 1 << 52})
+		var left int
+		s.DB.QueryRow("SELECT count(*) FROM backups WHERE state='complete'").Scan(&left)
+		if err == nil || left != 5 {
+			t.Fatalf("%d of 6 backups left, %v", left, err)
+		}
+	}
+}
