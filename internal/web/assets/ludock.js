@@ -988,13 +988,18 @@
   var relative = window.Intl && Intl.RelativeTimeFormat ? new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }) : null;
   var dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
   var dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+  function calendarDay(timestamp) {
+    var date = new Date(timestamp);
+    return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+  }
   function relativeText(timestamp, now) {
     var elapsed = now - timestamp, distance = Math.abs(elapsed);
     if (!relative) return dateTime.format(timestamp);
     if (distance < 60000) return elapsed >= 0 ? "just now" : "in under a minute";
     if (distance < 3600000) return relative.format(-Math.round(elapsed / 60000), "minute");
     if (distance < 86400000) return relative.format(-Math.round(elapsed / 3600000), "hour");
-    if (distance < 7 * 86400000) return relative.format(-Math.round(elapsed / 86400000), "day");
+    // "Yesterday" and "tomorrow" name a date, not a number of hours.
+    if (distance < 7 * 86400000) return relative.format(calendarDay(timestamp) - calendarDay(now), "day");
     return dateOnly.format(timestamp);
   }
   function formatTimes(root) {
