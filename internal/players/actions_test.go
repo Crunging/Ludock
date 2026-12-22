@@ -25,7 +25,7 @@ func TestCommandByID(t *testing.T) {
 		name    string
 		code    string
 	}{
-		{reading, games.Kick, "Zed", "PLAYER_NOT_ONLINE"}, {reading, games.Kick, "Mallory", "PLAYER_NOT_ONLINE"},
+		{reading, games.Kick, "Zed", "PLAYER_NOT_TARGETABLE"}, {reading, games.Kick, "Mallory", "PLAYER_NOT_ONLINE"},
 		{reading, games.Kick, "76561198000000000", "PLAYER_NOT_ONLINE"}, {nil, games.Kick, "Ada", "PLAYER_NOT_ONLINE"},
 		{&Reading{Players: parsed, Failed: true, CheckedAt: reading.CheckedAt}, games.Kick, "Ada", "PLAYER_NOT_ONLINE"},
 		{&Reading{Players: parsed, CheckedAt: time.Now().Add(-Fresh - time.Second).UnixMilli()}, games.Ban, "Ada", "PLAYER_NOT_ONLINE"},
@@ -57,6 +57,11 @@ func TestCommandByID(t *testing.T) {
 	}
 	if command, err := Command(minecraft, &Reading{Players: plugin, CheckedAt: now}, games.Kick, "Ada", Key("Ada")); err == nil {
 		t.Error(command)
+	}
+	// Bedrock players join Java servers with a dot before their name.
+	bedrock, _ := games.ParseMinecraftList("There are 1 of a max of 5 players online: .Ada")
+	if command, err := Command(minecraft, &Reading{Players: bedrock, CheckedAt: now}, games.Kick, ".Ada", ""); !apperr.Is(err, "PLAYER_NOT_TARGETABLE") {
+		t.Error(command, err)
 	}
 	if command, err := Command(minecraft, nil, games.Allow, "Ada", ""); command != "whitelist add Ada" || err != nil {
 		t.Error(command, err)

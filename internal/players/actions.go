@@ -17,6 +17,7 @@ var (
 	errNotTaken    = apperr.New("PLAYER_ACTION_UNSUPPORTED", 409, "Ludock can’t do that to players on this game")
 	errBadName     = apperr.New("PLAYER_NAME_INVALID", 400, "That isn’t a player name this game takes. Check the spelling.")
 	errNotOnline   = apperr.New("PLAYER_NOT_ONLINE", 409, "That player isn’t in the latest list of who’s online. Wait for it to refresh, then try again.")
+	errNoTarget    = apperr.New("PLAYER_NOT_TARGETABLE", 409, "Ludock can’t match this player to one account, so nothing was sent. Use the game console instead.")
 	errListsUnread = apperr.New("PLAYER_LISTS_UNREADABLE", 409, "Ludock couldn’t read the server’s player lists")
 )
 
@@ -32,6 +33,9 @@ func Command(moderation *games.Moderation, reading *Reading, action games.Player
 	target := name
 	if games.Online(action) {
 		id, ok := onlineID(reading, name)
+		if (!ok || !moderation.Valid(id)) && listed(reading, name) {
+			return "", errNoTarget
+		}
 		if !ok || key != Key(id) {
 			return "", errNotOnline
 		}
@@ -59,10 +63,15 @@ func OnlineKey(reading *Reading, name string) string {
 }
 
 func onlineID(reading *Reading, name string) (string, bool) {
-	if reading == nil || reading.Failed || time.Since(time.UnixMilli(reading.CheckedAt)) > Fresh {
+	if !listed(reading, name) {
 		return "", false
 	}
 	return reading.ID(name)
+}
+
+// listed reports whether a fresh, good reading names the player.
+func listed(reading *Reading, name string) bool {
+	return reading != nil && !reading.Failed && time.Since(time.UnixMilli(reading.CheckedAt)) <= Fresh && slices.Contains(reading.Names, name)
 }
 
 // Actionable reports whether an online player can be kicked or banned.
