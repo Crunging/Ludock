@@ -130,7 +130,12 @@ const (
 	// keep such a file under a hidden name until it is closed.
 	FileFolderInUse = 24
 	FileTypeChanged = 25
+	// FileListTooLong refuses listing a folder with over MaxEntries entries.
+	FileListTooLong = 26
 )
+
+// MaxEntries is the most entries a folder can have to be listed.
+const MaxEntries = 10_000
 
 type fileHelper struct {
 	request FileRequest
@@ -743,8 +748,8 @@ func (h *fileHelper) run() error {
 		if err != nil {
 			return err
 		}
-		if len(children) > 10000 {
-			return errors.New("this directory has too many entries to list")
+		if len(children) > MaxEntries {
+			return errListTooLong
 		}
 		entries := []FileEntry{}
 		for _, name := range children {
@@ -1080,6 +1085,8 @@ func fileExit(err error) int {
 		return FileIsFolder
 	case errors.Is(err, errFolderInUse):
 		return FileFolderInUse
+	case errors.Is(err, errListTooLong):
+		return FileListTooLong
 	}
 	return 1
 }
@@ -1095,6 +1102,7 @@ var (
 	errPublished    = errors.New("the upload failed after it took its name")
 	errNotFolder    = errors.New("a file has the name of a folder the upload needs")
 	errIsFolder     = errors.New("a folder has the upload's name")
+	errListTooLong  = errors.New("the folder has too many entries to list")
 )
 
 func nameTaken(err error) error {
