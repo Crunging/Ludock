@@ -18,6 +18,8 @@ type LoginForm struct {
 	Code bool
 	// PasswordSet says an invite or reset link just set the password.
 	PasswordSet bool
+	// SessionEnded: the browser still holds a session that no longer works.
+	SessionEnded bool
 }
 
 const passwordMin = 15
@@ -76,6 +78,8 @@ templ loginPage(form LoginForm) {
 				</h1>
 				if form.Setup {
 					<p class="login-card__description">Create an administrator account. Ludock will look for your games in Docker.</p>
+				} else if form.SessionEnded {
+					<p class="login-card__description" role="status">Your session ended. Sign in again to carry on.</p>
 				}
 				if form.Next != "" {
 					<input type="hidden" name="next" value={ form.Next }/>

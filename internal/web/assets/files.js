@@ -398,7 +398,7 @@
           var response = await send(batch, report, revision);
           inflight = null;
           if (response.status === 401) {
-            window.location.assign("/login");
+            window.ludockSignIn();
             return false;
           }
           // A bare 413 is a body limit, a proxy's or a batch's, not a refused

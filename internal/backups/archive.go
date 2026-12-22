@@ -248,7 +248,7 @@ func validateStream(input io.Reader, roots []Root, maxBytes int64, onChunk func(
 		if _, ok := apperr.As(err); ok {
 			return nil, err
 		}
-		return nil, fail("INVALID_BACKUP", "The backup archive is invalid or truncated.")
+		return nil, fail("INVALID_BACKUP", "The backup archive is damaged or incomplete, so it can’t be restored. No game data was changed. Use another backup.")
 	}
 	if err := names.checkLinks(); err != nil {
 		return nil, err

@@ -174,9 +174,8 @@ func TestBackupFolderTakesOverTheCopyFolder(t *testing.T) {
 	}
 }
 
-// A Docker Engine older than 25 answers but can't be used: the server list,
-// what needs attention, and Settings → System say so instead of blaming the
-// socket.
+// A Docker Engine older than 25 answers but can't be used: the server list
+// and Settings → System say so instead of blaming the socket.
 func TestOldDockerEngineSaysSo(t *testing.T) {
 	t.Parallel()
 	engine, err := fakedocker.Start(t.TempDir())
@@ -191,7 +190,7 @@ func TestOldDockerEngineSaysSo(t *testing.T) {
 	p.web = &Server{App: services, DB: d, Auth: services.Auth, ClientIP: services.ClientIP, Docker: services.Docker.Ping}
 	p.handler = p.web.Handler()
 	admin := p.user("u-admin", "admin", db.RoleAdmin)
-	for _, target := range []string{"/", "/fragments/attention", "/settings/system"} {
+	for _, target := range []string{"/", "/settings/system"} {
 		body := p.do("GET", target, admin, nil, nil).Body.String()
 		if !strings.Contains(body, "needs Docker Engine 25 or later") || strings.Contains(body, "reach Docker") ||
 			strings.Contains(body, "socket mount") {

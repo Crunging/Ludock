@@ -394,3 +394,29 @@ func TestDeletedOnStopServerOffersNoStop(t *testing.T) {
 		t.Fatal(panel)
 	}
 }
+
+// While Docker can't be reached, the saved state isn't read back as one
+// Docker reported, and a supported game isn't called unsupported. A page a
+// member can't open never says whether the server exists.
+func TestUnreachableDockerIsNotAServerState(t *testing.T) {
+	t.Parallel()
+	p := newPages(t)
+	p.engine.Close()
+	for _, target := range []string{"/", "/servers/" + p.server, "/console/" + p.server} {
+		body := p.do("GET", target, p.admin, nil, nil).Body.String()
+		if !strings.Contains(body, "Unknown") || strings.Contains(body, "Docker reports it as") || strings.Contains(body, "supported games") {
+			t.Error(target, body)
+		}
+	}
+	stranger := p.user("u-stranger", "stranger", db.RoleMember)
+	hidden := p.do("GET", "/servers/"+p.server, stranger, nil, nil)
+	absent := p.do("GET", "/servers/00000000-0000-4000-8000-000000000000", stranger, nil, nil)
+	for _, page := range []string{hidden.Body.String(), absent.Body.String()} {
+		if !strings.Contains(page, "It may have been removed, or it isn’t shared with you.") {
+			t.Error(page)
+		}
+	}
+	if hidden.Code != http.StatusNotFound || absent.Code != hidden.Code {
+		t.Error(hidden.Code, absent.Code)
+	}
+}

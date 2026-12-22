@@ -29,6 +29,15 @@ func TestPagesRequireASession(t *testing.T) {
 	if response.Code != http.StatusUnauthorized || response.Header().Get("HX-Redirect") != "/login" {
 		t.Fatal(response.Code, response.Header())
 	}
+	for current, want := range map[string]string{
+		"http://ludock.test/servers/x?tab=backups": "/login?next=%2Fservers%2Fx%3Ftab%3Dbackups",
+		"http://ludock.test//evil.test/x":          "/login?next=%2F",
+	} {
+		response = p.do("GET", "/fragments/servers", nil, nil, map[string]string{"HX-Request": "true", "HX-Current-URL": current})
+		if got := response.Header().Get("HX-Redirect"); got != want {
+			t.Errorf("%s returns to %s, not %s", current, got, want)
+		}
+	}
 	response = p.post("/servers/"+p.server+"/start", nil, "")
 	if response.Code != http.StatusUnauthorized || p.started() {
 		t.Fatal(response.Code, p.started())

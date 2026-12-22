@@ -120,7 +120,12 @@ func (s *Server) loginRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isHTMX(r) {
-		w.Header().Set("HX-Redirect", "/login")
+		// A fragment's own address isn't a page, so go back to the one that asked.
+		target := "/login"
+		if page, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil && page.Path != "" {
+			target = "/login?next=" + url.QueryEscape(safeNext(page.RequestURI()))
+		}
+		w.Header().Set("HX-Redirect", target)
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}

@@ -367,7 +367,14 @@ templ DetailLive(d ServerDetail) {
 				<a class="text-link" href="/?add=1#missing-server">Review containers</a>
 			</div>
 		} else {
-			<div class="alert alert--error" role="alert">{ BindingNote(server.BindingStatus, server.UnrecognizedImage) } Controls come back once Docker has exactly one container for it.</div>
+			<div class="alert alert--error" role="alert">
+				{ BindingNote(server.BindingStatus, server.UnrecognizedImage) }
+				if server.BindingStatus == identity.StatusAmbiguous {
+					Its controls come back once Docker has only one.
+				} else if d.TakeOver == nil || d.TakeOver.Likely == nil {
+					Create it again where it is defined, such as in Compose or Portainer, and it comes back here with its backups and settings.
+				}
+			</div>
 		}
 		if server.SharingPaused && server.BindingStatus == identity.StatusActive {
 			@ConfirmChange(server.ID, server.BindingRevision)
@@ -427,14 +434,14 @@ func BindingNote(status identity.Status, unrecognized bool) string {
 
 // lastSeenLabel names the state monitoring last saw as the status badge
 // does. Without a container, the state is the server's binding status.
-func lastSeenLabel(state string) string {
+func lastSeenLabel(state string, exit *servers.Exit) string {
 	switch state {
 	case "missing":
 		return "Missing in Docker"
 	case "ambiguous":
 		return "More than one container"
 	}
-	return ServerStatus(state, "", nil).Label
+	return ServerStatus(state, "", exit).Label
 }
 
 var healthNotes = map[string]string{"starting": "Health check is starting", "healthy": "Health check passing", "unhealthy": "Health check failing"}
@@ -516,10 +523,25 @@ templ OverviewLive(d ServerDetail) {
 					}
 					if detail := ExitDetail(server.Exit); detail != "" {
 						<span class="muted">{ detail }</span>
+						if server.Can(authz.LogsRead) {
+							<a class="text-link" href={ templ.SafeURL("/console/" + server.ID + "?mode=logs") }>Read its logs</a>
+						}
+					}
+					if !d.Admin && server.ActiveOperation == nil && LifecycleAction(server.State) == "start" && !server.Can(authz.ServerStart) {
+						<span class="muted">Ask an administrator to start it.</span>
 					}
 				</dd>
 			</div>
-			@GameFact(d.Row.Game, server.StateSince > 0 && d.Now-server.StateSince >= startupGrace(d))
+			// Without its container, Ludock can't tell what the game supports.
+			{{ found := server.BindingStatus == identity.StatusActive && !d.DiscoveryUnavailable }}
+			if found {
+				@GameFact(d.Row.Game, server.StateSince > 0 && d.Now-server.StateSince >= startupGrace(d))
+			} else {
+				<div>
+					<dt>Game</dt>
+					<dd><span class="muted">{ resourcesUnavailable(d) }</span></dd>
+				</div>
+			}
 			<div>
 				<dt>Connect</dt>
 				<dd>
@@ -616,7 +638,14 @@ templ OverviewLive(d ServerDetail) {
 		<section class="overview-section" aria-labelledby="players-title">
 			<h2 id="players-title">Players</h2>
 			<dl class="overview-facts overview-facts--wide">
-				@PlayersFact(d.Row.Players, d.Admin)
+				if found {
+					@PlayersFact(d.Row.Players, d.Admin)
+				} else {
+					<div>
+						<dt class="sr-only">Online now</dt>
+						<dd><span class="muted">{ resourcesUnavailable(d) }</span></dd>
+					</div>
+				}
 			</dl>
 			if d.Admin && server.ConsoleOff != "" {
 				<p class="muted">{ server.ConsoleOff } Player warnings are unavailable.</p>
@@ -873,11 +902,11 @@ templ AvailabilityStatus(d ServerDetail) {
 					} else if server.BindingStatus != identity.StatusActive {
 						{ BindingNote(server.BindingStatus, server.UnrecognizedImage) }
 					} else if server.State != "running" {
-						{ lastSeenLabel(server.State) }
+						{ lastSeenLabel(server.State, server.Exit) }
 					} else if a.State.LastState == monitor.NotAnswering {
 						Running, but the game isn’t answering
 					} else if a.State.LastState != "" {
-						{ lastSeenLabel(server.State) }
+						{ lastSeenLabel(server.State, server.Exit) }
 					} else {
 						Not checked yet
 					}

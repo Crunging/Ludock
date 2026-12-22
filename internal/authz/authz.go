@@ -387,7 +387,7 @@ var errInsufficient = apperr.New("FORBIDDEN", 403, "You can’t do that on this 
 
 // ErrAccessEnded tells a member a server was shared with them and no longer
 // is, which tells them nothing they didn't know.
-var ErrAccessEnded = apperr.New("ACCESS_ENDED", 403, "Your access to this server ended")
+var ErrAccessEnded = apperr.New("ACCESS_ENDED", 403, "Your access to this server ended. Ask an administrator if you still need it.")
 
 // PausedMessage is what members are told about a server shared with them
 // while a change to it waits for an administrator, in its schedules' words.

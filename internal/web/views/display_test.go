@@ -22,3 +22,12 @@ func TestBrowserName(t *testing.T) {
 		}
 	}
 }
+
+// Work shows plain words, not the names its phases are saved under.
+func TestRecoveryPhasesReadPlainly(t *testing.T) {
+	for _, phase := range []string{"reconciling", "reconciling_stop", "stop_reconciled", "state_restored", "recovering", "recovery_required"} {
+		if label := OperationLabel("running", phase); label == Capitalize(phase) {
+			t.Error(phase, "shows as", label)
+		}
+	}
+}

@@ -121,7 +121,7 @@ templ ConsolePage(page Page, c ConsoleView) {
 						<a class="text-link" href={ templ.SafeURL("/servers/" + c.ServerID) }>Open server details</a>
 					</div>
 				case len(c.Modes) == 0:
-					<div class="console-warning" role="alert">You can’t use this server’s console or logs.</div>
+					<div class="console-warning" role="alert">You can’t use this server’s console or logs. Ask an administrator for access to them.</div>
 				case c.Mode == "logs":
 					<div class="console-warning">
 						Read-only: the latest 500 lines the server printed, with timestamps.<span data-console-paused-note hidden>Live display is paused.</span>

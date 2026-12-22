@@ -368,9 +368,12 @@
     }
   });
 
-  // Session expiry or revocation sends the browser to sign in again.
+  // Session expiry or revocation sends the browser to sign in again, then back here.
+  window.ludockSignIn = function () {
+    window.location.assign("/login?next=" + encodeURIComponent(window.location.pathname + window.location.search));
+  };
   document.addEventListener("htmx:response:error", function (event) {
-    if (event.detail.ctx.response.status === 401) window.location.assign("/login");
+    if (event.detail.ctx.response.status === 401) window.ludockSignIn();
   });
 
   // data-shown-by="checkbox-id" shows an element while the box is checked and
@@ -1238,11 +1241,11 @@
     streamed = true;
   });
   document.addEventListener("htmx:sse:error", function (event) {
-    if (event.detail.status === 401) window.location.assign("/login");
+    if (event.detail.status === 401) window.ludockSignIn();
     else if (!leaving) liveStatus(false);
   });
   document.addEventListener("htmx:sse:before:message", function (event) {
-    if (event.detail.message.event === "expired") window.location.assign("/login");
+    if (event.detail.message.event === "expired") window.ludockSignIn();
   });
   document.addEventListener("htmx:finally:request", function (event) {
     var elt = event.detail.ctx.sourceElement;

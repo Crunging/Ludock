@@ -57,6 +57,9 @@ func ServerStatus(state, health string, exit *servers.Exit) Status {
 		return Status{"Removing", "active"}
 	case "dead":
 		return Status{"Dead", "failed"}
+	// Only the saved entry is known while Docker can't be reached.
+	case "active":
+		return Status{"Unknown", "idle"}
 	}
 	return Status{Capitalize(state), "idle"}
 }
@@ -67,12 +70,15 @@ func ExitDetail(exit *servers.Exit) string {
 		return ""
 	}
 	if exit.OOMKilled {
-		return "Ran out of memory"
+		return "The game used more memory than it could get."
 	}
 	if cleanExits[exit.Code] {
 		return ""
 	}
-	return "Exit code " + strconv.Itoa(exit.Code)
+	if exit.Code == 137 {
+		return "It was ended before it finished stopping, so recent progress may be lost."
+	}
+	return "The game quit with an error (exit code " + strconv.Itoa(exit.Code) + ")."
 }
 
 // LifecycleAction is the main control for a state: start, stop, or none.
@@ -103,6 +109,9 @@ func StateGuidance(state string, canStop bool) string {
 		return ""
 	}
 	switch state {
+	// Docker hasn't said, and the page already says it can't be reached.
+	case "active", "unknown":
+		return ""
 	case "paused":
 		return "Paused in Docker. Resume it with the tool that runs it, such as Compose or Portainer."
 	case "removing":
@@ -138,7 +147,10 @@ var phaseLabels = map[string]string{"saving_world": "Saving world", "waiting_for
 	"restore_staging": "Unpacking the backup", "restore_moving_old": "Moving the current data aside", "restore_old_moved": "Putting the backup in place",
 	"restore_replacing": "Putting the backup in place", "restore_replaced": "Putting the backup in place", "restore_committed": "Backup in place",
 	"restore_cleaned": "Cleaning up", "restore_rolling_back": "Putting the previous data back",
-	"restore_rolled_back": "Previous data back in place"}
+	"restore_rolled_back": "Previous data back in place",
+	"validating":          "Getting ready", "reconciling_stop": "Checking that the server stopped", "stop_reconciled": "Checking the server",
+	"reconciling": "Checking the server", "recovering": "Checking what was left unfinished", "state_restored": "Finishing up",
+	"recovery_required": "Couldn’t put everything back"}
 
 // testDelivered says where a delivered test can be seen.
 func testDelivered(destination notify.Destination) string {

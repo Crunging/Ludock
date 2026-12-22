@@ -950,7 +950,7 @@ func (r *stageRun) send(archive io.Reader, roots []Root, maxBytes int64, checksu
 		err = fail("BACKUP_CHECKSUM", "The backup archive changed while it was being unpacked. No game data was replaced.")
 	}
 	if _, ok := apperr.As(err); err != nil && !ok && !refused && !errors.Is(err, errExtractCut) {
-		err = fail("INVALID_BACKUP", "The backup archive is invalid or truncated.")
+		err = fail("INVALID_BACKUP", "The backup archive is damaged or incomplete, so it can’t be restored. No game data was changed. Use another backup.")
 	}
 	return err
 }

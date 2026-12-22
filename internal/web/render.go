@@ -84,8 +84,17 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, request *Request, 
 		views.Alert("error", public.Message).Render(r.Context(), w)
 		return
 	}
-	title, tab := "Something went wrong", "Error"
+	title, tab, message := "Something went wrong", "Error", public.Message
 	switch public.Code {
+	case "NOT_FOUND":
+		title, tab = "Not found", "Not found"
+	case "SERVER_NOT_FOUND":
+		// Someone else's server reads the same as one that never existed.
+		title, tab = "Server not found", "Server not found"
+		message = "It may have been removed from Ludock or moved to another entry."
+		if request.User().Role != db.RoleAdmin {
+			message = "It may have been removed, or it isn’t shared with you. Ask an administrator if you still need it."
+		}
 	case "ACCESS_ENDED":
 		title, tab = "Sharing ended", "Sharing ended"
 	case "SERVER_PAUSED":
@@ -94,7 +103,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, request *Request, 
 		title, tab = "Ludock is updating", "Ludock is updating"
 	}
 	w.WriteHeader(public.Status)
-	views.ErrorPage(s.page(r, request, tab), title, public.Message).Render(r.Context(), w)
+	views.ErrorPage(s.page(r, request, tab), title, message).Render(r.Context(), w)
 }
 
 func publicError(err error, fields ...logging.Field) *apperr.Error {
@@ -123,7 +132,7 @@ func publicMessage(err error) string { return publicError(err).Message }
 
 var (
 	dockerUnavailable = apperr.New("DOCKER_UNAVAILABLE", http.StatusServiceUnavailable, "Ludock can’t reach Docker right now. Try again once it can.")
-	errInternal       = apperr.New("INTERNAL", 500, "Internal server error")
+	errInternal       = apperr.New("INTERNAL", 500, "Ludock couldn’t do that. Its log has the details.")
 )
 
 func retryAfter(w http.ResponseWriter, public *apperr.Error) {

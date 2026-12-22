@@ -474,7 +474,7 @@ func (s *Sessions) execute(ctx context.Context, access *Access, mode Mode, raw s
 		if public, ok := apperr.As(err); ok {
 			send("error", public.Message)
 		} else if mode == GameMode {
-			send("error", "The game didn’t take the command, or other work on the server is running")
+			send("error", "The game didn’t take the command. Its console may be off or have a different password, or other work on the server may be running.")
 		} else {
 			send("error", "Shell command failed. Ensure timeout is installed; commands are limited to 60 seconds.")
 		}

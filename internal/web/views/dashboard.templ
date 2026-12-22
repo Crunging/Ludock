@@ -883,7 +883,7 @@ templ attentionDetail(item attention.Item) {
 			</span>
 		case "operation":
 			<span class="muted">
-				Started @Time(item.StartedAt, "", "")
+				@Time(item.StartedAt, "", "")
 				if item.Recovery {
 					<span>· By { RecoveryActorLabel }</span>
 				}
@@ -928,9 +928,10 @@ templ attentionDetail(item attention.Item) {
 	}
 }
 
-// NeedsAttention shows nothing while nothing needs attention.
+// NeedsAttention shows nothing while nothing needs attention. The server
+// list below it says when Docker can't be reached.
 templ NeedsAttention(view AttentionView) {
-	if len(view.Items) > 0 || view.DiscoveryUnavailable || view.Error != "" {
+	if len(view.Items) > 0 || view.Error != "" {
 		@needsAttention(view)
 	}
 }
@@ -949,20 +950,8 @@ templ needsAttention(view AttentionView) {
 				<button class="secondary-btn" type="button" hx-get="/fragments/attention" hx-target="#attention">Check again</button>
 			</div>
 		}
-		if view.DiscoveryUnavailable {
-			<p class="needs-attention__warning">
-				if view.DockerProblem != "" {
-					{ view.DockerProblem } These come from the last known state.
-				} else {
-					Ludock can’t reach Docker, so these come from the last known state.
-				}
-				if view.Admin {
-					<a href="/settings/system" class="text-link">Check the connection</a>
-				}
-			</p>
-		}
-		if len(view.Items) == 0 && view.Error == "" {
-			<p class="muted">Nothing in the last known state.</p>
+		if view.DiscoveryUnavailable && len(view.Items) > 0 {
+			<p class="needs-attention__warning">These come from the last known state.</p>
 		}
 		if len(view.Items) > 0 {
 			<ul class="needs-attention__list" data-collapse-after="10">
