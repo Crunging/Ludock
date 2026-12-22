@@ -418,7 +418,7 @@ func ConsolePage(page Page, c ConsoleView) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			case len(c.Modes) == 0:
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "<div class=\"console-warning\" role=\"alert\">You can’t use this server’s console or logs.</div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 37, "<div class=\"console-warning\" role=\"alert\">You can’t use this server’s console or logs. Ask an administrator for access to them.</div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

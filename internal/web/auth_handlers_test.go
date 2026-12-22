@@ -165,3 +165,21 @@ func TestSignInChallengeIsNotASession(t *testing.T) {
 		t.Fatal(recorder.Code, recorder.Result().Cookies(), recorder.Body.String())
 	}
 }
+
+// A browser sent back to sign in with a session that no longer works is told
+// why; one that never signed in, or signed out, isn't.
+func TestLoginSaysTheSessionEnded(t *testing.T) {
+	t.Parallel()
+	p := newPages(t)
+	p.app.Auth.Setup, _ = auth.NewSetup("")
+	stale := *p.admin
+	stale.Token = "no-longer-valid"
+	for _, c := range []struct {
+		principal *auth.Principal
+		want      bool
+	}{{&stale, true}, {nil, false}} {
+		if body := p.do("GET", "/login", c.principal, nil, nil).Body.String(); strings.Contains(body, "Your session ended") != c.want {
+			t.Error(c.want, body)
+		}
+	}
+}

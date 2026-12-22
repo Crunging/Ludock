@@ -76,7 +76,9 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	if next != "" {
 		next = safeNext(next)
 	}
-	views.LoginPage(views.LoginForm{Setup: state.Required, SetupCodeNeeded: state.CodeNeeded, SetupCodeSet: state.CodeSet, Next: next}).Render(r.Context(), w)
+	// Signing out clears the cookie, so one still here expired or was ended.
+	views.LoginPage(views.LoginForm{Setup: state.Required, SetupCodeNeeded: state.CodeNeeded, SetupCodeSet: state.CodeSet, Next: next,
+		SessionEnded: auth.SessionToken(r) != ""}).Render(r.Context(), w)
 }
 
 func (s *Server) renderLogin(w http.ResponseWriter, r *http.Request, form views.LoginForm, err error) {

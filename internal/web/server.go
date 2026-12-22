@@ -63,7 +63,7 @@ func (s *Server) Handler() http.Handler {
 		s.routes()
 		// A mistyped or stale address gets a page with the navigation, not bare text.
 		s.mux.HandleFunc("GET /", s.authed(func(w http.ResponseWriter, r *http.Request, request *Request) {
-			s.fail(w, r, request, apperr.New("NOT_FOUND", http.StatusNotFound, "Page not found"))
+			s.fail(w, r, request, apperr.New("NOT_FOUND", http.StatusNotFound, "There’s no page at this address. The link may be old or mistyped."))
 		}))
 	}
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
