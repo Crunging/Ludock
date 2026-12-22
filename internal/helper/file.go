@@ -144,6 +144,7 @@ type fileHelper struct {
 	stdin   io.Reader
 	entries int
 	buffer  []byte
+	reads   chan struct{}
 	// part is the upload part being read, which a refused file of a batch
 	// is skipped to the end of.
 	part *uploadPart
@@ -418,7 +419,10 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 		if err != nil && !(skipRemoved && isNotExist(err)) {
 			return err
 		}
-		for _, child := range children {
+		ahead := h.readAhead(file, children)
+		defer ahead.stop()
+		for index, child := range children {
+			ahead.reached(index)
 			if Reserved(child) {
 				continue
 			}
@@ -426,6 +430,7 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 				return err
 			}
 		}
+		ahead.stop()
 	} else {
 		if !isRegular(info) || info.Nlink != 1 {
 			return errors.New("archive cannot include hard links or special files")
