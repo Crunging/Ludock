@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Crunging/Ludock/internal/docker/fakedocker"
+	"github.com/Crunging/Ludock/internal/locks"
 	"github.com/Crunging/Ludock/internal/ops"
 )
 
@@ -191,5 +192,44 @@ func TestCallOffSkipsAServerAwaitingReview(t *testing.T) {
 	finished(t, f.runner, job.ID)
 	if got := c.received(); !slices.Equal(got, []string{"say Server restart in 1 minute."}) {
 		t.Fatal(got)
+	}
+}
+
+// A long download that begins during the countdown keeps the server until
+// the restart would come too late. Ludock ran the whole time, so Activity
+// doesn't blame it.
+func TestWarnedRestartOutlastedByDownload(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	f.jobs.started = time.Now().Add(-time.Hour)
+	f.jobs.WarningLead = 500 * time.Millisecond
+	before := f.startedAt()
+	job := f.warnedRestart(t, &warningConsole{})
+	status := func(done func(*ops.Job) bool) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			if current, _ := f.runner.Get(ctx, job.ID); done(current) {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the restart never got there")
+			}
+		}
+	}
+	status(func(job *ops.Job) bool { return job.Recovery.WarnSent })
+	download, err := f.jobs.Locks.Acquire([]string{locks.ServerKey(f.serverID)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status(func(job *ops.Job) bool { return job.Status == ops.Queued })
+	if _, err := f.jobs.DB.Exec("UPDATE operations SET recovery_json=json_set(recovery_json,'$.warnUntil',?) WHERE id=?",
+		time.Now().Add(-6*time.Minute).UnixMilli(), job.ID); err != nil {
+		t.Fatal(err)
+	}
+	download()
+	done := finished(t, f.runner, job.ID)
+	if done.Status != ops.Failed || f.startedAt() != before ||
+		done.Error != "Other work held the server up for more than five minutes after it was due to restart, so it didn’t. Players had been told it would." {
+		t.Fatalf("%+v", done)
 	}
 }

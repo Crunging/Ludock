@@ -571,7 +571,7 @@ func (j *Jobs) update(ctx context.Context, job *ops.Context, server *servers.Con
 	if err := j.assertCapability(ctx, job, capability); err != nil {
 		return nil, err
 	}
-	if err := warnedTooLate(job); err != nil {
+	if err := j.warnedTooLate(job); err != nil {
 		return nil, err
 	}
 	checked, prepared := job.Job.Input["checkedImage"].(string)

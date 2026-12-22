@@ -168,7 +168,7 @@ func (j *Jobs) warnFirst(ctx context.Context, job *ops.Context, capability authz
 				return err
 			}
 		}
-	} else if err := warnedTooLate(job); err != nil {
+	} else if err := j.warnedTooLate(job); err != nil {
 		return err
 	} else if r.WarnFailed {
 		return job.Progress(phaseWarned, nil, nil)
@@ -325,14 +325,18 @@ func warnedResult(job *ops.Context, result *ops.Result, err error) (*ops.Result,
 }
 
 // warnedTooLate refuses to act more than a few minutes after the time
-// players were given, as after Ludock was down.
-func warnedTooLate(job *ops.Context) error {
+// players were given, as after Ludock was down or while other work, such as a
+// long download, kept the server.
+func (j *Jobs) warnedTooLate(job *ops.Context) error {
 	if !job.Job.Recovery.WarnSent {
 		return nil
 	}
 	if until := job.Job.Recovery.WarnUntil; until != 0 && time.Now().UnixMilli() > until+schedtime.OneTimeGraceMs {
-		return apperr.New("WARNED_ACTION_MISSED", 409, "Ludock wasn’t running when the server was due to "+verbs[job.Job.Kind]+
-			", so it didn’t. Players had been told it would.")
+		reason := "Ludock wasn’t running when the server was due to " + verbs[job.Job.Kind]
+		if until > j.started.UnixMilli() {
+			reason = "Other work held the server up for more than five minutes after it was due to " + verbs[job.Job.Kind]
+		}
+		return apperr.New("WARNED_ACTION_MISSED", 409, reason+", so it didn’t. Players had been told it would.")
 	}
 	return nil
 }
