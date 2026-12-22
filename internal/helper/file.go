@@ -741,6 +741,10 @@ func (h *fileHelper) run() error {
 				continue
 			}
 			info, err := lstatAt(directory, name)
+			// A running game removes files between the two reads.
+			if isNotExist(err) {
+				continue
+			}
 			if err != nil {
 				return err
 			}

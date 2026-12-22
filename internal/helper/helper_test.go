@@ -109,6 +109,35 @@ func TestListHidesBlockedAndReportsSymlinks(t *testing.T) {
 	}
 }
 
+// A running game writes and removes files while its folder is listed.
+func TestListWhileFilesVanish(t *testing.T) {
+	root, _ := dataRoot(t)
+	folder := filepath.Join(root, "world")
+	for index := range 300 {
+		os.WriteFile(filepath.Join(folder, "kept-"+strconv.Itoa(index)), nil, 0o644)
+	}
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				os.WriteFile(filepath.Join(folder, "level.dat_new"), nil, 0o644)
+				os.Remove(filepath.Join(folder, "level.dat_new"))
+			}
+		}
+	}()
+	defer func() { close(stop); <-stopped }()
+	for range 200 {
+		out, code := runFile(t, FileRequest{Operation: "list", Root: root, Path: "world"}, nil)
+		if code != 0 || !strings.Contains(out, `"kept-299"`) {
+			t.Fatal(code)
+		}
+	}
+}
+
 func TestPathsNeverLeaveTheRoot(t *testing.T) {
 	root, _ := dataRoot(t)
 	for _, request := range []FileRequest{
