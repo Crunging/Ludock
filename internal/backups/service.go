@@ -1254,6 +1254,11 @@ func (s *Service) prune(ctx context.Context, serverID string, settings Settings,
 	// current folder free room on its disk.
 	scanned := false
 	for _, backup := range spare {
+		// A backup that can't be deleted can no longer be restored, yet frees
+		// no room. No other goes in its place while it stays stuck.
+		if failed != nil {
+			break
+		}
 		if backup.destination != settings.Destination {
 			continue
 		}
