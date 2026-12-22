@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -61,6 +62,7 @@ func setup(t *testing.T) *fixture {
 		Mounts: []docker.MountPoint{{Type: "bind", Source: data, Destination: data, RW: true}}})
 	client := docker.New(engine.Socket)
 	service := &Service{Docker: client, Images: &launch.Images{Configured: image}, Own: self.New(nil, "")}
+	t.Cleanup(service.Close)
 	roots := Roots("minecraft", nil, []identity.Mount{{Type: "bind", Source: data, Destination: data, Writable: true}}, notInContainer)
 	if len(roots) != 1 {
 		t.Fatal(roots)
@@ -68,7 +70,15 @@ func setup(t *testing.T) *fixture {
 	return &fixture{engine: engine, service: service, target: Target{ContainerID: game, Name: "mc", GameType: "minecraft", Roots: roots}, data: data, game: game, root: roots[0].ID}
 }
 
+// helpersLeft fails if a helper remains once those that no longer write are
+// removed.
 func (f *fixture) helpersLeft(t *testing.T) {
+	t.Helper()
+	f.service.discarding.Wait()
+	f.helpersNow(t)
+}
+
+func (f *fixture) helpersNow(t *testing.T) {
 	t.Helper()
 	for _, id := range f.engine.SortedIDs() {
 		if c := f.engine.Container(id); c != nil && c.Config.Labels["ludock.internal"] != "" {
@@ -257,6 +267,7 @@ func TestBrowsingSharesOneHelper(t *testing.T) {
 	f := setup(t)
 	creates := func() int {
 		count := 0
+		f.service.discarding.Wait()
 		for _, request := range f.engine.Requests {
 			if strings.HasSuffix(request, "/containers/create") {
 				count++
@@ -420,8 +431,8 @@ func TestDockerCallsThatNeverAnswerFailInTime(t *testing.T) {
 		if time.Since(began) > 10*time.Second {
 			t.Fatal(name, "waited too long")
 		}
-		f.engine.Hang = nil
 		f.helpersLeft(t)
+		f.engine.Hang = nil
 	}
 	access, err := f.service.Acquire(ctx, f.target, f.target.Roots[0], true, nil)
 	if err != nil {
@@ -431,6 +442,29 @@ func TestDockerCallsThatNeverAnswerFailInTime(t *testing.T) {
 	if err := access.Cleanup(false); err == nil {
 		t.Fatal("a removal Docker never answered succeeded")
 	}
+}
+
+// A change that succeeded answers without waiting for its helper's removal.
+func TestChangeAnswersBeforeHelperIsRemoved(t *testing.T) {
+	f := setup(t)
+	answered := make(chan struct{})
+	var waited atomic.Bool
+	f.engine.Intercept = func(r *http.Request) int {
+		if r.Method == "DELETE" {
+			select {
+			case <-answered:
+			case <-r.Context().Done():
+				waited.Store(true)
+			}
+		}
+		return 0
+	}
+	err := f.service.Mkdir(ctx, f.target, f.root, "", "logs", nil)
+	close(answered)
+	if err != nil || waited.Load() {
+		t.Fatal("waited for the helper's removal", err)
+	}
+	f.helpersLeft(t)
 }
 
 // Failed changes remove their helper before returning.
@@ -457,7 +491,11 @@ func TestFailedChangeRemovesHelper(t *testing.T) {
 		if err := change(); err == nil {
 			t.Fatal(name, "succeeded")
 		}
-		f.helpersLeft(t)
+		if name == "upload" {
+			// A second helper, which has finished, removed its staging file.
+			f.helpersLeft(t)
+		}
+		f.helpersNow(t)
 	}
 }
 
@@ -665,6 +703,7 @@ func TestUploadNestedBatch(t *testing.T) {
 	entries := []UploadEntry{{Name: "mods/a.jar", Size: 3}, {Name: "mods/swapped/b.jar", Size: 3}, {Name: "mods/swapped/c.jar", Size: 3},
 		{Name: "config/x/y/z.toml", Size: 3}, {Name: "blocker/d.txt", Size: 3}, {Name: "mods/taken", Size: 3}, {Name: "config/x/w.toml", Size: 3}}
 	creates := func() (count int) {
+		f.service.discarding.Wait()
 		for _, call := range f.engine.Requests {
 			if strings.HasSuffix(call, "/containers/create") {
 				count++

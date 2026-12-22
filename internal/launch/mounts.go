@@ -154,6 +154,16 @@ func trimSlash(value string) string { return strings.TrimSuffix(path.Clean(value
 // or exposes its host mount to a file endpoint. operationID, when set, labels the validator for recovery and
 // makes cleanup retry until it is gone.
 func MountProof(ctx context.Context, client *docker.Client, images *Images, mounts []identity.Mount, operationID string) (*Proof, error) {
+	sources, err := MountSources(ctx, client, mounts)
+	if err != nil {
+		return nil, err
+	}
+	return ProveSources(ctx, client, images, sources, operationID)
+}
+
+// MountSources verifies volume drivers, MountProof's first step, and returns
+// the folders left to pin.
+func MountSources(ctx context.Context, client *docker.Client, mounts []identity.Mount) ([]helper.MountSource, error) {
 	var sources []helper.MountSource
 	for _, mount := range mounts {
 		if mount.Type != "volume" {
@@ -186,6 +196,12 @@ func MountProof(ctx context.Context, client *docker.Client, images *Images, moun
 			sources = append(sources, helper.MountSource{Source: trimSlash(mount.Source), Destination: trimSlash(mount.Destination)})
 		}
 	}
+	return sources, nil
+}
+
+// ProveSources pins the folders MountSources returned, MountProof's second
+// step.
+func ProveSources(ctx context.Context, client *docker.Client, images *Images, sources []helper.MountSource, operationID string) (*Proof, error) {
 	if len(sources) == 0 {
 		return &Proof{Identities: map[string]helper.MountIdentity{}, Cleanup: func() {}}, nil
 	}
