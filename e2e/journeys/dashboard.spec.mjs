@@ -49,9 +49,12 @@ test("finding servers and starting and stopping one from the list", { tag: "@smo
 
   // Live refreshes after an action keep the filter.
   const valheim = serverRow(page, "valheim");
+  // Replacing the state choices would close their open menu.
+  await page.getByLabel("State").evaluate((select) => { window.states = select; });
   await valheim.getByRole("button", { name: "Start" }).click();
   await expect(valheim).toContainText("Running");
   await expect(fleet).toHaveText("6 running, 2 stopped");
+  expect(await page.evaluate(() => window.states.isConnected)).toBe(true);
   await expect(serverRow(other, "valheim")).toContainText("Running");
   await expect(find).toBeFocused();
   await expect(match).toHaveText("valheim");

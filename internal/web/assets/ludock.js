@@ -625,14 +625,17 @@
   });
 
   // A refresh never replaces a select whose choice it didn't see, such as a
-  // filter changed while the list was loading.
+  // filter changed while the list was loading. Nor one it wouldn't change,
+  // since replacing it closes its open menu.
+  function optionKey(option) { return JSON.stringify([option.value, option.text]); }
   document.addEventListener("htmx:before:swap", function (event) {
     var tasks = event.detail.tasks;
     for (var index = tasks.length - 1; index >= 0; index--) {
       var live = tasks[index].target, incoming = tasks[index].fragment.querySelector("select");
       if (tasks[index].type === "main" || !live || live.tagName !== "SELECT" || !incoming || incoming.id !== live.id) continue;
       var chosen = incoming.querySelector("option[selected]") || incoming.querySelector("option");
-      if (chosen && chosen.value !== live.value) tasks.splice(index, 1);
+      var same = Array.from(live.options, optionKey).join() === Array.from(incoming.options, optionKey).join();
+      if (chosen && (chosen.value !== live.value || same)) tasks.splice(index, 1);
     }
   });
 
