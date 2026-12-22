@@ -160,6 +160,11 @@ func DueSlot(input Input, now int64, lastSlot string, notBefore int64) (string, 
 		return "", 0
 	}
 	notBefore = floorDiv(notBefore, minute) * minute
+	// A schedule saved well in the future was saved while the clock ran
+	// ahead, which must not hold it back until then.
+	if notBefore > now+RecurringGraceMs {
+		notBefore = 0
+	}
 	for at := now; at > now-RecurringGraceMs; at -= minute {
 		c := localClock(location, at)
 		if c.minuteStart < notBefore {
