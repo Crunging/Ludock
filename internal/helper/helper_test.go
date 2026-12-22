@@ -109,6 +109,69 @@ func TestListHidesBlockedAndReportsSymlinks(t *testing.T) {
 	}
 }
 
+// Downloading a folder keeps the links in it as links, and never what they
+// point to.
+func TestDownloadKeepsSymlinks(t *testing.T) {
+	root, outside := dataRoot(t)
+	os.Symlink(filepath.Join(outside, "secret"), filepath.Join(root, "world", "latest"))
+	for _, request := range []FileRequest{{Operation: "download", Path: "world"}, {Operation: "download-paths", Paths: []string{"world"}}} {
+		request.Root = root
+		out, code := runFile(t, request, nil)
+		_, archive, _ := strings.Cut(out, "\n")
+		links := map[string]string{}
+		reader := tar.NewReader(strings.NewReader(archive))
+		header, err := reader.Next()
+		for ; err == nil; header, err = reader.Next() {
+			if header.Typeflag == tar.TypeSymlink {
+				links[header.Name] = header.Linkname
+			} else if body, _ := io.ReadAll(reader); string(body) == "secret" {
+				t.Error(request.Operation, "followed a link")
+			}
+		}
+		if code != 0 || err != io.EOF || len(links) != 1 || links["world/latest"] != filepath.Join(outside, "secret") {
+			t.Error(request.Operation, code, err, links)
+		}
+	}
+}
+
+// A running game writes and removes files while its folder is listed or
+// downloaded.
+func TestReadWhileFilesVanish(t *testing.T) {
+	root, _ := dataRoot(t)
+	folder := filepath.Join(root, "world")
+	for index := range 300 {
+		os.WriteFile(filepath.Join(folder, "kept-"+strconv.Itoa(index)), nil, 0o644)
+	}
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				for index := range 40 {
+					os.WriteFile(filepath.Join(folder, "level-"+strconv.Itoa(index)), nil, 0o644)
+				}
+				for index := range 40 {
+					os.Remove(filepath.Join(folder, "level-"+strconv.Itoa(index)))
+				}
+			}
+		}
+	}()
+	defer func() { close(stop); <-stopped }()
+	for range 50 {
+		out, code := runFile(t, FileRequest{Operation: "list", Root: root, Path: "world"}, nil)
+		if code != 0 || !strings.Contains(out, `"kept-299"`) {
+			t.Fatal("list", code)
+		}
+		out, code = runFile(t, FileRequest{Operation: "download", Root: root, Path: "world"}, nil)
+		if code != 0 || !strings.Contains(out, "world/kept-299") {
+			t.Fatal("download", code)
+		}
+	}
+}
+
 func TestPathsNeverLeaveTheRoot(t *testing.T) {
 	root, _ := dataRoot(t)
 	for _, request := range []FileRequest{

@@ -41,23 +41,26 @@ func (c *command) confirm(message string) error {
 	return errors.New("cancelled")
 }
 
-func (c *command) confirmName(name string) (string, error) {
+// confirmName takes the name a list showed or the saved name, and returns the
+// saved one, which Ludock checks. Lists add the container's name to servers
+// that share a name.
+func (c *command) confirmName(shown, saved string) (string, error) {
 	typed := c.flags.Get("confirm")
 	if typed == "" {
 		if !terminal(os.Stdin) {
 			return "", usage("confirm the server name with --confirm NAME")
 		}
-		fmt.Fprintf(os.Stderr, "Type %q to confirm: ", name)
+		fmt.Fprintf(os.Stderr, "Type %q to confirm: ", shown)
 		line, err := c.line()
 		if err != nil {
 			return "", err
 		}
 		typed = line
 	}
-	if typed != name {
+	if typed != shown && typed != saved {
 		return "", errors.New("server name does not match")
 	}
-	return typed, nil
+	return saved, nil
 }
 
 func (c *command) health() (object, error) { return c.get("/health", nil) }

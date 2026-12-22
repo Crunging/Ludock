@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Crunging/Ludock/internal/apperr"
@@ -57,8 +58,13 @@ func selectionPaths(normalized string, names []string) ([]string, error) {
 	size := 0
 	paths := make([]string, 0, len(names))
 	for index, name := range names {
-		if err := ValidateName(name); err != nil {
-			return nil, err
+		// These entries exist, so only what can't name one is refused: games
+		// and archives make names that ValidateName wouldn't let anyone type.
+		if helper.Reserved(name) {
+			return nil, Error("RESERVED_NAME", 400)
+		}
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+			return nil, Error("INVALID_NAME", 400)
 		}
 		if size += len(name); size > MaxSelectionBytes || slices.Contains(names[:index], name) {
 			return nil, Error("INVALID_SELECTION", 400)

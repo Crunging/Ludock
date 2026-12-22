@@ -186,6 +186,12 @@ func (c *command) submit(route api.JobRoute, confirmation string) (object, error
 		return nil, err
 	}
 	name := field(server, "name")
+	confirmName := func() (string, error) {
+		if server, err = c.get(serverPath(server), nil); err != nil {
+			return "", err
+		}
+		return c.confirmName(name, field(server, "name"))
+	}
 	var archive string
 	form := url.Values{}
 	switch route {
@@ -197,7 +203,7 @@ func (c *command) submit(route api.JobRoute, confirmation string) (object, error
 		form.Set("forceRecreate", c.flags.Get("recreate"))
 		form.Set("createBackup", strconv.FormatBool(!c.flags.Has("skip-backup")))
 		if c.flags.Has("skip-backup") {
-			typed, err := c.confirmName(name)
+			typed, err := confirmName()
 			if err != nil {
 				return nil, err
 			}
@@ -219,7 +225,7 @@ func (c *command) submit(route api.JobRoute, confirmation string) (object, error
 			if c.flags.Has("skip-backup") {
 				return nil, usage("a whole restore always takes a safety backup")
 			}
-			typed, err := c.confirmName(name)
+			typed, err := confirmName()
 			if err != nil {
 				return nil, err
 			}

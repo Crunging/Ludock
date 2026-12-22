@@ -28,6 +28,8 @@ func TestSelectionRefusesForgedRequests(t *testing.T) {
 		{"logs", []string{"../server.properties"}, "INVALID_NAME"},
 		{"logs", []string{"a/b"}, "INVALID_NAME"},
 		{"logs", []string{".."}, "INVALID_NAME"},
+		{"logs", []string{"a\x00b"}, "INVALID_NAME"},
+		{"logs", []string{".ludock-restore-x"}, "RESERVED_NAME"},
 		{"../etc", []string{"passwd"}, "INVALID_PATH"},
 		{"logs", []string{"a", "a"}, "INVALID_SELECTION"},
 		{"logs", nil, "INVALID_SELECTION"},
@@ -35,6 +37,12 @@ func TestSelectionRefusesForgedRequests(t *testing.T) {
 	} {
 		if _, _, _, err := selection(target, root, test.folder, test.names); !apperr.Is(err, test.code) {
 			t.Errorf("%s %v: %v", test.folder, len(test.names), err)
+		}
+	}
+	// Existing entries can have names Ludock wouldn't create.
+	for _, name := range []string{" padded ", "two\nlines", strings.Repeat("n", MaxNameLength+1)} {
+		if _, _, _, err := selection(target, root, "logs", []string{name}); err != nil {
+			t.Errorf("%.20q: %v", name, err)
 		}
 	}
 	if _, _, _, err := selection(target, "root-0", "", []string{"a"}); !apperr.Is(err, "ROOT_NOT_FOUND") {

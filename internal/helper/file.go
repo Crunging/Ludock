@@ -130,7 +130,12 @@ const (
 	// keep such a file under a hidden name until it is closed.
 	FileFolderInUse = 24
 	FileTypeChanged = 25
+	// FileListTooLong refuses listing a folder with over MaxEntries entries.
+	FileListTooLong = 26
 )
+
+// MaxEntries is the most entries a folder can have to be listed.
+const MaxEntries = 10_000
 
 type fileHelper struct {
 	request FileRequest
@@ -368,9 +373,17 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 		return errors.New("the archive has too many entries or directories")
 	}
 	file, err := h.t.openAt(parent, name, fileFlags, 0)
-	link := errors.Is(err, unix.ELOOP) && h.request.Operation == "backup"
+	// A link in a folder is kept as a link, never followed.
+	link := errors.Is(err, unix.ELOOP) && (depth > 0 || h.request.Operation == "backup")
 	if link {
 		file, err = h.t.openAt(parent, name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	}
+	// A running game can remove a file after its folder was read, or once it
+	// is open, which leaves it no links. A backup runs with the game stopped,
+	// so there it stays an error.
+	skipRemoved := depth > 0 && h.request.Operation != "backup"
+	if skipRemoved && isNotExist(err) {
+		return nil
 	}
 	if err != nil {
 		return err
@@ -378,6 +391,10 @@ func (h *fileHelper) archiveEntry(parent fd, name, relative string, depth int) e
 	info, err := fstat(file)
 	if err != nil {
 		return err
+	}
+	if skipRemoved && isRegular(info) && info.Nlink == 0 {
+		h.t.close(file)
+		return nil
 	}
 	// Checked as the walk goes, not only before it, in case a mount appeared
 	// since.
@@ -436,8 +453,12 @@ func (h *fileHelper) archiveLink(file fd, relative string, info *unix.Stat_t) er
 	if err != nil || n == len(target) || !tarstream.ValidLinkTarget(string(target[:n])) {
 		return errUnsafe
 	}
-	header, err := tarstream.EncodeHeader(tarstream.Header{Name: relative, Type: "symlink", Linkname: string(target[:n]),
-		Mode: int64(info.Mode & 0o777), UID: int64(info.Uid), GID: int64(info.Gid), MtimeSeconds: float64(max(0, info.Mtim.Sec))})
+	entry := tarstream.Header{Name: relative, Type: "symlink", Linkname: string(target[:n]),
+		Mode: int64(info.Mode & 0o777), MtimeSeconds: float64(max(0, info.Mtim.Sec))}
+	if h.request.Operation == "backup" {
+		entry.UID, entry.GID = int64(info.Uid), int64(info.Gid)
+	}
+	header, err := tarstream.EncodeHeader(entry)
 	if err != nil {
 		return err
 	}
@@ -732,8 +753,8 @@ func (h *fileHelper) run() error {
 		if err != nil {
 			return err
 		}
-		if len(children) > 10000 {
-			return errors.New("this directory has too many entries to list")
+		if len(children) > MaxEntries {
+			return errListTooLong
 		}
 		entries := []FileEntry{}
 		for _, name := range children {
@@ -741,6 +762,10 @@ func (h *fileHelper) run() error {
 				continue
 			}
 			info, err := lstatAt(directory, name)
+			// A running game removes files between the two reads.
+			if isNotExist(err) {
+				continue
+			}
 			if err != nil {
 				return err
 			}
@@ -1065,6 +1090,8 @@ func fileExit(err error) int {
 		return FileIsFolder
 	case errors.Is(err, errFolderInUse):
 		return FileFolderInUse
+	case errors.Is(err, errListTooLong):
+		return FileListTooLong
 	}
 	return 1
 }
@@ -1080,6 +1107,7 @@ var (
 	errPublished    = errors.New("the upload failed after it took its name")
 	errNotFolder    = errors.New("a file has the name of a folder the upload needs")
 	errIsFolder     = errors.New("a folder has the upload's name")
+	errListTooLong  = errors.New("the folder has too many entries to list")
 )
 
 func nameTaken(err error) error {

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Crunging/Ludock/internal/api"
 	"github.com/Crunging/Ludock/internal/files"
@@ -238,6 +239,10 @@ func gather(inputs []string, replace bool) ([]sourceFile, error) {
 				return errors.New("choose a folder or file by name")
 			}
 			name := filepath.ToSlash(rel)
+			// JSON would replace the bytes, storing the file under another name.
+			if !utf8.ValidString(name) {
+				return fmt.Errorf("cannot upload %q, its name is not valid UTF-8", local)
+			}
 			if seen[name] {
 				return fmt.Errorf("more than one file would be named %q", name)
 			}

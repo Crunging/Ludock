@@ -329,6 +329,22 @@ func TestBrowsingSharesOneHelper(t *testing.T) {
 	f.helpersLeft(t)
 }
 
+func TestListSaysFolderIsTooLarge(t *testing.T) {
+	f := setup(t)
+	for index := range helper.MaxEntries + 1 {
+		if err := os.WriteFile(filepath.Join(f.data, "World", fmt.Sprint(index)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.service.List(ctx, f.target, f.root, "World", nil); !apperr.Is(err, "FOLDER_TOO_LARGE") {
+		t.Fatal(err)
+	}
+	os.Remove(filepath.Join(f.data, "World", "0"))
+	if listing, err := f.service.List(ctx, f.target, f.root, "World", nil); err != nil || len(listing.Entries) != helper.MaxEntries {
+		t.Fatal(err)
+	}
+}
+
 // A listing helper left idle for ListerIdle is removed, with its mount
 // proof, without another listing or Close.
 func TestIdleListingHelperIsRemoved(t *testing.T) {
