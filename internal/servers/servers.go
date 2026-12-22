@@ -489,7 +489,7 @@ func (s *Service) Names(ctx context.Context, actor *db.SessionUser) ([]Name, err
 // Sample reads a server's statistics for its resource history, after
 // confirming the container is still the one bound to the server.
 func (s *Service) Sample(ctx context.Context, server identity.Server) (*Stats, error) {
-	return s.Observer.Stats(ctx, server.ContainerID, func(observation identity.Observation) error {
+	return s.Observer.Stats(ctx, server.ContainerID, false, func(observation identity.Observation) error {
 		_, err := s.Identity.AssertObservedBinding(ctx, server.ID, observation, server.BindingRevision)
 		return err
 	})
@@ -501,6 +501,7 @@ func (s *Service) Sample(ctx context.Context, server identity.Server) (*Stats, e
 type Snapshot struct {
 	Server               *View
 	Stats                *Stats
+	StatsPending         bool
 	DiscoveryUnavailable bool
 }
 
@@ -511,7 +512,10 @@ func (s *Service) Summary(ctx context.Context, actor *db.SessionUser, id string)
 
 type SnapshotOptions struct {
 	Stats bool
-	Fresh bool
+	// Recent takes the last statistics instead of waiting about a second for
+	// new ones, and reports them pending when there are none yet.
+	Recent bool
+	Fresh  bool
 }
 
 // Snapshot reads one server with live statistics when requested and trustworthy.
@@ -522,6 +526,7 @@ func (s *Service) Snapshot(ctx context.Context, actor *db.SessionUser, id string
 		return nil, err
 	}
 	var stats *Stats
+	pending := false
 	liveUnavailable := refreshErr != nil
 	// Only a running container has resources to sample.
 	if options.Stats && refreshErr == nil && original.Status == identity.StatusActive &&
@@ -529,7 +534,7 @@ func (s *Service) Snapshot(ctx context.Context, actor *db.SessionUser, id string
 		verified := false
 		binding, err := s.Identity.ResolveBinding(ctx, id, original.BindingRevision)
 		if err == nil {
-			stats, err = s.Observer.Stats(ctx, binding.ContainerID, func(observation identity.Observation) error {
+			stats, err = s.Observer.Stats(ctx, binding.ContainerID, options.Recent, func(observation identity.Observation) error {
 				if _, err := s.Authz.Assert(ctx, actor, id, authz.ServerView); err != nil {
 					return err
 				}
@@ -540,6 +545,7 @@ func (s *Service) Snapshot(ctx context.Context, actor *db.SessionUser, id string
 				return nil
 			})
 		}
+		pending = err == nil && stats == nil
 		// A failed identity check also invalidates the earlier live snapshot.
 		if err != nil {
 			stats = nil
@@ -575,9 +581,9 @@ func (s *Service) Snapshot(ctx context.Context, actor *db.SessionUser, id string
 	view := s.view(ctx, d, *logical, permissions, current)
 	if unavailable {
 		view.State, view.Status, view.Health, view.StateSince, view.Exit = "unknown", "Live status unavailable", "", 0, nil
-		stats = nil
+		stats, pending = nil, false
 	}
-	return &Snapshot{Server: view, Stats: stats, DiscoveryUnavailable: unavailable}, nil
+	return &Snapshot{Server: view, Stats: stats, StatsPending: pending, DiscoveryUnavailable: unavailable}, nil
 }
 
 // Context is a server confirmed against its own container for one action.

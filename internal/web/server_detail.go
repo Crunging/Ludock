@@ -49,7 +49,7 @@ func (s *Server) detail(r *http.Request, request *Request, id, tab string, optio
 	}
 	view := snapshot.Server
 	admin := request.User().Role == db.RoleAdmin
-	d := &views.ServerDetail{Row: s.serverRow(r, request, *view, false, snapshot.DiscoveryUnavailable), Stats: snapshot.Stats,
+	d := &views.ServerDetail{Row: s.serverRow(r, request, *view, false, snapshot.DiscoveryUnavailable), Stats: snapshot.Stats, StatsPending: snapshot.StatsPending,
 		DiscoveryUnavailable: snapshot.DiscoveryUnavailable, Admin: admin, Now: db.Now()}
 	if d.DiscoveryUnavailable {
 		d.DockerProblem = s.dockerProblem()
@@ -224,7 +224,7 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 	tab := r.URL.Query().Get("tab")
 	// With no pages open, Ludock wasn't listening for Docker events.
 	d, err := s.detail(r, request, r.PathValue("id"), tab, servers.SnapshotOptions{
-		Stats: !slices.Contains(detailTabs, tab),
+		Stats: !slices.Contains(detailTabs, tab), Recent: true,
 		Fresh: !isHTMX(r) && !s.App.Events.Watched(),
 	})
 	if err == nil && d.Tab != tab && r.URL.Query().Get("operation") != "" {
@@ -234,7 +234,7 @@ func (s *Server) serverDetail(w http.ResponseWriter, r *http.Request, request *R
 	}
 	if err == nil && d.Tab == "overview" && slices.Contains(detailTabs, tab) {
 		// A hidden tab falls back to the overview, which shows statistics.
-		d, err = s.detail(r, request, r.PathValue("id"), "overview", servers.SnapshotOptions{Stats: true})
+		d, err = s.detail(r, request, r.PathValue("id"), "overview", servers.SnapshotOptions{Stats: true, Recent: true})
 	}
 	if err == nil {
 		switch d.Tab {
@@ -329,7 +329,7 @@ func (s *Server) detailLive(w http.ResponseWriter, r *http.Request, request *Req
 }
 
 func (s *Server) detailOverview(w http.ResponseWriter, r *http.Request, request *Request) {
-	d, err := s.detail(r, request, r.PathValue("id"), "overview", servers.SnapshotOptions{Stats: true})
+	d, err := s.detail(r, request, r.PathValue("id"), "overview", servers.SnapshotOptions{Stats: true, Recent: !r.URL.Query().Has("wait")})
 	if err == nil {
 		err = s.overview(r, request, d)
 	}
