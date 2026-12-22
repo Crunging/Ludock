@@ -249,7 +249,12 @@ templ BackupReadiness(r ReadinessView) {
 			if r.Preflight != nil && len(r.Preflight.Issues) > 0 {
 				<ul>
 					for _, issue := range r.Preflight.Issues {
-						<li>{ issue.Message }</li>
+						<li>
+							{ issue.Message }
+							if r.Admin && (issue.Code == "BACKUPS_NOT_CONFIGURED" || issue.Code == "BACKUP_SETTINGS_INVALID") {
+								<a class="text-link" href="/settings#backup-settings-title">Set up backups</a>
+							}
+						</li>
 					}
 				</ul>
 			}

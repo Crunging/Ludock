@@ -80,7 +80,7 @@ func (s *Storage) walkArchive(directory, id string, roots []Root, visit func(hea
 		return nil
 	}
 	if _, ok := apperr.As(err); err != nil && !ok {
-		return fail("INVALID_BACKUP", "The backup archive is invalid or truncated.")
+		return fail("INVALID_BACKUP", "The backup archive is damaged or incomplete, so Ludock can’t read it.")
 	}
 	return err
 }

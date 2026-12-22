@@ -904,9 +904,9 @@ func (r *Runner) run(ctx context.Context, rw *row) {
 	fail := func(err error) {
 		message, _ := apperr.Public(err)
 		if docker.StatusCode(err) >= 500 {
-			message = "Docker reported an error, so this stopped. Check the server before trying again."
+			message = "Docker reported an error, so this didn’t finish. Check the server before trying again."
 		} else if docker.Unavailable(err) {
-			message = "Ludock couldn’t reach Docker, so this stopped. Check the server before trying again."
+			message = "Ludock couldn’t reach Docker, so this didn’t finish. Check the server before trying again."
 		}
 		// Work stopped by shutdown is reconciled on the next start, not
 		// failed, and cancelled work keeps the outcome Cancel recorded.
