@@ -203,6 +203,7 @@ describe("Ludock against fake Docker", { concurrency: 4 }, () => {
     assert.deepEqual(await visible(), ["Survival"]);
     assert.match(await friend(["logs", "Survival"]), /Starting minecraft server/);
     await assert.rejects(friend(["servers", "stop", "Survival", "--yes"]), refused("FORBIDDEN"));
+    await assert.rejects(friend(["console", "shell", "Survival", "--command", "id"]), /Administrator access required/);
     await ludock(["sharing", "set", "valheim", "friend", "--level", "start", "--yes"]);
     assert.equal((await friend(["servers", "start", "valheim", "--wait"])).status, "succeeded");
     await assert.rejects(friend(["servers", "stop", "valheim", "--yes"]), refused("FORBIDDEN"));

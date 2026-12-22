@@ -229,12 +229,19 @@ func (s *Server) CloseSockets() {
 func (s *Server) consoleSocket(w http.ResponseWriter, r *http.Request, request *Request) {
 	query := r.URL.Query()
 	mode := query.Get("mode")
+	refuse := func(code string, status int, message string) {
+		if isAPI(r) {
+			apiFailure(w, apperr.New(code, status, message))
+			return
+		}
+		http.Error(w, message, status)
+	}
 	if mode != "logs" && mode != "game" && mode != "shell" {
-		http.Error(w, "Unknown console mode", http.StatusNotFound)
+		refuse("NOT_FOUND", http.StatusNotFound, "Unknown console mode")
 		return
 	}
 	if mode == "shell" && request.User().Role != db.RoleAdmin {
-		http.Error(w, "Administrator access required", http.StatusForbidden)
+		refuse("FORBIDDEN", http.StatusForbidden, "Administrator access required")
 		return
 	}
 	options := console.StreamOptions{IP: request.Client.IP}
@@ -260,7 +267,7 @@ func (s *Server) consoleSocket(w http.ResponseWriter, r *http.Request, request *
 	pending := &socketChannel{userID: request.User().ID, tokenHash: request.Principal.TokenHash,
 		admin: request.User().Role == db.RoleAdmin}
 	if status, message := s.sockets.admit(pending); status != 0 {
-		http.Error(w, message, status)
+		refuse("CONSOLE_LIMIT", status, message)
 		return
 	}
 	defer s.sockets.remove(pending)
