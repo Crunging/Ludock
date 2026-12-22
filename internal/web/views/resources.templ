@@ -13,9 +13,9 @@ import (
 // chart is one measure of the resource history, drawn in a 1000×100 box
 // that stretches to the plot.
 type chart struct {
-	Title, Average, Peak, Latest string
-	Line, Area, Dots             string
-	Ticks                        []chartTick
+	Title, Average, Peak string
+	Line, Area, Dots     string
+	Ticks                []chartTick
 	// Points are [time, value, peak] for the readout; peak is empty when a
 	// bucket holds one sample.
 	Points string
@@ -107,9 +107,6 @@ func plot(h resources.History, values []float64, scale float64) (line, area, dot
 func newChart(h resources.History, title string, values, peaks []float64, scale float64, format, tick func(float64) string,
 	average, peak float64) chart {
 	c := chart{Title: title, Average: format(average), Peak: format(peak)}
-	if len(values) > 0 {
-		c.Latest = format(values[len(values)-1])
-	}
 	c.Line, c.Area, c.Dots = plot(h, values, scale)
 	for _, share := range []float64{0, 0.5, 1} {
 		c.Ticks = append(c.Ticks, chartTick{Label: tick(scale * share), Bottom: fmt.Sprintf("bottom: %g%%", share*100)})
@@ -212,7 +209,6 @@ templ ResourceHistory(h resources.History) {
 					<figure class="resource-chart" data-points={ c.Points } data-start={ strconv.FormatInt(h.Start, 10) } data-span={ strconv.FormatInt(h.Range.Span, 10) } data-step={ strconv.FormatInt(h.Range.Step, 10) }>
 						<figcaption class="resource-chart__head">
 							<h3>{ c.Title }</h3>
-							<span class="resource-chart__latest" title="Last sample in this range"><span class="sr-only">Last sample </span>{ c.Latest }</span>
 							<span class="resource-chart__summary">
 								<span>Average <strong>{ c.Average }</strong></span>
 								<span>Peak <strong>{ c.Peak }</strong></span>

@@ -594,6 +594,8 @@ input[type=checkbox], input[type=radio] { width: 18px; height: 18px; margin: 0; 
   color: var(--ink); text-decoration: none; font-size: 17px; font-weight: 620;
   line-height: 1.24; overflow-wrap: anywhere; text-wrap: balance; width: fit-content; align-self: end;
 }
+/* A long container name stops at three lines; its page shows all of it. */
+.server-list .server-row__name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .server-row__name::after { content: ""; position: absolute; inset: 0; }
 .server-row__name:hover { color: var(--link); }
 .server-row__name:focus-visible { outline: none; }
@@ -858,6 +860,7 @@ dialog[open] { animation: rise 0.16s ease-out; }
 .detail-operation-notice a { font-weight: 700; }
 /* Cancel sits under a row's result, or after a line's text. */
 .cancel-btn { justify-self: start; }
+.server-row__state .cancel-btn { max-width: 100%; padding-inline: 8px; font-size: 13px; }
 td > .cancel-btn { display: block; margin-top: 6px; }
 .cancel-form { display: inline; }
 td > .cancel-form { display: block; margin-top: 6px; }
@@ -888,6 +891,9 @@ td > .cancel-form { display: block; margin-top: 6px; }
   border-block: 1px solid var(--line); padding: 14px 0;
 }
 .overview-facts > div { display: grid; align-content: start; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+/* The tab bar above already draws the first line. */
+#overview-live > .overview-facts { border-top: 0; padding-top: 0; }
+.overview-facts dd + dt { margin-top: 8px; }
 .overview-facts:has(details[open]) { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .overview-facts > div:has(details[open]) { grid-column: span 2; }
 .overview-facts details[open] { width: 100%; }
@@ -905,6 +911,7 @@ td > .cancel-form { display: block; margin-top: 6px; }
 .overview-facts .icon { width: 13px; color: var(--ink-3); }
 .overview-facts details[open] > summary .icon { transform: rotate(90deg); }
 .overview-since, .overview-facts dd > .muted { font-size: 14px; }
+.overview-game .marker { margin-right: -3px; }
 .overview-figure { font-family: var(--display); font-size: 28px; font-weight: 600; line-height: 1.1; }
 .overview-meter { width: 120px; height: 8px; border-radius: 2.5px; background: var(--block-2); overflow: hidden; }
 .overview-meter > span { display: block; height: 100%; border-radius: 2.5px; background: var(--busy); }
@@ -967,7 +974,7 @@ td > .cancel-form { display: block; margin-top: 6px; }
 #overview-live > .overview-details { margin: 28px 0 0; }
 .overview-details .metadata-list { margin-top: 4px; }
 
-.resource-history { margin: 0 0 18px; }
+.resource-history { margin: 22px 0 0; }
 .resource-history .section-heading { margin-bottom: 14px; }
 .resource-history .section-heading h3 { font: 550 17px var(--display); letter-spacing: -.015em; }
 .range-switch { display: flex; gap: 16px; }
@@ -982,8 +989,7 @@ td > .cancel-form { display: block; margin-top: 6px; }
 .resource-chart { --plot-color: var(--go); margin: 0; min-width: 0; padding: 0 3px 6px 0; }
 .resource-chart + .resource-chart { --plot-color: var(--busy); }
 .resource-chart__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 9px; }
-.resource-chart__head h3 { font-size: 14px; font-weight: 600; }
-.resource-chart__latest { color: var(--plot-color); font: 570 16px var(--mono); margin-right: auto; }
+.resource-chart__head h3 { font-size: 14px; font-weight: 600; margin-right: auto; }
 .resource-chart__summary { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--ink-3); font-size: 12px; }
 .resource-chart__summary strong { color: var(--ink-2); font-weight: 530; margin-left: 2px; }
 .resource-chart__plot { position: relative; height: 104px; margin: 22px 0 0 56px; touch-action: pan-y; color: var(--plot-color); }
@@ -1018,11 +1024,8 @@ td > .cancel-form { display: block; margin-top: 6px; }
   .resource-chart__tick > span, .resource-chart__axis span:nth-child(2) { display: none; }
   .resource-chart__axis { margin-left: 0; font-size: 10px; }
   .resource-chart__head { gap: 4px; }
-  .resource-chart__head h3, .resource-chart__latest { font-size: 13px; }
+  .resource-chart__head h3 { font-size: 13px; }
   .resource-chart__summary { display: none; }
-}
-@media (max-width: 390px) {
-  .resource-chart__head h3, .resource-chart__latest { font-size: 12px; }
 }
 .resource-history > .section-note { margin-top: 10px; }
 /* The live reading can arrive after the settings form is already open. */
@@ -1036,6 +1039,7 @@ td > .cancel-form { display: block; margin-top: 6px; }
 .scheduled-operation { margin-bottom: 32px; padding: 20px 22px; border-radius: var(--radius-lg); background: var(--block); }
 .scheduled-operation .metadata-list { margin-top: 12px; }
 .scheduled-operation .inline-actions { margin-top: 16px; }
+.scheduled-operation > p:has(> .text-link) { margin-top: 14px; }
 .operation-server p { margin-top: 2px; font-size: 13px; }
 
 .backup-readiness { display: grid; gap: 8px; max-width: 760px; margin-bottom: 18px; padding: 14px 16px; border-radius: var(--radius-lg); background: var(--block); }
@@ -1430,7 +1434,9 @@ td > .cancel-form { display: block; margin-top: 6px; }
   .detail-actions .primary-btn, .detail-actions .secondary-btn { padding: 7px 9px; font-size: 13px; }
   .detail-actions .tool-link { font-size: 13px; padding-inline: 0; gap: 4px; }
   .detail-header__title .world { width: 48px; }
-  .section-tabs { column-gap: clamp(8px, 2.45vw, 16px); justify-content: space-between; }
+  .section-tabs { column-gap: clamp(8px, 2.45vw, 16px); }
+  .section-tabs:has(a:nth-child(4)) { justify-content: space-between; }
+  .section-tabs:not(:has(a:nth-child(4))) { column-gap: 24px; }
   .section-tabs a { font-size: clamp(12px, 3.15vw, 14px); min-height: 37px; }
   .overview-facts:not(.overview-facts--wide) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .file-list__header { display: none; }
