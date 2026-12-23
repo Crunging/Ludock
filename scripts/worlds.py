@@ -1,6 +1,6 @@
 """Ludock's miniature landscapes. Optional offline artwork tool using Blender 4.5.
 
-Run as a standalone Python script. The panel only reads the WebP renders.
+Run with Blender, giving arguments after "--". The panel only reads the WebP renders.
 Use --blend to also save editable scenes in a separate output directory.
 Coordinates use Z up. Boxes and cones start at the given base height.
 An asterisk before a colour turns it into a light source.
@@ -2022,7 +2022,7 @@ def light(name, p, color, energy, size=None):
     obj(source, p, (0, 0, 0))
 
 
-def render(key, build, out):
+def render(key, build, out, blend=False):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.name = key
@@ -2076,7 +2076,7 @@ def render(key, build, out):
     camera.ortho_scale = max((high - low + 0.86) * 288 / 252, right - left + 0.81)
     offset = Vector(((left + right) / 2, (high + low) / 2, 0))
     scene.camera.location += scene.camera.rotation_euler.to_matrix() @ offset
-    if "--blend" in sys.argv:
+    if blend:
         for area in bpy.context.screen.areas:
             if area.type == "VIEW_3D":
                 space = area.spaces.active
@@ -2115,9 +2115,13 @@ worlds = {
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit("usage: worlds.py OUTPUT_DIRECTORY [--blend] [GAME ...]")
-    output = Path(sys.argv[1]).resolve()
+    # Blender keeps its own arguments in sys.argv and leaves what follows "--" to the script.
+    args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
+    blend = "--blend" in args
+    args = [arg for arg in args if arg != "--blend"]
+    if not args:
+        sys.exit("usage: blender --background --python scripts/worlds.py -- OUTPUT_DIRECTORY [--blend] [GAME ...]")
+    output = Path(args[0]).resolve()
     output.mkdir(exist_ok=True, parents=True)
-    for key in [k for k in sys.argv[2:] if k != "--blend"] or worlds:
-        render(key, worlds[key], output)
+    for key in args[1:] or worlds:
+        render(key, worlds[key], output, blend)
