@@ -81,10 +81,11 @@ Docker records requests at `/fake/requests` and connections at `/fake/rcon`.
 ### Screenshots
 
 Run `(cd e2e && node screenshots.mjs)` to refresh `docs/screenshots` with
-demo data. To edit a world, render its Blender scene from the repository root.
+demo data. To edit a world, render its scene with Blender 4.5 from the
+repository root.
 
 ```sh
-uv run --python 3.11 --with bpy==4.5.3 scripts/worlds.py /tmp/worlds --blend valheim
+blender --background --python-exit-code 1 --python scripts/worlds.py -- /tmp/worlds --blend valheim
 ```
 
 Omit the game ID for all scenes. Ship only the transparent WebP files in
